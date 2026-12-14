@@ -1,53 +1,15 @@
-# ==========================================
-# 1. Node.js & Vite / Frontend (Vue 3)
-# ==========================================
 node_modules/
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-
-# Build Output
+build/
 dist/
-dist-ssr/
-*.local
-
-# Editor / Temp Files
-.vscode/*
-!.vscode/extensions.json
-!.vscode/settings.json
-.idea/
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
-
-# ==========================================
-# 2. Rust & Cargo Engine
-# ==========================================
-# Kompilierte Rust-Artefakte (oft mehrere GB groß!)
-/target/
-/**/target/
-
-# Cargo Lock-Dateien bei Binaries/WASM (optional keep Cargo.lock if top-level)
-# Cargo.lock
-
-# ==========================================
-# 3. WASM /wasm-pack Output
-# ==========================================
-# Vom wasm-pack generierte JS/WASM-Dateien, wenn sie im Build erzeugt werden
-# (Falls du pkg/ direkt im Repo brauchst, passe den Pfad an)
-/pkg/
-/**/pkg/
-
-# ==========================================
-# 4. OS / System-Dateien
-# ==========================================
+coverage/
 .DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
-Thumbs.db
+*.log
+.env*
+!.env.example
+db.sqlite3
+# Python / Django
+__pycache__/
+*.pyc
+backend/data/
+backend/media/
+backend/staticfiles/

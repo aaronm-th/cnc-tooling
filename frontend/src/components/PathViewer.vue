@@ -1,0 +1,937 @@
+<script setup lang="ts">
+// Verfahrweg-Anzeige auf Canvas 2D: schnell auch bei großen Programmen.
+// Pfade werden einmal pro Ansicht als Path2D-Blöcke aufgebaut; Verschieben/Zoomen ändert nur die Transformation.
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { Crosshair, Eye, EyeOff, Layers, Pause, Play, SkipBack, SkipForward, StepBack, StepForward } from 'lucide-vue-next';
+import { SEG_DWELL, SEG_RAPID, type Toolpath } from '../lib/gcode/types';
+import type { Stock, Tool } from '../types';
+import { formatDuration } from '../utils';
+
+const props = defineProps<{
+  toolpath: Toolpath | null;
+  stock: Stock;
+  tools: Tool[];
+  /** Zeile (0-basiert), auf der der Cursor im Editor steht */
+  cursorLine: number;
+}>();
+const emit = defineEmits<{
+  (e: 'playLine', line: number): void;
+  (e: 'pick', line: number): void;
+}>();
+
+type View = 'XZ' | 'XY' | 'ZX' | 'ZY' | 'ISO';
+const isLathe = computed(() => props.toolpath?.kind === 'lathe' || (!props.toolpath && props.stock.shape === 'cylinder'));
+const view = ref<View>('XY');
+const views = computed<{ id: View; label: string }[]>(() =>
+  isLathe.value
+    ? [{ id: 'XZ', label: 'Drehen X/Z' }]
+    : [
+        { id: 'XY', label: 'Oben' },
+        { id: 'ZX', label: 'Vorne' },
+        { id: 'ZY', label: 'Seite' },
+        { id: 'ISO', label: '3D' },
+      ],
+);
+watch(isLathe, (l) => (view.value = l ? 'XZ' : 'XY'), { immediate: true });
+
+const showRapid = ref(true);
+const showMaterial = ref(true);
+const playing = ref(false);
+const speed = ref(10);
+const cursorT = ref(Number.POSITIVE_INFINITY); // Simulationszeit; ∞ = alles fertig
+const totalTime = computed(() => props.toolpath?.stats.totalTime ?? 0);
+const shownT = computed(() => Math.min(cursorT.value, totalTime.value));
+
+const wrap = ref<HTMLDivElement | null>(null);
+const canvas = ref<HTMLCanvasElement | null>(null);
+let ctx: CanvasRenderingContext2D | null = null;
+let dpr = 1;
+let W = 0;
+let H = 0;
+
+// Kamera: Bildschirm = (u - cu) * scale + W/2, v nach oben
+let scale = 4;
+let cu = 0;
+let cv = 0;
+let yaw = -0.6;
+let pitch = 0.55;
+
+// Projektion & Pfad-Blöcke
+let proj = new Float32Array(0);
+const CHUNK = 2048;
+interface Chunk { start: number; end: number; rapid: Path2D; feed: Map<number, Path2D> }
+let chunks: Chunk[] = [];
+let toolColors = new Map<number, string>();
+const PALETTE = ['#38bdf8', '#4ade80', '#facc15', '#c084fc', '#fb923c', '#2dd4bf', '#f472b6', '#a3e635'];
+
+// Material (Abtrag) als eigenes Canvas
+const matCanvas = document.createElement('canvas');
+const matCtx = matCanvas.getContext('2d')!;
+let matState = { scale: 0, cu: 0, cv: 0, upto: -1, valid: false, view: '' as string };
+let matTimer: number | undefined;
+let interacting = false;
+
+// Pfade (alle fertigen/offenen Blöcke) als Bild zwischenspeichern: beim Abspielen ändert sich nur ein Block
+const pathCanvas = document.createElement('canvas');
+const pathCtx = pathCanvas.getContext('2d')!;
+let pathState = { key: '', scale: 0, cu: 0, cv: 0, valid: false };
+let buildId = 0;
+
+let dirty = true;
+let raf = 0;
+let lastFrame = 0;
+
+// ---------------------------------------------------------------- Projektion
+
+function project(x: number, y: number, z: number): [number, number] {
+  switch (view.value) {
+    case 'XZ': return [z, x];
+    case 'XY': return [x, y];
+    case 'ZX': return [x, z];
+    case 'ZY': return [y, z];
+    default: {
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const u = x * cy - y * sy;
+      const d = x * sy + y * cy;
+      return [u, z * Math.cos(pitch) + d * Math.sin(pitch)];
+    }
+  }
+}
+
+function rebuild() {
+  const tp = props.toolpath;
+  chunks = [];
+  if (!tp) {
+    proj = new Float32Array(0);
+    dirty = true;
+    return;
+  }
+  const n = tp.count;
+  proj = new Float32Array(n * 4);
+  for (let k = 0; k < n; k++) {
+    const o = k * 6;
+    const a = project(tp.pts[o], tp.pts[o + 1], tp.pts[o + 2]);
+    const b = project(tp.pts[o + 3], tp.pts[o + 4], tp.pts[o + 5]);
+    proj[k * 4] = a[0]; proj[k * 4 + 1] = a[1]; proj[k * 4 + 2] = b[0]; proj[k * 4 + 3] = b[1];
+  }
+  buildId++;
+  const tools = [...new Set(tp.tool)].sort((a, b) => a - b);
+  toolColors = new Map(tools.map((t, i) => [t, PALETTE[i % PALETTE.length]]));
+  for (let s = 0; s < n; s += CHUNK) {
+    const e = Math.min(n, s + CHUNK);
+    chunks.push({ start: s, end: e, ...buildPaths(s, e) });
+  }
+  dirty = true;
+}
+
+function buildPaths(s: number, e: number) {
+  const tp = props.toolpath!;
+  const rapid = new Path2D();
+  const feed = new Map<number, Path2D>();
+  let lastR = -1;
+  let lastF = new Map<number, number>();
+  for (let k = s; k < e; k++) {
+    const t = tp.type[k];
+    if (t === SEG_DWELL) continue;
+    const o = k * 4;
+    if (t === SEG_RAPID) {
+      if (lastR !== k - 1) rapid.moveTo(proj[o], proj[o + 1]);
+      rapid.lineTo(proj[o + 2], proj[o + 3]);
+      lastR = k;
+    } else {
+      const tool = tp.tool[k];
+      let p = feed.get(tool);
+      if (!p) feed.set(tool, (p = new Path2D()));
+      if (lastF.get(tool) !== k - 1) p.moveTo(proj[o], proj[o + 1]);
+      p.lineTo(proj[o + 2], proj[o + 3]);
+      lastF.set(tool, k);
+    }
+  }
+  return { rapid, feed };
+}
+
+// ---------------------------------------------------------------- Kamera
+
+function stockBounds(): { min: [number, number, number]; max: [number, number, number] } {
+  const s = props.stock;
+  if (s.shape === 'cylinder') return { min: [-s.d / 2, 0, -s.l], max: [s.d / 2, 0, s.f || 0] };
+  return { min: [s.x0, s.y0, -s.t], max: [s.x0 + s.w, s.y0 + s.h, 0] };
+}
+
+let needsFit = true;
+
+function fit() {
+  // Unsichtbar (z. B. Handy-Reiter) -> einpassen, sobald die Anzeige eine Größe hat
+  if (!W || !H) {
+    needsFit = true;
+    return;
+  }
+  needsFit = false;
+  const boxes = [stockBounds()];
+  const tp = props.toolpath;
+  if (tp?.feedBounds) boxes.push(tp.feedBounds);
+  else if (tp?.bounds) boxes.push(tp.bounds);
+  let umin = Infinity, umax = -Infinity, vmin = Infinity, vmax = -Infinity;
+  for (const b of boxes) {
+    for (let i = 0; i < 8; i++) {
+      const x = i & 1 ? b.max[0] : b.min[0];
+      const y = i & 2 ? b.max[1] : b.min[1];
+      const z = i & 4 ? b.max[2] : b.min[2];
+      const [u, v] = project(x, y, z);
+      umin = Math.min(umin, u); umax = Math.max(umax, u);
+      vmin = Math.min(vmin, v); vmax = Math.max(vmax, v);
+    }
+  }
+  if (view.value === 'XZ') vmin = Math.min(vmin, -vmax); // Drehen: beide Hälften zeigen
+  const w = Math.max(umax - umin, 1), h = Math.max(vmax - vmin, 1);
+  // Oben Platz für die Knöpfe (~70 px), unten für die Wiedergabeleiste (~60 px)
+  const top = 74, bottom = 64, side = 24;
+  scale = Math.min((W - 2 * side) / w, (H - top - bottom) / h);
+  cu = (umin + umax) / 2;
+  cv = (vmin + vmax) / 2 + ((top - bottom) / 2) / scale;
+  invalidateMaterial();
+  dirty = true;
+}
+
+const toScreen = (u: number, v: number): [number, number] => [(u - cu) * scale + W / 2, H / 2 - (v - cv) * scale];
+const toWorld = (sx: number, sy: number): [number, number] => [(sx - W / 2) / scale + cu, (H / 2 - sy) / scale + cv];
+
+function setWorldTransform(c: CanvasRenderingContext2D) {
+  c.setTransform(scale * dpr, 0, 0, -scale * dpr, (W / 2 - cu * scale) * dpr, (H / 2 + cv * scale) * dpr);
+}
+
+// ---------------------------------------------------------------- Simulation / Zeit
+
+function segmentAt(t: number): number {
+  const tp = props.toolpath;
+  if (!tp || !tp.count) return -1;
+  if (t >= tp.stats.totalTime) return tp.count - 1;
+  let lo = 0, hi = tp.count - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (tp.tEnd[mid] < t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Werkzeugposition zur Zeit t (interpoliert) */
+function toolPosAt(t: number): { seg: number; pos: [number, number, number] } | null {
+  const tp = props.toolpath;
+  if (!tp || !tp.count) return null;
+  const k = segmentAt(t);
+  const t0 = k > 0 ? tp.tEnd[k - 1] : 0;
+  const t1 = tp.tEnd[k];
+  const f = t1 > t0 ? Math.min(1, Math.max(0, (t - t0) / (t1 - t0))) : 1;
+  const o = k * 6;
+  return {
+    seg: k,
+    pos: [
+      tp.pts[o] + (tp.pts[o + 3] - tp.pts[o]) * f,
+      tp.pts[o + 1] + (tp.pts[o + 4] - tp.pts[o + 1]) * f,
+      tp.pts[o + 2] + (tp.pts[o + 5] - tp.pts[o + 2]) * f,
+    ],
+  };
+}
+
+let lastEmittedLine = -1;
+function emitLine(seg: number) {
+  const tp = props.toolpath;
+  const line = tp && seg >= 0 ? tp.line[seg] : -1;
+  if (line !== lastEmittedLine) {
+    lastEmittedLine = line;
+    emit('playLine', line);
+  }
+}
+
+function togglePlay() {
+  if (!props.toolpath?.count) return;
+  if (playing.value) {
+    playing.value = false;
+    return;
+  }
+  if (cursorT.value >= totalTime.value) {
+    cursorT.value = 0;
+    invalidateMaterial();
+  }
+  playing.value = true;
+  lastFrame = performance.now();
+  requestFrame();
+}
+
+function stepBlock(dir: 1 | -1) {
+  const tp = props.toolpath;
+  if (!tp?.count) return;
+  playing.value = false;
+  const t = shownT.value;
+  const eps = 1e-9;
+  if (dir > 0) {
+    // bis zum Ende des nächsten noch nicht fertigen Satzes
+    let k = segmentAt(t);
+    if (tp.tEnd[k] <= t + eps) k++;
+    if (k >= tp.count) return;
+    const line = tp.line[k];
+    while (k + 1 < tp.count && tp.line[k + 1] === line) k++;
+    setTime(tp.tEnd[k]);
+  } else {
+    // an den Anfang des aktuellen Satzes = Ende des vorherigen
+    let k = segmentAt(Math.max(0, t - eps));
+    const line = tp.line[k];
+    while (k > 0 && tp.line[k - 1] === line) k--;
+    setTime(k > 0 ? tp.tEnd[k - 1] : 0);
+  }
+}
+
+function setTime(t: number) {
+  const back = t < cursorT.value;
+  cursorT.value = Math.max(0, t);
+  if (back) invalidateMaterial();
+  emitLine(segmentAt(shownT.value));
+  dirty = true;
+  requestFrame();
+}
+
+function jumpToEnd() {
+  playing.value = false;
+  cursorT.value = Number.POSITIVE_INFINITY;
+  emit('playLine', -1);
+  lastEmittedLine = -1;
+  dirty = true;
+  requestFrame();
+}
+
+/** Von außen: Simulation bis zum Ende der angegebenen Zeile */
+function runToLine(line: number) {
+  const tp = props.toolpath;
+  if (!tp || line < 0 || line >= tp.lineCount) return;
+  let k = tp.lineLast[line];
+  for (let l = line; k < 0 && l >= 0; l--) k = tp.lineLast[l];
+  playing.value = false;
+  setTime(k >= 0 ? tp.tEnd[k] : 0);
+}
+defineExpose({ runToLine, fit });
+
+const slider = computed({
+  get: () => (totalTime.value ? Math.round((shownT.value / totalTime.value) * 1000) : 1000),
+  set: (v: number) => {
+    playing.value = false;
+    setTime((v / 1000) * totalTime.value);
+  },
+});
+
+// ---------------------------------------------------------------- Material
+
+function invalidateMaterial() {
+  matState.valid = false;
+  dirty = true;
+}
+
+function materialSupported() {
+  return showMaterial.value && (view.value === 'XZ' || view.value === 'XY');
+}
+
+function toolOf(num: number) {
+  return props.tools.find((t) => t.number === num);
+}
+
+/** Abtrag der Segmente [from, to) in das Material-Canvas zeichnen */
+function cutSegments(from: number, to: number) {
+  const tp = props.toolpath;
+  if (!tp || to <= from) return;
+  const c = matCtx;
+  setWorldTransform(c);
+  c.globalCompositeOperation = 'destination-out';
+  c.fillStyle = '#000';
+  c.strokeStyle = '#000';
+  if (view.value === 'XZ') {
+    const BIG = 1e4;
+    let path = new Path2D();
+    let count = 0;
+    for (let k = from; k < to; k++) {
+      if (tp.type[k] === SEG_RAPID || tp.type[k] === SEG_DWELL) continue;
+      const o = k * 6;
+      let za = tp.pts[o + 2], ra = tp.pts[o], zb = tp.pts[o + 5], rb = tp.pts[o + 3];
+      if (za > zb) { [za, zb] = [zb, za]; [ra, rb] = [rb, ra]; }
+      const tool = toolOf(tp.tool[k]);
+      const kind = tool?.kind ?? '';
+      const half = Math.max((tool?.corner_radius ?? 0.4), 0.2);
+      if (kind === 'drill' || kind === 'tap' || (kind === 'mill' && Math.abs(ra) < 0.01 && Math.abs(rb) < 0.01)) {
+        const r = Math.max((tool?.diameter ?? 4) / 2, 0.5);
+        path.rect(za, -r, zb - za, 2 * r);
+      } else if (kind === 'boring') {
+        // Innenbearbeitung: alles zwischen Achse und Schneide
+        for (const sg of [1, -1]) {
+          path.moveTo(za - half, sg * ra); path.lineTo(zb + half, sg * rb);
+          path.lineTo(zb + half, 0); path.lineTo(za - half, 0); path.closePath();
+        }
+      } else {
+        for (const sg of [1, -1]) {
+          if (sg === 1) {
+            path.moveTo(za - half, ra); path.lineTo(za - half, BIG); path.lineTo(zb + half, BIG); path.lineTo(zb + half, rb);
+          } else {
+            path.moveTo(za - half, -ra); path.lineTo(zb + half, -rb); path.lineTo(zb + half, -BIG); path.lineTo(za - half, -BIG);
+          }
+          path.closePath();
+        }
+      }
+      if (++count >= 400) { c.fill(path); path = new Path2D(); count = 0; }
+    }
+    c.fill(path);
+  } else {
+    // Fräsen von oben: Tiefe als Grauwert. "darken" behält immer die tiefste Stelle, egal in welcher Reihenfolge.
+    const thick = Math.max(props.stock.t, 0.1);
+    const groups = new Map<string, { width: number; depth: number; path: Path2D }>();
+    let prevKey = '';
+    let prevEnd = -1;
+    for (let k = from; k < to; k++) {
+      if (tp.type[k] === SEG_RAPID || tp.type[k] === SEG_DWELL) { prevEnd = -1; continue; }
+      const o = k * 6;
+      const z = Math.min(tp.pts[o + 2], tp.pts[o + 5]);
+      if (z >= -0.001) { prevEnd = -1; continue; } // über dem Rohteil
+      const width = Math.max(toolOf(tp.tool[k])?.diameter || 6, 0.5);
+      const through = -z >= thick - 0.01;
+      const bucket = through ? -1 : Math.min(31, Math.round((-z / thick) * 31));
+      const key = `${width}|${bucket}`;
+      let g = groups.get(key);
+      if (!g) groups.set(key, (g = { width, depth: bucket, path: new Path2D() }));
+      if (prevEnd !== k - 1 || prevKey !== key) g.path.moveTo(tp.pts[o], tp.pts[o + 1]);
+      g.path.lineTo(tp.pts[o + 3], tp.pts[o + 4]);
+      prevEnd = k;
+      prevKey = key;
+    }
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    c.save();
+    const st = props.stock;
+    c.beginPath();
+    c.rect(st.x0, st.y0, st.w, st.h);
+    c.clip();
+    for (const through of [false, true]) {
+      c.globalCompositeOperation = through ? 'destination-out' : 'darken';
+      for (const g of groups.values()) {
+        if ((g.depth < 0) !== through) continue;
+        // hell (oben) -> dunkel (tief)
+        const l = Math.round(78 - (g.depth / 31) * 55);
+        c.strokeStyle = through ? '#000' : `hsl(215 20% ${l}%)`;
+        c.lineWidth = g.width;
+        c.stroke(g.path);
+      }
+    }
+    c.restore();
+  }
+  c.globalCompositeOperation = 'source-over';
+}
+
+/** Zwischengespeichertes Bild (mit evtl. anderer Kamera gerechnet) passend zur aktuellen Kamera zeichnen */
+function drawCached(c: CanvasRenderingContext2D, img: HTMLCanvasElement, st: { scale: number; cu: number; cv: number }) {
+  const k = scale / st.scale;
+  c.setTransform(dpr * k, 0, 0, dpr * k,
+    dpr * (W / 2 - (W / 2 + (cu - st.cu) * st.scale) * k),
+    dpr * (H / 2 - (H / 2 - (cv - st.cv) * st.scale) * k));
+  c.drawImage(img, 0, 0, W, H);
+}
+
+function renderPaths(doneChunk: number, split: number) {
+  const key = `${buildId}|${view.value}|${showRapid.value}|${doneChunk}|${split}|${W}x${H}x${dpr}`;
+  const fresh = pathState.valid && pathState.key === key && pathState.scale === scale && pathState.cu === cu && pathState.cv === cv;
+  if (fresh) return;
+  // Beim Ziehen/Zoomen das alte Bild weiterverwenden (wird skaliert), neu gerechnet wird danach
+  if (interacting && pathState.valid && pathState.key === key) return;
+  if (pathCanvas.width !== W * dpr || pathCanvas.height !== H * dpr) {
+    pathCanvas.width = W * dpr;
+    pathCanvas.height = H * dpr;
+  }
+  const c = pathCtx;
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.clearRect(0, 0, pathCanvas.width, pathCanvas.height);
+  setWorldTransform(c);
+  c.lineJoin = 'round';
+  const px = 1 / scale;
+  chunks.forEach((ch, i) => {
+    if (i === split) return;
+    drawChunk(c, ch, i < doneChunk ? 1 : 0.18, px);
+  });
+  pathState = { key, scale, cu, cv, valid: true };
+}
+
+function renderMaterial(upto: number) {
+  if (!matState.valid || matState.scale !== scale || matState.cu !== cu || matState.cv !== cv || matState.view !== view.value
+      || upto < matState.upto || matCanvas.width !== W * dpr || matCanvas.height !== H * dpr) {
+    if (matCanvas.width !== W * dpr || matCanvas.height !== H * dpr) {
+      matCanvas.width = W * dpr;
+      matCanvas.height = H * dpr;
+    }
+    const c = matCtx;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, matCanvas.width, matCanvas.height);
+    setWorldTransform(c);
+    c.fillStyle = view.value === 'XZ' ? '#94a3b8' : 'hsl(215 20% 82%)';
+    const s = props.stock;
+    if (view.value === 'XZ') c.fillRect(-s.l, -s.d / 2, s.l + (s.f || 0), s.d);
+    else c.fillRect(s.x0, s.y0, s.w, s.h);
+    matState = { scale, cu, cv, upto: 0, valid: true, view: view.value };
+  }
+  if (upto > matState.upto) {
+    cutSegments(matState.upto, upto);
+    matState.upto = upto;
+  }
+}
+
+// ---------------------------------------------------------------- Zeichnen
+
+function requestFrame() {
+  if (!raf) raf = requestAnimationFrame(frame);
+}
+
+function frame(now: number) {
+  raf = 0;
+  if (playing.value) {
+    const dt = Math.min((now - lastFrame) / 1000, 0.1);
+    lastFrame = now;
+    cursorT.value = Math.min(cursorT.value + dt * speed.value, totalTime.value);
+    if (cursorT.value >= totalTime.value) playing.value = false;
+    dirty = true;
+  }
+  if (dirty) draw();
+  if (playing.value) requestFrame();
+}
+
+function draw() {
+  dirty = false;
+  const c = ctx;
+  if (!c) return;
+  const tp = props.toolpath;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.fillStyle = '#0f172a';
+  c.fillRect(0, 0, W, H);
+  drawGrid(c);
+
+  const done = cursorT.value >= totalTime.value;
+  const at = tp && tp.count ? toolPosAt(shownT.value) : null;
+  const doneSeg = done ? (tp?.count ?? 0) : at ? at.seg : 0;
+  if (playing.value && at) emitLine(at.seg);
+
+  // Rohteil
+  const s = props.stock;
+  setWorldTransform(c);
+  const px = 1 / scale;
+  if (view.value === 'XZ') {
+    c.fillStyle = 'rgba(148,163,184,0.10)';
+    c.fillRect(-s.l, -s.d / 2, s.l + (s.f || 0), s.d);
+  }
+  if (materialSupported() && tp) {
+    if (!interacting) renderMaterial(doneSeg);
+    if (matState.valid) {
+      // Material-Canvas wurde evtl. mit anderer Kamera gerechnet -> umrechnen (beim Ziehen)
+      c.globalAlpha = view.value === 'XZ' ? 0.85 : 0.75;
+      drawCached(c, matCanvas, matState);
+      c.globalAlpha = 1;
+      setWorldTransform(c);
+    }
+  }
+  drawStockOutline(c, px);
+
+  if (tp && tp.count) {
+    c.lineJoin = 'round';
+    // Fertige und offene Blöcke kommen aus dem Zwischenspeicher, nur der angeschnittene Block wird live gezeichnet
+    const doneChunk = Math.floor(doneSeg / CHUNK);
+    const split = doneSeg % CHUNK !== 0 && doneChunk < chunks.length ? doneChunk : -1;
+    renderPaths(doneChunk, split);
+    drawCached(c, pathCanvas, pathState);
+    setWorldTransform(c);
+    if (split >= 0) {
+      const ch = chunks[split];
+      drawChunk(c, buildPaths(ch.start, doneSeg), 1, px);
+      drawChunk(c, buildPaths(doneSeg, ch.end), 0.18, px);
+    }
+    // Zeile unter dem Editor-Cursor hervorheben
+    const line = props.cursorLine;
+    if (line >= 0 && line < tp.lineCount && tp.lineFirst[line] >= 0) {
+      const hp = new Path2D();
+      for (let k = tp.lineFirst[line]; k <= tp.lineLast[line]; k++) {
+        if (tp.line[k] !== line) continue;
+        const o = k * 4;
+        hp.moveTo(proj[o], proj[o + 1]);
+        hp.lineTo(proj[o + 2], proj[o + 3]);
+      }
+      c.strokeStyle = '#fde047';
+      c.lineWidth = 4 * px;
+      c.setLineDash([]);
+      c.globalAlpha = 0.9;
+      c.stroke(hp);
+      c.globalAlpha = 1;
+    }
+    if (view.value === 'XZ') {
+      // Mittellinie
+      c.strokeStyle = 'rgba(226,232,240,0.35)';
+      c.lineWidth = px;
+      c.setLineDash([12 * px, 4 * px, 2 * px, 4 * px]);
+      const [u0] = toWorld(0, 0), [u1] = toWorld(W, 0);
+      c.beginPath(); c.moveTo(u0, 0); c.lineTo(u1, 0); c.stroke();
+      c.setLineDash([]);
+    }
+    if (at) drawTool(c, at.pos, tp.tool[at.seg], px);
+  }
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (tp && at) drawReadout(c, at.pos);
+}
+
+function drawChunk(c: CanvasRenderingContext2D, ch: { rapid: Path2D; feed: Map<number, Path2D> }, alpha: number, px: number) {
+  c.globalAlpha = alpha;
+  if (showRapid.value) {
+    c.strokeStyle = '#f87171';
+    c.lineWidth = px;
+    c.setLineDash([5 * px, 4 * px]);
+    c.stroke(ch.rapid);
+    c.setLineDash([]);
+  }
+  c.lineWidth = 1.6 * px;
+  for (const [tool, p] of ch.feed) {
+    c.strokeStyle = toolColors.get(tool) ?? PALETTE[0];
+    c.stroke(p);
+  }
+  c.globalAlpha = 1;
+}
+
+function drawStockOutline(c: CanvasRenderingContext2D, px: number) {
+  const s = props.stock;
+  c.strokeStyle = 'rgba(203,213,225,0.55)';
+  c.lineWidth = px;
+  c.setLineDash([]);
+  if (view.value === 'XZ') {
+    c.strokeRect(-s.l, -s.d / 2, s.l + (s.f || 0), s.d);
+    // Spannfutter andeuten
+    c.fillStyle = 'rgba(100,116,139,0.6)';
+    const jaw = Math.max(s.d * 0.18, 4);
+    c.fillRect(-s.l - 12, s.d / 2 - 0.1, 14, jaw);
+    c.fillRect(-s.l - 12, -s.d / 2 + 0.1 - jaw, 14, jaw);
+    return;
+  }
+  const b = stockBounds();
+  const corners: [number, number][] = [];
+  for (let i = 0; i < 8; i++) {
+    corners.push(project(i & 1 ? b.max[0] : b.min[0], i & 2 ? b.max[1] : b.min[1], i & 4 ? b.max[2] : b.min[2]));
+  }
+  const edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+  c.beginPath();
+  for (const [a, e] of edges) {
+    c.moveTo(corners[a][0], corners[a][1]);
+    c.lineTo(corners[e][0], corners[e][1]);
+  }
+  c.stroke();
+  // Werkstücknullpunkt
+  const [u, v] = project(0, 0, 0);
+  c.strokeStyle = '#e2e8f0';
+  c.beginPath();
+  c.arc(u, v, 4 * px, 0, Math.PI * 2);
+  c.moveTo(u - 7 * px, v); c.lineTo(u + 7 * px, v);
+  c.moveTo(u, v - 7 * px); c.lineTo(u, v + 7 * px);
+  c.stroke();
+}
+
+function drawTool(c: CanvasRenderingContext2D, p: [number, number, number], toolNum: number, px: number) {
+  const [u, v] = project(p[0], p[1], p[2]);
+  const tool = toolOf(toolNum);
+  c.setLineDash([]);
+  c.fillStyle = '#f97316';
+  c.strokeStyle = '#fff7ed';
+  c.lineWidth = 1.5 * px;
+  if (view.value === 'XZ') {
+    // Schneidplatte als kleines Dreieck nach außen
+    const sz = 6 * px;
+    c.beginPath();
+    c.moveTo(u, v);
+    c.lineTo(u + sz * 0.6, v + sz * 1.8);
+    c.lineTo(u + sz * 2, v + sz * 1.2);
+    c.closePath();
+    c.fill();
+    c.stroke();
+  } else {
+    const r = Math.max((tool?.diameter || 6) / 2, 3 * px);
+    if (view.value === 'XY') {
+      c.globalAlpha = 0.5;
+      c.beginPath(); c.arc(u, v, r, 0, Math.PI * 2); c.fill();
+      c.globalAlpha = 1;
+      c.stroke();
+    } else if (view.value === 'ISO') {
+      c.beginPath(); c.arc(u, v, 4 * px, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.beginPath(); c.moveTo(u, v); c.lineTo(u, v + 40 * px * Math.cos(pitch)); c.stroke();
+    } else {
+      c.globalAlpha = 0.6;
+      c.fillRect(u - r, v, 2 * r, 30);
+      c.globalAlpha = 1;
+      c.strokeRect(u - r, v, 2 * r, 30);
+    }
+  }
+}
+
+function drawGrid(c: CanvasRenderingContext2D) {
+  // Raster mit "runder" Teilung abhängig vom Zoom
+  const target = 60 / scale;
+  const pow = Math.pow(10, Math.floor(Math.log10(target)));
+  const step = [1, 2, 5, 10].map((m) => m * pow).find((s) => s >= target) ?? pow * 10;
+  const [u0, v1] = toWorld(0, 0);
+  const [u1, v0] = toWorld(W, H);
+  c.strokeStyle = 'rgba(148,163,184,0.08)';
+  c.lineWidth = 1;
+  c.beginPath();
+  for (let u = Math.ceil(u0 / step) * step; u <= u1; u += step) {
+    const [x] = toScreen(u, 0);
+    c.moveTo(Math.round(x) + 0.5, 0); c.lineTo(Math.round(x) + 0.5, H);
+  }
+  for (let v = Math.ceil(v0 / step) * step; v <= v1; v += step) {
+    const [, y] = toScreen(0, v);
+    c.moveTo(0, Math.round(y) + 0.5); c.lineTo(W, Math.round(y) + 0.5);
+  }
+  c.stroke();
+  // Maßstab
+  c.fillStyle = 'rgba(203,213,225,0.7)';
+  c.font = '11px ui-monospace, monospace';
+  c.fillText(`Raster ${step >= 1 ? step : step.toFixed(2)} mm`, 10, 18);
+}
+
+function drawReadout(c: CanvasRenderingContext2D, p: [number, number, number]) {
+  const lathe = view.value === 'XZ';
+  const tp = props.toolpath!;
+  const x = lathe && tp.diameterMode ? p[0] * 2 : p[0];
+  const text = lathe
+    ? `X ${x.toFixed(3)}   Z ${p[2].toFixed(3)}`
+    : `X ${p[0].toFixed(3)}   Y ${p[1].toFixed(3)}   Z ${p[2].toFixed(3)}`;
+  c.font = '12px ui-monospace, monospace';
+  const w = c.measureText(text).width + 16;
+  c.fillStyle = 'rgba(15,23,42,0.8)';
+  c.fillRect(W - w - 10, 8, w, 22);
+  c.fillStyle = '#e2e8f0';
+  c.fillText(text, W - w - 2, 23);
+}
+
+// ---------------------------------------------------------------- Maus & Touch
+
+let drag: { x: number; y: number; moved: boolean; rotate: boolean } | null = null;
+const pointers = new Map<number, { x: number; y: number }>();
+let pinchDist = 0;
+
+function endInteractionSoon() {
+  clearTimeout(matTimer);
+  matTimer = window.setTimeout(() => {
+    interacting = false;
+    dirty = true;
+    requestFrame();
+  }, 160);
+}
+
+function onPointerDown(e: PointerEvent) {
+  canvas.value?.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+  }
+  drag = { x: e.offsetX, y: e.offsetY, moved: false, rotate: view.value === 'ISO' && e.button === 0 && !e.shiftKey };
+}
+
+function onPointerMove(e: PointerEvent) {
+  if (!drag) return;
+  const prev = pointers.get(e.pointerId);
+  pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinchDist > 0) zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / pinchDist);
+    pinchDist = d;
+    drag.moved = true;
+    return;
+  }
+  const dx = e.offsetX - (prev?.x ?? drag.x), dy = e.offsetY - (prev?.y ?? drag.y);
+  if (Math.abs(e.offsetX - drag.x) + Math.abs(e.offsetY - drag.y) > 3) drag.moved = true;
+  if (!drag.moved) return;
+  interacting = true;
+  if (drag.rotate) {
+    yaw += dx * 0.01;
+    pitch = Math.min(Math.PI / 2, Math.max(-Math.PI / 2, pitch + dy * 0.01));
+    rebuild();
+  } else {
+    cu -= dx / scale;
+    cv += dy / scale;
+  }
+  dirty = true;
+  requestFrame();
+  endInteractionSoon();
+}
+
+function onPointerUp(e: PointerEvent) {
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinchDist = 0;
+  if (drag && !drag.moved && pointers.size === 0) pick(e.offsetX, e.offsetY);
+  if (pointers.size === 0) drag = null;
+}
+
+function zoomAt(sx: number, sy: number, factor: number) {
+  const [u, v] = toWorld(sx, sy);
+  scale = Math.min(Math.max(scale * factor, 0.02), 2000);
+  const [u2, v2] = toWorld(sx, sy);
+  cu += u - u2;
+  cv += v - v2;
+  interacting = true;
+  dirty = true;
+  requestFrame();
+  endInteractionSoon();
+}
+
+function onWheel(e: WheelEvent) {
+  e.preventDefault();
+  zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * 0.0015));
+}
+
+/** Klick auf den Pfad: nächstes Segment suchen und Zeile im Editor anspringen */
+function pick(sx: number, sy: number) {
+  const tp = props.toolpath;
+  if (!tp) return;
+  const [u, v] = toWorld(sx, sy);
+  const tol = 8 / scale;
+  let best = -1, bestD = tol * tol;
+  for (let k = 0; k < tp.count; k++) {
+    if (!showRapid.value && tp.type[k] === SEG_RAPID) continue;
+    const o = k * 4;
+    const ax = proj[o], ay = proj[o + 1], bx = proj[o + 2], by = proj[o + 3];
+    const dx = bx - ax, dy = by - ay;
+    const l2 = dx * dx + dy * dy;
+    let t = l2 > 0 ? ((u - ax) * dx + (v - ay) * dy) / l2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const ex = ax + dx * t - u, ey = ay + dy * t - v;
+    const d = ex * ex + ey * ey;
+    if (d < bestD) { bestD = d; best = k; }
+  }
+  if (best >= 0) emit('pick', tp.line[best]);
+}
+
+function onKey(e: KeyboardEvent) {
+  if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); stepBlock(1); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); stepBlock(-1); }
+}
+
+// ---------------------------------------------------------------- Lebenszyklus
+
+let ro: ResizeObserver | null = null;
+
+function resize() {
+  const el = wrap.value, cv2 = canvas.value;
+  if (!el || !cv2) return;
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = el.clientWidth;
+  H = el.clientHeight;
+  cv2.width = Math.round(W * dpr);
+  cv2.height = Math.round(H * dpr);
+  cv2.style.width = `${W}px`;
+  cv2.style.height = `${H}px`;
+  if (needsFit && props.toolpath) fit();
+  invalidateMaterial();
+  dirty = true;
+  requestFrame();
+}
+
+onMounted(() => {
+  ctx = canvas.value!.getContext('2d');
+  ro = new ResizeObserver(resize);
+  ro.observe(wrap.value!);
+  resize();
+});
+onBeforeUnmount(() => {
+  ro?.disconnect();
+  cancelAnimationFrame(raf);
+  clearTimeout(matTimer);
+});
+
+watch(() => props.toolpath, (tp, old) => {
+  rebuild();
+  if (!old || needsFit) fit();
+  if (cursorT.value > (tp?.stats.totalTime ?? 0)) cursorT.value = Number.POSITIVE_INFINITY;
+  invalidateMaterial();
+  requestFrame();
+});
+watch(view, () => {
+  rebuild();
+  fit();
+  requestFrame();
+});
+watch(() => props.stock, () => { invalidateMaterial(); requestFrame(); }, { deep: true });
+watch(() => props.tools, () => { invalidateMaterial(); requestFrame(); }, { deep: true });
+watch(showMaterial, () => { invalidateMaterial(); requestFrame(); });
+watch([() => props.cursorLine, showRapid], () => {
+  dirty = true;
+  requestFrame();
+});
+</script>
+
+<template>
+  <div class="relative w-full h-full select-none bg-slate-900 outline-none" tabindex="0" @keydown="onKey">
+    <div ref="wrap" class="absolute inset-0">
+      <canvas
+        ref="canvas"
+        class="block touch-none cursor-crosshair"
+        @pointerdown="onPointerDown"
+        @pointermove="onPointerMove"
+        @pointerup="onPointerUp"
+        @pointercancel="onPointerUp"
+        @wheel="onWheel"
+        @dblclick="fit"
+      ></canvas>
+    </div>
+
+    <!-- Ansicht & Optionen -->
+    <div class="absolute top-9 left-2 right-2 flex flex-wrap items-center gap-1.5 pointer-events-none">
+      <div class="flex bg-slate-800/90 rounded-lg p-0.5 pointer-events-auto border border-slate-700">
+        <button
+          v-for="v in views" :key="v.id" @click="view = v.id"
+          class="px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer"
+          :class="view === v.id ? 'bg-sky-600 text-white' : 'text-slate-300 hover:text-white'"
+        >{{ v.label }}</button>
+      </div>
+      <button class="viewer-btn" @click="fit" title="Ansicht einpassen (Doppelklick)"><Crosshair class="h-3.5 w-3.5" /></button>
+      <button class="viewer-btn" :class="showRapid ? '' : 'opacity-50'" @click="showRapid = !showRapid" title="Eilgänge ein/aus">
+        <component :is="showRapid ? Eye : EyeOff" class="h-3.5 w-3.5" /><span class="text-red-400">Eilgang</span>
+      </button>
+      <button
+        v-if="view === 'XZ' || view === 'XY'" class="viewer-btn" :class="showMaterial ? '' : 'opacity-50'"
+        @click="showMaterial = !showMaterial" title="Materialabtrag anzeigen"
+      ><Layers class="h-3.5 w-3.5" />Abtrag</button>
+      <slot />
+      <span v-if="view === 'ISO'" class="text-[11px] text-slate-400 ml-1">Ziehen = drehen, Shift+Ziehen = verschieben</span>
+    </div>
+
+    <!-- Wiedergabe -->
+    <div class="absolute bottom-2 left-2 right-2 bg-slate-800/95 border border-slate-700 rounded-xl px-2 py-1.5 flex items-center gap-1.5 text-slate-200">
+      <button class="viewer-icon" @click="setTime(0); playing = false" title="Zum Anfang"><SkipBack class="h-4 w-4" /></button>
+      <button class="viewer-icon" @click="stepBlock(-1)" title="Satz zurück (←)"><StepBack class="h-4 w-4" /></button>
+      <button class="viewer-icon bg-sky-600 hover:bg-sky-500 text-white" @click="togglePlay" :title="playing ? 'Pause (Leertaste)' : 'Abspielen (Leertaste)'">
+        <Pause v-if="playing" class="h-4 w-4" /><Play v-else class="h-4 w-4" />
+      </button>
+      <button class="viewer-icon" @click="stepBlock(1)" title="Satz vor (→)"><StepForward class="h-4 w-4" /></button>
+      <button class="viewer-icon" @click="jumpToEnd" title="Ganzes Programm"><SkipForward class="h-4 w-4" /></button>
+      <input v-model.number="slider" type="range" min="0" max="1000" class="flex-1 min-w-16 accent-sky-500 cursor-pointer" />
+      <span class="text-[11px] font-mono tabular-nums text-slate-300 whitespace-nowrap">
+        {{ formatDuration(shownT) }} / {{ formatDuration(totalTime) }}
+      </span>
+      <select v-model.number="speed" class="bg-slate-700 text-xs rounded-md px-1 py-1 border-0 cursor-pointer" title="Geschwindigkeit">
+        <option :value="1">1×</option>
+        <option :value="5">5×</option>
+        <option :value="10">10×</option>
+        <option :value="30">30×</option>
+        <option :value="100">100×</option>
+        <option :value="500">500×</option>
+      </select>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+@reference "../index.css";
+.viewer-btn {
+  @apply pointer-events-auto flex items-center gap-1 bg-slate-800/90 border border-slate-700 text-slate-200 hover:text-white
+         text-xs font-semibold rounded-lg px-2 py-1 cursor-pointer transition;
+}
+.viewer-icon {
+  @apply h-7 w-7 rounded-lg flex items-center justify-center hover:bg-slate-700 cursor-pointer transition shrink-0;
+}
+</style>

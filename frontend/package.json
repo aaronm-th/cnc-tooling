@@ -1,30 +1,35 @@
 {
-  "name": "frontend",
+  "name": "cnc-werkstatt",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "build:wasm": "wasm-pack build /calculator_engine --target web --out-dir /app/src/wasm",
-    "dev": "vite --host",
+    "dev": "vite --port=8141 --host=0.0.0.0",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "lint": "vue-tsc --noEmit",
+    "test": "node --experimental-strip-types --test src/lib/gcode/*.test.ts src/lib/*.test.ts"
   },
   "dependencies": {
-    "axios": "^1.7.0",
-    "lucide-vue-next": "^0.400.0",
-    "monaco-editor": "^0.57.0",
-    "motion": "^11.0.0",
-    "pinia": "^3.0.4",
-    "three": "^0.186.1",
-    "vue": "^3.4.0",
-    "vue-router": "^4.3.0"
+    "@codemirror/commands": "^6.8.0",
+    "@codemirror/language": "^6.11.0",
+    "@codemirror/lint": "^6.8.0",
+    "@codemirror/search": "^6.5.0",
+    "@codemirror/state": "^6.5.0",
+    "@codemirror/view": "^6.36.0",
+    "@lezer/highlight": "^1.2.5",
+    "@tailwindcss/vite": "^4.1.14",
+    "axios": "^1.18.1",
+    "lucide-vue-next": "^1.0.0",
+    "vue": "^3.5.40",
+    "vue-router": "^4.5.0"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.0.0",
-    "@types/three": "^0.186.0",
-    "@vitejs/plugin-vue": "^5.0.0",
-    "tailwindcss": "^4.0.0",
-    "typescript": "~5.4.0",
-    "vite": "^5.2.0"
+    "@types/node": "^22.14.0",
+    "@vitejs/plugin-vue": "^6.0.8",
+    "tailwindcss": "^4.1.14",
+    "typescript": "~5.8.2",
+    "vite": "^6.2.3",
+    "vue-tsc": "^3.3.7"
   }
 }

@@ -1,45 +1,36 @@
+# Produktion: docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 services:
   db:
-    image: postgres:15-alpine
-    container_name: timestamper_postgres
-    restart: always
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
 
   backend:
-    restart: always
-    command: gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    # 2 Worker reichen für einen kleinen Betrieb (Mini-PC schonen)
+    command: gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 2 --timeout 60
     env_file:
       - .env.prod
+    environment:
+      - DJANGO_SETTINGS_MODULE=config.settings.prod
     volumes:
       - static_volume:/app/staticfiles
-      - media_volume:/app/media
-    depends_on:
-      - db
-
-
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile.prod
-    restart: always
     ports:
+      # Port nach dem Schema in 00_documentation/PORTS.md (CNC-Werkstatt = 8140)
       - target: 80
-        published: 80
+        published: ${APP_PORT:-8140}
         protocol: tcp
         mode: host
     volumes:
       - static_volume:/usr/share/nginx/html/staticfiles:ro
-      - media_volume:/usr/share/nginx/html/media:ro
-    depends_on:
-      - backend
 
 volumes:
-  postgres_data:
   static_volume:
-  media_volume:

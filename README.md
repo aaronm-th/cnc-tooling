@@ -1,0 +1,98 @@
+# ⚙️ CNC-Werkstatt
+
+NC-Programme für Dreh- und Fräsmaschinen **im Büro schreiben, prüfen und verwalten** statt an der Maschine.
+Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie Wortgeflüster und Rezeptebuch
+(Django + Vue + Docker).
+
+## Funktionen
+
+- **Programmverwaltung**: Nummer (O…), Bezeichnung, Teile-/Zeichnungsnummer, Kunde, Werkstoff, Rohteil, Notizen für den Werker,
+  Status *Entwurf → Zur Prüfung → Freigegeben → Archiviert*, Suche und Filter nach Maschine/Status
+- **Editor** (CodeMirror 6): G-Code-Hervorhebung, Suchen/Ersetzen, Erklärung der G-/M-Codes beim Überfahren,
+  Bausteine (Planen, G71/G70, Einstich, Gewinde G76, Bohrzyklen, Taschen …), Satznummern neu vergeben oder entfernen
+- **Prüfung beim Tippen**: Syntaxfehler, unbekannte Codes, unpassende Kreisbögen, fehlender Vorschub/Spindel,
+  G96 ohne Drehzahlbegrenzung, Koordinaten ohne Dezimalpunkt (Fanuc!), F mm/U vs. mm/min verwechselt, Werkzeuge, die an der Maschine
+  nicht angelegt sind, fehlendes Programmende …
+- **Simulation der Verfahrwege**: Eilgang/Vorschub je Werkzeug farbig, Abspielen mit Geschwindigkeit, Satz für Satz, „bis Cursorzeile“,
+  Klick auf eine Bahn springt in den Code. Drehen als X/Z-Schnitt mit Materialabtrag, Fräsen von oben (Tiefe als Grauwert),
+  von vorne/seitlich und in 3D. Fanuc-Drehzyklen G70–G76, G90/G92/G94 (System A) bzw. G77/G78/G79 (System B),
+  Bohrzyklen G81–G89
+- **Laufzeit-Schätzung** (gesamt, je Werkzeug), Verfahrwege, Bearbeitungsbereich
+- **Versionen**: jede Speicherung mit Codeänderung wird aufgehoben, Vergleich (Diff) mit dem aktuellen Stand, zurückholen;
+  Schutz vor gegenseitigem Überschreiben, wenn zwei Leute gleichzeitig dasselbe Programm bearbeiten
+- **Maschinen & Werkzeuglisten**: Steuerung, Eilgang, Drehzahlgrenze, Dateiendung, CR/LF, Programmvorlage mit Platzhaltern
+- **Austausch mit der Maschine**: NC-Dateien importieren (auch per Drag & Drop, Latin-1 wird erkannt) und für USB-Stick/Netzlaufwerk
+  herunterladen (richtige Endung und Zeilenenden)
+- **Rüstblatt drucken** (Werkzeuge, Rohteil, Laufzeit, Notizen, optional mit Programmlisting)
+- Profile ohne Passwort („Wer arbeitet gerade?“) wie in den anderen Apps, Django-Admin unter `/admin/`, API-Doku unter `/api/docs`
+
+### Auf Tempo ausgelegt
+
+- Der G-Code wird in einem **Web Worker** ausgewertet – der Editor bleibt auch bei CAM-Programmen mit 100.000 Zeilen flüssig.
+- Die Anzeige zeichnet mit **Canvas 2D** statt WebGL-Voxeln: Bahnen werden einmal aufgebaut und als Bild zwischengespeichert,
+  Verschieben/Zoomen/Abspielen laufen dadurch mit 60 fps.
+- Editor und Maschinenverwaltung werden erst bei Bedarf geladen; die Startseite ist klein.
+
+## Architektur
+
+| Teil | Technik |
+| --- | --- |
+| Backend | Django 5 + Django Ninja (REST-API), Apps `profiles`, `machines` (Maschinen & Werkzeuge), `programs` (Programme & Versionen) |
+| Datenbank | PostgreSQL 15 (Prod), SQLite (Dev) |
+| Frontend | Vue 3 + TypeScript, vue-router, Tailwind CSS 4, CodeMirror 6, lucide-vue-next, axios |
+| G-Code | `frontend/src/lib/gcode/` – Tokenizer, Interpreter (Fanuc/ISO), Worker, Kurzreferenz, Textwerkzeuge (mit Tests) |
+| Auslieferung | nginx (Vue-Build + Proxy für `/api`, `/admin`; liefert `/static` aus, gzip) |
+| Betrieb | Docker Compose: `docker-compose.yml` + `override` (Dev) bzw. `prod` |
+
+```
+cnc-tooling/
+├── backend/            Django-Projekt (config/settings/{base,dev,prod}.py)
+│   ├── profiles/       Profile
+│   ├── machines/       Maschinen, Werkzeuge, Programmvorlagen
+│   └── programs/       Programme, Revisionen, Download
+├── frontend/           Vue-App (src/views, src/components, src/lib/gcode)
+├── 00_documentation/   Befehle, Ports, HTTPS
+├── legacy/             alter Prototyp (Rust/WASM-Voxel-Simulation, Monaco) – wird nicht mehr gebaut
+└── docker-compose*.yml
+```
+
+## Parallel zu Wortgeflüster & Co. auf dem Mini-PC
+
+- Compose-Projektname `cnc` → eigene Netzwerke & Volumes (`cnc_postgres_data`, …)
+- Containernamen `cnc_postgres`, `cnc_backend`, `cnc_frontend`
+- Ports nach festem Schema ([`00_documentation/PORTS.md`](00_documentation/PORTS.md)): Prod **8140** (über `APP_PORT` änderbar),
+  Dev **8141** (Frontend) / **8142** (Backend), HTTPS **8143**
+
+## Installation auf dem Mini-PC
+
+```bash
+sudo ss -tlnp | grep -E ':814[0-9]\b'   # Ports frei?
+git clone <repo-url> cnc-tooling && cd cnc-tooling
+cp .env.example .env.prod               # SECRET_KEY, Passwort und Hosts anpassen
+docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+```
+
+Danach ist die App unter `http://<mini-pc>:8140` erreichbar. Einen zufälligen `SECRET_KEY` erzeugt z. B.
+`python3 -c "import secrets; print(secrets.token_urlsafe(50))"`.
+
+Erste Schritte: Profil anlegen → unter **Maschinen & Werkzeuge** die Maschinen mit Steuerung, Dateiendung und Werkzeugliste
+eintragen (bei Fanuc-Drehmaschinen das G-Code-System A/B prüfen) → **Neues Programm** oder vorhandene NC-Dateien auf die
+Programmliste ziehen.
+
+Weitere Befehle (Logs, Admin-User, Backup): [`00_documentation/commands.md`](00_documentation/commands.md) ·
+HTTPS über Tailscale: [`00_documentation/HTTPS_TAILSCALE.md`](00_documentation/HTTPS_TAILSCALE.md)
+
+## Entwicklung
+
+```bash
+docker compose up --build
+# Frontend: http://localhost:8141  ·  API-Doku: http://localhost:8142/api/docs
+docker compose exec backend python manage.py test
+cd frontend && npm test     # G-Code-Interpreter, Textwerkzeuge, Diff (Node >= 22)
+```
+
+## Grenzen der Simulation
+
+Simuliert wird die programmierte Bahn der Werkzeugspitze. Werkzeug-/Schneidenradiuskorrekturen, Nullpunktverschiebungen,
+Unterprogramme (M98), Makros/Variablen und herstellerspezifische Zyklen (z. B. Siemens `CYCLE…`) werden nicht nachgerechnet,
+sondern im Reiter „Prüfung“ gemeldet. Das Einfahren an der Maschine ersetzt die App nicht.

@@ -1,32 +1,60 @@
-<script setup>
-import { ref } from 'vue';
-import GCodeEditor from './components/GCodeEditor.vue';
-import ThreeCanvas from './components/ThreeCanvas.vue';
+<script setup lang="ts">
+import { onMounted } from 'vue';
+import { useRoute } from 'vue-router';
+import { CircleHelp, Cog, FileCode2, LogOut } from 'lucide-vue-next';
+import { currentProfile, loadMachines, loadProfiles, selectProfile, session } from './stores/session';
+import ProfileSelectView from './views/ProfileSelectView.vue';
+import ProfileBadge from './components/ProfileBadge.vue';
 
-const gcodeText = ref(`T0101
-G00 X45.0 Z2.0
-G01 X-1.0 F0.15
-G00 X38.0 Z2.0
-G01 Z-50.0 F0.2
-G01 X42.0 Z-52.0
-G00 X100.0 Z100.0`);
+const route = useRoute();
 
-const activeLineNumber = ref(-1);
+onMounted(async () => {
+  await loadProfiles();
+  loadMachines().catch(() => {});
+});
+
+const nav = [
+  { to: '/', label: 'Programme', icon: FileCode2, match: (n: unknown) => n === 'programs' || n === 'editor' },
+  { to: '/maschinen', label: 'Maschinen & Werkzeuge', icon: Cog, match: (n: unknown) => n === 'machines' },
+  { to: '/hilfe', label: 'Hilfe', icon: CircleHelp, match: (n: unknown) => n === 'help' },
+];
 </script>
 
 <template>
-  <div class="flex h-screen w-screen bg-zinc-950 overflow-hidden">
-    <div class="w-1/2 h-full border-r border-zinc-800">
-      <GCodeEditor 
-        v-model="gcodeText" 
-        :active-line="activeLineNumber" 
-      />
+  <div class="h-full flex flex-col">
+    <div v-if="session.loading && !session.profiles.length" class="flex-1 flex items-center justify-center">
+      <div class="animate-spin rounded-full h-8 w-8 border-4 border-slate-200 border-t-sky-600"></div>
     </div>
-    <div class="w-1/2 h-full">
-      <ThreeCanvas 
-        :gcode="gcodeText" 
-        @line-changed="(line) => activeLineNumber = line" 
-      />
-    </div>
+
+    <ProfileSelectView v-else-if="!currentProfile" />
+
+    <template v-else>
+      <header class="h-12 shrink-0 bg-slate-900 text-slate-200 flex items-center gap-2 px-3 print:hidden">
+        <RouterLink to="/" class="flex items-center gap-2 mr-3 shrink-0">
+          <img src="/favicon.svg" alt="" class="h-7 w-7" />
+          <span class="font-bold text-white hidden sm:inline">CNC-Werkstatt</span>
+        </RouterLink>
+        <nav class="flex items-center gap-1 min-w-0">
+          <RouterLink
+            v-for="n in nav" :key="n.to" :to="n.to"
+            class="px-2.5 py-1.5 rounded-md text-sm font-medium flex items-center gap-1.5 transition"
+            :class="n.match(route.name) ? 'bg-slate-700 text-white' : 'text-slate-300 hover:text-white hover:bg-slate-800'"
+          >
+            <component :is="n.icon" class="h-4 w-4" />
+            <span class="hidden md:inline">{{ n.label }}</span>
+          </RouterLink>
+        </nav>
+        <div class="ml-auto flex items-center gap-2">
+          <ProfileBadge :profile="currentProfile" size="md" />
+          <span class="text-sm hidden lg:inline">{{ currentProfile.name }}</span>
+          <button class="p-1.5 rounded-md hover:bg-slate-800 cursor-pointer" title="Profil wechseln" @click="selectProfile(null)">
+            <LogOut class="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+      <main class="flex-1 min-h-0 overflow-auto">
+        <RouterView />
+      </main>
+    </template>
   </div>
 </template>

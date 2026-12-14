@@ -1,22 +1,25 @@
+# Eigener Projektname, damit Container, Netzwerke und Volumes nicht mit anderen Apps kollidieren
+name: cnc
+
 services:
+  db:
+    image: postgres:15-alpine
+    container_name: cnc_postgres
+    restart: always
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
 
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: backend
-    volumes:
-      - ./backend:/app
-      - ./backend/data:/app/data
-
-
+    container_name: cnc_backend
+    restart: always
+    depends_on:
+      - db
 
   frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-    container_name: frontend
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
-      - ./calculator_engine:/calculator_engine
+    container_name: cnc_frontend
+    restart: always
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:

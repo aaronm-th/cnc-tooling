@@ -1,0 +1,237 @@
+<script setup lang="ts">
+// NC-Editor auf Basis von CodeMirror 6 (leichtgewichtig, auch bei sehr langen Programmen flüssig)
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { EditorState, StateEffect, StateField, RangeSetBuilder, type Extension } from '@codemirror/state';
+import {
+  Decoration, EditorView, highlightActiveLine, highlightActiveLineGutter, hoverTooltip, keymap, lineNumbers,
+  drawSelection, type DecorationSet,
+} from '@codemirror/view';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language';
+import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
+import { lintGutter, setDiagnostics, type Diagnostic as CmDiagnostic } from '@codemirror/lint';
+import { tags as t } from '@lezer/highlight';
+import type { Diagnostic } from '../lib/gcode/types';
+import { describeWord } from '../lib/gcode/reference';
+
+const props = defineProps<{
+  modelValue: string;
+  diagnostics: Diagnostic[];
+  /** Zeile (0-basiert), die gerade simuliert wird; -1 = keine */
+  playLine: number;
+  machineKind: 'lathe' | 'mill';
+  readonly?: boolean;
+}>();
+const emit = defineEmits<{
+  (e: 'update:modelValue', v: string): void;
+  (e: 'cursorLine', line: number): void;
+  (e: 'save'): void;
+}>();
+
+const host = ref<HTMLDivElement | null>(null);
+let view: EditorView | null = null;
+let lastEmitted = props.modelValue;
+
+// --- Syntax: einfacher Stream-Tokenizer
+const gcodeLang = StreamLanguage.define({
+  name: 'gcode',
+  token(stream) {
+    if (stream.eatSpace()) return null;
+    if (stream.match(/^\([^)]*\)?/)) return 'comment';
+    if (stream.match(/^;.*/)) return 'comment';
+    if (stream.match(/^%/)) return 'meta';
+    if (stream.match(/^[Nn]\d+/)) return 'lineComment';
+    if (stream.match(/^[OoGg]\d+(\.\d+)?/)) {
+      const c = stream.current()[0].toUpperCase();
+      return c === 'O' ? 'heading' : 'keyword';
+    }
+    if (stream.match(/^[Mm]\d+/)) return 'controlKeyword';
+    if (stream.match(/^[Tt]\d+/)) return 'typeName';
+    if (stream.match(/^[FfSs]=?[+-]?(\d+\.?\d*|\.\d+)/)) return 'string';
+    if (stream.match(/^[A-Za-z]=?[+-]?(\d+\.?\d*|\.\d+)/)) return 'variableName';
+    if (stream.match(/^[A-Za-z_][A-Za-z0-9_]*/)) return 'invalid';
+    stream.next();
+    return null;
+  },
+});
+
+const highlight = HighlightStyle.define([
+  { tag: t.comment, color: '#16a34a', fontStyle: 'italic' },
+  { tag: t.keyword, color: '#2563eb', fontWeight: '700' },
+  { tag: t.controlKeyword, color: '#c026d3', fontWeight: '700' },
+  { tag: t.typeName, color: '#ea580c', fontWeight: '700' },
+  { tag: t.string, color: '#0d9488' },
+  { tag: t.variableName, color: '#0f172a' },
+  { tag: t.lineComment, color: '#94a3b8' },
+  { tag: t.heading, color: '#7c3aed', fontWeight: '700' },
+  { tag: t.meta, color: '#94a3b8' },
+  { tag: t.invalid, color: '#b45309', textDecoration: 'underline dotted' },
+]);
+
+// --- Hervorhebung der Simulationszeile
+const setPlayLine = StateEffect.define<number>();
+const playLineField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(deco, tr) {
+    deco = deco.map(tr.changes);
+    for (const e of tr.effects) {
+      if (!e.is(setPlayLine)) continue;
+      const builder = new RangeSetBuilder<Decoration>();
+      const line = e.value;
+      if (line >= 0 && line < tr.state.doc.lines) {
+        const l = tr.state.doc.line(line + 1);
+        builder.add(l.from, l.from, Decoration.line({ class: 'cm-play-line' }));
+      }
+      deco = builder.finish();
+    }
+    return deco;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+// --- Erklärung beim Überfahren
+const codeHover = hoverTooltip((v, pos) => {
+  const line = v.state.doc.lineAt(pos);
+  const text = line.text;
+  let s = pos - line.from, e = s;
+  while (s > 0 && /[A-Za-z0-9.\-+]/.test(text[s - 1])) s--;
+  while (e < text.length && /[A-Za-z0-9.\-+]/.test(text[e])) e++;
+  const m = text.slice(s, e).match(/^[A-Za-z][+-]?\d*\.?\d*/);
+  if (!m || m[0].length < 2) return null;
+  const desc = describeWord(m[0], props.machineKind);
+  if (!desc) return null;
+  return {
+    pos: line.from + s,
+    end: line.from + s + m[0].length,
+    above: true,
+    create() {
+      const dom = document.createElement('div');
+      dom.className = 'cm-code-tip';
+      dom.textContent = desc;
+      return { dom };
+    },
+  };
+}, { hoverTime: 350 });
+
+const theme = EditorView.theme({
+  '&': { height: '100%', fontSize: '13.5px', backgroundColor: '#ffffff' },
+  '.cm-scroller': { fontFamily: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', lineHeight: '1.55' },
+  '.cm-gutters': { backgroundColor: '#f8fafc', borderRight: '1px solid #e2e8f0', color: '#94a3b8' },
+  '.cm-activeLine': { backgroundColor: '#f1f5f9' },
+  '.cm-activeLineGutter': { backgroundColor: '#e2e8f0', color: '#334155' },
+  '.cm-play-line': { backgroundColor: '#fef9c3 !important', boxShadow: 'inset 3px 0 0 #eab308' },
+  '.cm-code-tip': { padding: '4px 8px', fontSize: '12px', maxWidth: '360px' },
+  '.cm-tooltip': { borderRadius: '8px', border: '1px solid #cbd5e1' },
+  '&.cm-focused': { outline: 'none' },
+});
+
+function extensions(): Extension[] {
+  return [
+    lineNumbers(),
+    highlightActiveLineGutter(),
+    highlightActiveLine(),
+    drawSelection(),
+    history(),
+    search({ top: true }),
+    highlightSelectionMatches(),
+    gcodeLang,
+    syntaxHighlighting(highlight),
+    lintGutter(),
+    playLineField,
+    codeHover,
+    theme,
+    EditorState.readOnly.of(!!props.readonly),
+    keymap.of([
+      { key: 'Mod-s', preventDefault: true, run: () => { emit('save'); return true; } },
+      ...defaultKeymap,
+      ...historyKeymap,
+      ...searchKeymap,
+      indentWithTab,
+    ]),
+    EditorView.updateListener.of((u) => {
+      if (u.docChanged) {
+        lastEmitted = u.state.doc.toString();
+        emit('update:modelValue', lastEmitted);
+      }
+      if (u.selectionSet || u.docChanged) {
+        emit('cursorLine', u.state.doc.lineAt(u.state.selection.main.head).number - 1);
+      }
+    }),
+  ];
+}
+
+function pushDiagnostics() {
+  if (!view) return;
+  const doc = view.state.doc;
+  const list: CmDiagnostic[] = [];
+  for (const d of props.diagnostics) {
+    if (d.line >= doc.lines) continue;
+    const line = doc.line(d.line + 1);
+    const from = d.from !== undefined ? Math.min(line.from + d.from, line.to) : line.from;
+    const to = d.to !== undefined ? Math.min(line.from + d.to, line.to) : line.to;
+    list.push({ from, to: Math.max(to, from), severity: d.severity, message: d.message });
+  }
+  view.dispatch(setDiagnostics(view.state, list));
+}
+
+onMounted(() => {
+  view = new EditorView({
+    parent: host.value!,
+    state: EditorState.create({ doc: props.modelValue, extensions: extensions() }),
+  });
+  pushDiagnostics();
+});
+onBeforeUnmount(() => view?.destroy());
+
+watch(() => props.modelValue, (v) => {
+  // Nur Änderungen von außen übernehmen (z. B. Revision laden)
+  if (!view || v === lastEmitted) return;
+  lastEmitted = v;
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: v } });
+});
+watch(() => props.diagnostics, pushDiagnostics);
+watch(() => props.playLine, (line) => {
+  if (!view) return;
+  const effects: StateEffect<unknown>[] = [setPlayLine.of(line)];
+  if (line >= 0 && line < view.state.doc.lines) {
+    effects.push(EditorView.scrollIntoView(view.state.doc.line(line + 1).from, { y: 'center' }));
+  }
+  view.dispatch({ effects });
+});
+
+// --- Von außen aufrufbar
+function gotoLine(line: number) {
+  if (!view || line < 0 || line >= view.state.doc.lines) return;
+  const l = view.state.doc.line(line + 1);
+  view.dispatch({ selection: { anchor: l.from }, effects: EditorView.scrollIntoView(l.from, { y: 'center' }) });
+  view.focus();
+}
+
+function insertAtCursor(text: string) {
+  if (!view) return;
+  const sel = view.state.selection.main;
+  const line = view.state.doc.lineAt(sel.head);
+  // Bausteine immer als ganze Zeilen nach der aktuellen Zeile einfügen
+  const insert = (line.length ? '\n' : '') + text.replace(/\n$/, '');
+  const at = line.length ? line.to : line.from;
+  view.dispatch({ changes: { from: at, insert }, selection: { anchor: at + insert.length }, scrollIntoView: true });
+  view.focus();
+}
+
+/** Ganzen Text ersetzen, aber rückgängig machbar (z. B. Satznummern) */
+function replaceAll(text: string) {
+  if (!view) return;
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+  view.focus();
+}
+
+function focus() {
+  view?.focus();
+}
+
+defineExpose({ gotoLine, insertAtCursor, replaceAll, focus });
+</script>
+
+<template>
+  <div ref="host" class="h-full w-full overflow-hidden"></div>
+</template>

@@ -1,0 +1,506 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { onBeforeRouteLeave, useRouter } from 'vue-router';
+import {
+  AlertTriangle, ArrowLeft, ChevronDown, CircleAlert, Copy, Download, Info, ListOrdered, Printer, Puzzle, Save, Target,
+} from 'lucide-vue-next';
+import { apiService, errorMessage, isConflict } from '../services/api';
+import { loadMachines, session } from '../stores/session';
+import type { Program, ProgramMeta } from '../types';
+import { STATUS, TOOL_KINDS, formatDateTime, formatDuration } from '../utils';
+import { useToolpath } from '../lib/gcode/useToolpath';
+import type { InterpretOptions } from '../lib/gcode/types';
+import { LATHE_SNIPPETS, MILL_SNIPPETS, removeNumbers, renumber, upperCase } from '../lib/gcode/textTools';
+import CodeEditor from '../components/CodeEditor.vue';
+import PathViewer from '../components/PathViewer.vue';
+import StockFields from '../components/StockFields.vue';
+import RevisionsPanel from '../components/RevisionsPanel.vue';
+import SetupSheet from '../components/SetupSheet.vue';
+import Modal from '../components/Modal.vue';
+
+const props = defineProps<{ id: number }>();
+const router = useRouter();
+
+const program = ref<Program | null>(null);
+const loadError = ref('');
+const code = ref('');
+const meta = reactive<ProgramMeta>({
+  number: '', name: '', part_number: '', customer: '', material: '', machine_id: null, status: 'draft',
+  stock: { shape: 'cylinder', d: 50, l: 80, w: 100, h: 60, t: 30, f: 0, x0: 0, y0: 0 }, notes: '',
+});
+const saved = ref({ code: '', meta: '' });
+const saving = ref(false);
+const saveError = ref('');
+const conflict = ref<string | null>(null);
+const comment = ref('');
+const lastSaved = ref<string | null>(null);
+
+const editor = ref<InstanceType<typeof CodeEditor> | null>(null);
+const viewer = ref<InstanceType<typeof PathViewer> | null>(null);
+const cursorLine = ref(0);
+const playLine = ref(-1);
+const tab = ref<'check' | 'tools' | 'data' | 'versions'>('check');
+const mobilePane = ref<'code' | 'sim' | 'info'>('code');
+const menu = ref<'' | 'snippets' | 'more'>('');
+const printWithCode = ref(true);
+const printing = ref(false);
+
+// --- Laden
+function applyProgram(p: Program) {
+  program.value = p;
+  code.value = p.code;
+  Object.assign(meta, {
+    number: p.number, name: p.name, part_number: p.part_number, customer: p.customer, material: p.material,
+    machine_id: p.machine?.id ?? null, status: p.status, stock: { ...p.stock }, notes: p.notes,
+  });
+  saved.value = { code: p.code, meta: JSON.stringify(meta) };
+}
+
+async function load() {
+  try {
+    await loadMachines();
+    applyProgram(await apiService.getProgram(props.id));
+    document.title = `O${meta.number} ${meta.name} – CNC-Werkstatt`;
+  } catch (e) {
+    loadError.value = errorMessage(e);
+  }
+}
+onMounted(load);
+onBeforeUnmount(() => (document.title = 'CNC-Werkstatt'));
+
+const machine = computed(() => session.machines.find((m) => m.id === meta.machine_id) ?? null);
+const kind = computed<'lathe' | 'mill'>(() => machine.value?.kind ?? (meta.stock.shape === 'cylinder' ? 'lathe' : 'mill'));
+const dirty = computed(() => code.value !== saved.value.code || JSON.stringify(meta) !== saved.value.meta);
+
+// --- Simulation
+const options = computed<(InterpretOptions & { home: [number, number, number] }) | null>(() => {
+  if (!program.value) return null;
+  const m = machine.value;
+  const s = meta.stock;
+  const lathe = kind.value === 'lathe';
+  return {
+    kind: kind.value,
+    diameterMode: m ? m.diameter_mode : lathe,
+    latheSystem: m?.lathe_system ?? 'A',
+    decimalPointCheck: m ? m.decimal_point_check : true,
+    rapidRate: m?.rapid_rate ?? 10000,
+    maxRpm: m?.max_rpm ?? 4000,
+    tools: (m?.tools ?? []).map((t) => ({ number: t.number, name: t.name, kind: t.kind, diameter: t.diameter, corner_radius: t.corner_radius })),
+    // Startpunkt (Werkzeugwechselposition) sinnvoll neben das Rohteil legen
+    home: lathe ? [Math.max(s.d / 2 + 40, 50), 0, (s.f || 0) + 80] : [s.x0 + s.w / 2, s.y0 + s.h / 2, 100],
+  };
+});
+const { toolpath, busy } = useToolpath(code, options);
+const diagnostics = computed(() => toolpath.value?.diagnostics ?? []);
+const counts = computed(() => {
+  const c = { error: 0, warning: 0, info: 0 };
+  for (const d of diagnostics.value) c[d.severity]++;
+  return c;
+});
+const toolList = computed(() => machine.value?.tools ?? []);
+
+const ranges = computed(() => {
+  const b = toolpath.value?.feedBounds;
+  if (!b) return null;
+  const lathe = kind.value === 'lathe';
+  const f = (v: number) => v.toFixed(2);
+  const dm = toolpath.value!.diameterMode ? 2 : 1;
+  return lathe
+    ? [`X (Ø) ${f(b.min[0] * dm)} … ${f(b.max[0] * dm)}`, `Z ${f(b.min[2])} … ${f(b.max[2])}`]
+    : [`X ${f(b.min[0])} … ${f(b.max[0])}`, `Y ${f(b.min[1])} … ${f(b.max[1])}`, `Z ${f(b.min[2])} … ${f(b.max[2])}`];
+});
+
+// --- Speichern
+async function save(force = false) {
+  if (!program.value || saving.value) return;
+  if (!meta.name.trim()) {
+    tab.value = 'data';
+    saveError.value = 'Bitte eine Bezeichnung eingeben.';
+    return;
+  }
+  saving.value = true;
+  saveError.value = '';
+  try {
+    let base = program.value.version;
+    if (force) base = (await apiService.getProgram(props.id)).version;
+    const sentCode = code.value;
+    const p = await apiService.updateProgram(props.id, {
+      ...meta, code: sentCode, base_version: base, profile_id: session.profileId, comment: comment.value,
+    });
+    // Während des Speicherns weitergetippt? Dann diese Änderungen behalten
+    const typed = code.value !== sentCode ? code.value : null;
+    applyProgram(p);
+    if (typed !== null) code.value = typed;
+    comment.value = '';
+    conflict.value = null;
+    lastSaved.value = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  } catch (e) {
+    if (isConflict(e)) conflict.value = errorMessage(e);
+    else saveError.value = errorMessage(e);
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function saveAsCopy() {
+  try {
+    const p = await apiService.createProgram({
+      ...meta, number: '', name: `${meta.name} (Kopie)`.slice(0, 150), status: 'draft', code: code.value,
+      use_template: false, profile_id: session.profileId,
+    });
+    saved.value = { code: code.value, meta: JSON.stringify(meta) }; // nicht nachfragen beim Verlassen
+    conflict.value = null;
+    router.push({ name: 'editor', params: { id: p.id } });
+  } catch (e) {
+    saveError.value = errorMessage(e);
+  }
+}
+
+async function reload() {
+  conflict.value = null;
+  applyProgram(await apiService.getProgram(props.id));
+}
+
+async function duplicate() {
+  menu.value = '';
+  if (dirty.value && !confirm('Die Kopie wird vom gespeicherten Stand erstellt. Ungespeicherte Änderungen bleiben hier offen. Weiter?')) return;
+  const p = await apiService.duplicateProgram(props.id, session.profileId);
+  router.push({ name: 'editor', params: { id: p.id } });
+}
+
+async function download() {
+  if (dirty.value) {
+    if (!confirm('Es gibt ungespeicherte Änderungen. Jetzt speichern und dann herunterladen?')) return;
+    await save();
+    if (dirty.value) return;
+  }
+  window.location.href = apiService.downloadUrl(props.id);
+}
+
+function printSheet(withCode: boolean) {
+  menu.value = '';
+  printWithCode.value = withCode;
+  // Rüstblatt nur zum Drucken einblenden: sonst würde es den ganzen Code bei jedem Tastendruck mitrendern
+  printing.value = true;
+  setTimeout(() => {
+    window.print();
+    printing.value = false;
+  }, 50);
+}
+
+// --- Textwerkzeuge
+function transform(fn: (s: string) => string) {
+  menu.value = '';
+  editor.value?.replaceAll(fn(code.value));
+}
+
+function insertSnippet(text: string) {
+  menu.value = '';
+  editor.value?.insertAtCursor(text);
+}
+const snippets = computed(() => (kind.value === 'lathe' ? LATHE_SNIPPETS : MILL_SNIPPETS));
+
+function onPick(line: number) {
+  editor.value?.gotoLine(line);
+  mobilePane.value = 'code';
+}
+
+function loadRevision(text: string, version: number) {
+  code.value = text;
+  comment.value = `Zurückgeholt von v${version}`;
+}
+
+// --- Verlassen mit ungespeicherten Änderungen
+function beforeUnload(e: BeforeUnloadEvent) {
+  if (dirty.value) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+}
+onMounted(() => window.addEventListener('beforeunload', beforeUnload));
+onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload));
+onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen verwerfen?'));
+
+// Auch Strg+P soll das Rüstblatt drucken
+const beforePrint = () => (printing.value = true);
+const afterPrint = () => (printing.value = false);
+onMounted(() => {
+  window.addEventListener('beforeprint', beforePrint);
+  window.addEventListener('afterprint', afterPrint);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeprint', beforePrint);
+  window.removeEventListener('afterprint', afterPrint);
+});
+
+function onGlobalKey(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    save();
+  }
+}
+onMounted(() => window.addEventListener('keydown', onGlobalKey));
+onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKey));
+
+// --- Trennlinie Editor/Simulation verschiebbar
+const split = ref(Number(localStorage.getItem('cnc_split')) || 46);
+const body = ref<HTMLDivElement | null>(null);
+function startSplit(e: PointerEvent) {
+  const el = body.value;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  const move = (ev: PointerEvent) => {
+    split.value = Math.min(75, Math.max(25, ((ev.clientX - rect.left) / rect.width) * 100));
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    localStorage.setItem('cnc_split', String(Math.round(split.value)));
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  e.preventDefault();
+}
+
+watch(() => meta.machine_id, () => loadMachines().catch(() => {}));
+const closeMenus = () => (menu.value = '');
+onMounted(() => window.addEventListener('click', closeMenus));
+onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
+</script>
+
+<template>
+  <div v-if="loadError" class="p-8 text-center">
+    <p class="text-rose-700 mb-4">{{ loadError }}</p>
+    <RouterLink to="/" class="btn-secondary">Zur Übersicht</RouterLink>
+  </div>
+  <div v-else-if="!program" class="p-8 text-center text-slate-400">Lade Programm …</div>
+
+  <div v-else class="h-full flex flex-col">
+    <!-- Werkzeugleiste -->
+    <div class="shrink-0 bg-white border-b border-slate-200 px-2 py-1.5 flex flex-wrap items-center gap-1.5 print:hidden">
+      <RouterLink to="/" class="btn-ghost !p-1.5" title="Zur Übersicht"><ArrowLeft class="h-4 w-4" /></RouterLink>
+      <div class="min-w-0 mr-2">
+        <div class="font-bold text-slate-900 truncate leading-tight">
+          <span class="font-mono">{{ meta.number ? 'O' + meta.number : '' }}</span> {{ meta.name }}
+        </div>
+        <div class="text-[11px] text-slate-500 leading-tight truncate">
+          {{ machine?.name ?? 'keine Maschine' }} · v{{ program.version }}
+          <template v-if="program.updated_by"> · {{ program.updated_by.short }} {{ formatDateTime(program.updated_at) }}</template>
+        </div>
+      </div>
+      <select v-model="meta.status" class="input !w-auto !py-1 !text-xs font-semibold" :class="STATUS[meta.status].cls" title="Status">
+        <option v-for="(s, key) in STATUS" :key="key" :value="key">{{ s.label }}</option>
+      </select>
+
+      <div class="relative" @click.stop>
+        <button class="btn-secondary !py-1.5" @click="menu = menu === 'snippets' ? '' : 'snippets'" title="Baustein an der Cursorposition einfügen">
+          <Puzzle class="h-4 w-4" /> <span class="hidden xl:inline">Baustein</span> <ChevronDown class="h-3 w-3" />
+        </button>
+        <div v-if="menu === 'snippets'" class="absolute z-30 mt-1 w-72 card py-1 max-h-96 overflow-auto">
+          <button v-for="s in snippets" :key="s.label" class="w-full text-left px-3 py-1.5 text-sm hover:bg-sky-50 cursor-pointer" @click="insertSnippet(s.code)">
+            {{ s.label }}
+          </button>
+        </div>
+      </div>
+      <div class="relative" @click.stop>
+        <button class="btn-secondary !py-1.5" @click="menu = menu === 'more' ? '' : 'more'">
+          <ListOrdered class="h-4 w-4" /> <span class="hidden xl:inline">Mehr</span> <ChevronDown class="h-3 w-3" />
+        </button>
+        <div v-if="menu === 'more'" class="absolute z-30 mt-1 w-72 card py-1">
+          <button class="menu-item" @click="transform((s) => renumber(s, 10, 10))">Satznummern neu (N10, N20 …)</button>
+          <button class="menu-item" @click="transform(removeNumbers)">Satznummern entfernen</button>
+          <button class="menu-item" @click="transform(upperCase)">Alles in Großbuchstaben</button>
+          <hr class="my-1 border-slate-100" />
+          <button class="menu-item" @click="printSheet(false)"><Printer class="h-4 w-4" /> Rüstblatt drucken</button>
+          <button class="menu-item" @click="printSheet(true)"><Printer class="h-4 w-4" /> Rüstblatt + Programm drucken</button>
+          <button class="menu-item" @click="duplicate"><Copy class="h-4 w-4" /> Als Kopie anlegen</button>
+        </div>
+      </div>
+
+      <div class="ml-auto flex items-center gap-1.5">
+        <span v-if="busy" class="text-[11px] text-slate-400">rechnet …</span>
+        <span v-else-if="dirty" class="text-[11px] font-semibold text-amber-600">● ungespeichert</span>
+        <span v-else-if="lastSaved" class="text-[11px] text-emerald-600">gespeichert {{ lastSaved }}</span>
+        <button class="btn-secondary !py-1.5" @click="download" title="Als Datei für die Maschine herunterladen">
+          <Download class="h-4 w-4" /> <span class="hidden lg:inline">Datei</span>
+        </button>
+        <button class="btn-primary !py-1.5" :disabled="saving" @click="save()" title="Speichern (Strg+S)">
+          <Save class="h-4 w-4" /> Speichern
+        </button>
+      </div>
+      <p v-if="saveError" class="w-full text-xs text-rose-700 whitespace-pre-line">{{ saveError }}</p>
+    </div>
+
+    <!-- Umschalter für schmale Bildschirme -->
+    <div class="lg:hidden flex border-b border-slate-200 bg-white text-sm print:hidden">
+      <button v-for="p in ([['code', 'Code'], ['sim', 'Simulation'], ['info', 'Prüfung & Daten']] as const)" :key="p[0]"
+        class="flex-1 py-2 font-semibold cursor-pointer" :class="mobilePane === p[0] ? 'text-sky-700 border-b-2 border-sky-600' : 'text-slate-500'"
+        @click="mobilePane = p[0]">{{ p[1] }}<template v-if="p[0] === 'info' && counts.error"> ({{ counts.error }})</template></button>
+    </div>
+
+    <div ref="body" class="flex-1 min-h-0 flex print:hidden">
+      <!-- Editor -->
+      <div class="min-w-0 h-full border-r border-slate-200 lg:block" :class="mobilePane === 'code' ? 'block w-full' : 'hidden'" :style="{ '--split': split + '%' }" id="editor-pane">
+        <CodeEditor
+          ref="editor" v-model="code" :diagnostics="diagnostics" :play-line="playLine" :machine-kind="kind"
+          @cursor-line="cursorLine = $event" @save="save()"
+        />
+      </div>
+      <div class="hidden lg:block w-1.5 shrink-0 cursor-col-resize bg-slate-100 hover:bg-sky-200 transition" @pointerdown="startSplit"></div>
+
+      <!-- Simulation + Infos -->
+      <div class="min-w-0 flex-1 h-full flex-col lg:flex" :class="mobilePane !== 'code' ? 'flex' : 'hidden'">
+        <div class="flex-1 min-h-0 relative lg:block" :class="mobilePane === 'sim' ? 'block' : 'hidden'">
+          <PathViewer
+            ref="viewer" :toolpath="toolpath" :stock="meta.stock" :tools="toolList" :cursor-line="cursorLine"
+            @play-line="playLine = $event" @pick="onPick"
+          >
+            <button class="viewer-action" title="Simulation bis zur Cursorzeile im Editor" @click="viewer?.runToLine(cursorLine)">
+              <Target class="h-3.5 w-3.5" /> Bis Zeile {{ cursorLine + 1 }}
+            </button>
+          </PathViewer>
+        </div>
+
+        <div class="lg:h-[38%] lg:min-h-48 shrink-0 bg-white border-t border-slate-200 flex-col lg:flex" :class="mobilePane === 'info' ? 'flex flex-1' : 'hidden'">
+          <div class="flex border-b border-slate-200 text-xs font-semibold shrink-0 overflow-x-auto">
+            <button class="tab" :class="{ active: tab === 'check' }" @click="tab = 'check'">
+              Prüfung
+              <span v-if="counts.error" class="badge bg-rose-600">{{ counts.error }}</span>
+              <span v-if="counts.warning" class="badge bg-amber-500">{{ counts.warning }}</span>
+            </button>
+            <button class="tab" :class="{ active: tab === 'tools' }" @click="tab = 'tools'">Werkzeuge & Zeit</button>
+            <button class="tab" :class="{ active: tab === 'data' }" @click="tab = 'data'">Programmdaten</button>
+            <button class="tab" :class="{ active: tab === 'versions' }" @click="tab = 'versions'">Versionen</button>
+          </div>
+          <div class="flex-1 min-h-0 overflow-auto p-3">
+            <!-- Prüfung -->
+            <template v-if="tab === 'check'">
+              <p v-if="!diagnostics.length" class="text-sm text-emerald-700">✓ Keine Auffälligkeiten gefunden.</p>
+              <ul class="space-y-0.5">
+                <li
+                  v-for="(d, k) in diagnostics" :key="k" class="flex items-start gap-2 text-sm px-1.5 py-1 rounded hover:bg-slate-50 cursor-pointer"
+                  @click="editor?.gotoLine(d.line); mobilePane = 'code'"
+                >
+                  <CircleAlert v-if="d.severity === 'error'" class="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                  <AlertTriangle v-else-if="d.severity === 'warning'" class="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                  <Info v-else class="h-4 w-4 text-sky-500 shrink-0 mt-0.5" />
+                  <span class="font-mono text-xs text-slate-400 w-12 shrink-0 mt-0.5">Z. {{ d.line + 1 }}</span>
+                  <span class="text-slate-700">{{ d.message }}</span>
+                </li>
+              </ul>
+              <p class="text-[11px] text-slate-400 mt-3">
+                Die Prüfung ersetzt kein Einfahren an der Maschine: Korrekturen, Nullpunkte und Spannmittel kennt die Simulation nicht.
+              </p>
+            </template>
+
+            <!-- Werkzeuge & Zeit -->
+            <template v-else-if="tab === 'tools'">
+              <div v-if="toolpath" class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
+                <div class="stat"><span>Laufzeit gesamt</span><b>{{ formatDuration(toolpath.stats.totalTime) }}</b></div>
+                <div class="stat"><span>davon Schnitt</span><b>{{ formatDuration(toolpath.stats.feedTime) }}</b></div>
+                <div class="stat"><span>Eilgang</span><b>{{ formatDuration(toolpath.stats.rapidTime) }}</b></div>
+                <div class="stat"><span>Werkzeugwechsel</span><b>{{ toolpath.stats.toolChanges }}</b></div>
+                <div class="stat"><span>Schnittweg</span><b>{{ (toolpath.stats.feedLength / 1000).toFixed(2) }} m</b></div>
+                <div class="stat"><span>Eilgangweg</span><b>{{ (toolpath.stats.rapidLength / 1000).toFixed(2) }} m</b></div>
+                <div class="stat col-span-2"><span>Bearbeitungsbereich</span><b class="!text-xs font-mono">{{ ranges?.join('  ·  ') ?? '–' }}</b></div>
+              </div>
+              <table class="w-full text-sm">
+                <thead class="text-[11px] text-slate-500 uppercase"><tr><th class="text-left py-1">T</th><th class="text-left">Werkzeug</th><th class="text-left hidden sm:table-cell">Art</th><th class="text-right">ab Zeile</th><th class="text-right">Schnittzeit</th></tr></thead>
+                <tbody>
+                  <tr v-for="t in toolpath?.tools ?? []" :key="t.number" class="border-t border-slate-100 hover:bg-slate-50 cursor-pointer" @click="editor?.gotoLine(t.firstLine)">
+                    <td class="py-1 font-mono font-bold">T{{ String(t.number).padStart(2, '0') }}</td>
+                    <td :class="t.known ? '' : 'text-amber-700'">{{ t.name || (toolList.length ? 'nicht angelegt' : '–') }}</td>
+                    <td class="hidden sm:table-cell text-slate-500">{{ TOOL_KINDS[t.kind] ?? '' }}{{ t.diameter ? ` Ø${t.diameter}` : '' }}</td>
+                    <td class="text-right tabular-nums">{{ t.firstLine + 1 }}</td>
+                    <td class="text-right tabular-nums">{{ formatDuration(t.cutTime) }}</td>
+                  </tr>
+                  <tr v-if="!toolpath?.tools.length"><td colspan="5" class="py-2 text-slate-500">Kein Werkzeugaufruf (T…) im Programm.</td></tr>
+                </tbody>
+              </table>
+              <p class="text-[11px] text-slate-400 mt-2">
+                Zeiten sind Schätzwerte aus Vorschub, Drehzahl und Eilgang der Maschine (ohne Beschleunigung und Werkzeugwechselzeit).
+              </p>
+            </template>
+
+            <!-- Programmdaten -->
+            <template v-else-if="tab === 'data'">
+              <div class="grid sm:grid-cols-2 gap-3">
+                <label><span class="label">Bezeichnung *</span><input v-model="meta.name" class="input" maxlength="150" /></label>
+                <label><span class="label">Programmnummer</span><input v-model="meta.number" class="input font-mono" maxlength="20" /></label>
+                <label>
+                  <span class="label">Maschine</span>
+                  <select v-model="meta.machine_id" class="input">
+                    <option :value="null">– keine –</option>
+                    <option v-for="m in session.machines" :key="m.id" :value="m.id">{{ m.name }}</option>
+                  </select>
+                </label>
+                <label><span class="label">Teile-/Zeichnungsnr.</span><input v-model="meta.part_number" class="input" /></label>
+                <label><span class="label">Kunde</span><input v-model="meta.customer" class="input" /></label>
+                <label><span class="label">Werkstoff</span><input v-model="meta.material" class="input" /></label>
+                <div class="sm:col-span-2"><span class="label">Rohteil</span><StockFields v-model="meta.stock" /></div>
+                <label class="sm:col-span-2">
+                  <span class="label">Notizen / Aufspannung / Hinweise für den Werker</span>
+                  <textarea v-model="meta.notes" rows="4" class="input" placeholder="z. B. Spannlänge 45 mm, weiche Backen, Nullpunkt Stirnseite"></textarea>
+                </label>
+              </div>
+              <p class="text-[11px] text-slate-400 mt-2">Änderungen werden mit „Speichern“ übernommen. Angelegt von {{ program.created_by?.name ?? '–' }} am {{ formatDateTime(program.created_at) }}.</p>
+            </template>
+
+            <!-- Versionen -->
+            <template v-else>
+              <div class="flex gap-2 mb-3">
+                <input v-model="comment" class="input" placeholder="Änderungsnotiz für die nächste Version (optional)" maxlength="255" @keydown.enter="save()" />
+                <button class="btn-primary" :disabled="saving" @click="save()"><Save class="h-4 w-4" /> Speichern</button>
+              </div>
+              <RevisionsPanel :program-id="program.id" :version="program.version" :current-code="code" @load="loadRevision" />
+            </template>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <SetupSheet v-if="printing" :program="{ ...program, ...meta }" :code="code" :machine="machine" :toolpath="toolpath" :with-code="printWithCode" />
+
+    <Modal v-if="conflict" title="Programm wurde zwischenzeitlich geändert" @close="conflict = null">
+      <p class="text-sm text-slate-700 mb-2">{{ conflict }}</p>
+      <p class="text-sm text-slate-500">Was soll mit deinen Änderungen passieren?</p>
+      <template #footer>
+        <button class="btn-secondary" @click="reload">Verwerfen &amp; neu laden</button>
+        <button class="btn-secondary" @click="saveAsCopy">Als Kopie speichern</button>
+        <button class="btn-danger" @click="save(true)">Trotzdem überschreiben</button>
+      </template>
+    </Modal>
+  </div>
+</template>
+
+<style scoped>
+@reference "../index.css";
+@media (min-width: 1024px) {
+  #editor-pane { width: var(--split); flex: none; }
+}
+.menu-item {
+  @apply w-full text-left px-3 py-1.5 text-sm hover:bg-sky-50 cursor-pointer flex items-center gap-2;
+}
+.tab {
+  @apply px-3 py-2 text-slate-500 hover:text-slate-900 border-b-2 border-transparent cursor-pointer flex items-center gap-1 whitespace-nowrap;
+}
+.tab.active {
+  @apply text-sky-700 border-sky-600;
+}
+.badge {
+  @apply text-white text-[10px] rounded-full px-1.5 min-w-4 text-center;
+}
+.stat {
+  @apply bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 flex flex-col;
+}
+.stat span {
+  @apply text-[10px] uppercase tracking-wide text-slate-500 font-semibold;
+}
+.viewer-action {
+  @apply pointer-events-auto flex items-center gap-1 bg-slate-800/90 border border-slate-700 text-slate-200 hover:text-white
+         text-xs font-semibold rounded-lg px-2 py-1 cursor-pointer transition;
+}
+.stat b {
+  @apply text-slate-900 tabular-nums;
+}
+</style>

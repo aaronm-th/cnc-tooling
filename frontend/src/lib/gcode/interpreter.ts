@@ -1,0 +1,1028 @@
+// G-Code-Interpreter: rechnet ein NC-Programm in Verfahrwege (Segmente) um, schätzt die Laufzeit
+// und sammelt Hinweise/Fehler. Unterstützt den gängigen Fanuc/ISO-Sprachumfang für Drehen und Fräsen.
+// Bewusst einfach gehalten: Werkzeugkorrekturen werden nicht verrechnet, Zyklen nur angenähert.
+
+import { tokenizeLine, type TokenizedLine, type Word } from './tokenizer.ts';
+import {
+  SEG_DWELL, SEG_FEED, SEG_RAPID,
+  type Bounds, type Diagnostic, type InterpretOptions, type Severity, type ToolInfo, type ToolUse, type Toolpath,
+} from './types.ts';
+
+type Vec = [number, number, number];
+
+/** G-Codes, die ohne Meldung akzeptiert werden (Rest -> Warnung) */
+const KNOWN_G = new Set([
+  0, 1, 2, 3, 4, 9, 10, 15, 16, 17, 18, 19, 20, 21, 28, 30, 32, 33, 40, 41, 42, 43, 44, 49, 50, 52, 53,
+  54, 55, 56, 57, 58, 59, 61, 64, 65, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84,
+  85, 86, 87, 88, 89, 90, 91, 92, 94, 95, 96, 97, 98, 99, 112, 113, 54.1, 43.4, 5.1, 12.1, 13.1,
+]);
+const DRILL_CYCLES_MILL = new Set([73, 74, 76, 81, 82, 83, 84, 85, 86, 87, 88, 89]);
+const DRILL_CYCLES_LATHE = new Set([83, 84, 85, 89]);
+const DECIMAL_LETTERS = new Set(['X', 'Y', 'Z', 'U', 'W', 'I', 'J', 'R']);
+const AXIS_LETTERS = new Set(['X', 'Y', 'Z', 'U', 'V', 'W', 'I', 'J', 'K', 'R', 'F', 'S', 'T', 'P', 'Q', 'A', 'B', 'C', 'D', 'H', 'L', 'E']);
+
+class SegmentBuffer {
+  count = 0;
+  pts = new Float32Array(6 * 1024);
+  type = new Uint8Array(1024);
+  line = new Uint32Array(1024);
+  tool = new Uint16Array(1024);
+  tEnd = new Float64Array(1024);
+
+  private grow() {
+    const cap = this.type.length * 2;
+    const grow = <T extends Float32Array | Uint8Array | Uint32Array | Uint16Array | Float64Array>(a: T, n: number): T => {
+      const b = new (a.constructor as any)(n) as T;
+      b.set(a);
+      return b;
+    };
+    this.pts = grow(this.pts, cap * 6);
+    this.type = grow(this.type, cap);
+    this.line = grow(this.line, cap);
+    this.tool = grow(this.tool, cap);
+    this.tEnd = grow(this.tEnd, cap);
+  }
+
+  push(a: Vec, b: Vec, type: number, line: number, tool: number, tEnd: number) {
+    if (this.count === this.type.length) this.grow();
+    const i = this.count++;
+    const o = i * 6;
+    this.pts[o] = a[0]; this.pts[o + 1] = a[1]; this.pts[o + 2] = a[2];
+    this.pts[o + 3] = b[0]; this.pts[o + 4] = b[1]; this.pts[o + 5] = b[2];
+    this.type[i] = type;
+    this.line[i] = line;
+    this.tool[i] = tool;
+    this.tEnd[i] = tEnd;
+  }
+
+  trimmed() {
+    const n = this.count;
+    return {
+      pts: this.pts.slice(0, n * 6), type: this.type.slice(0, n), line: this.line.slice(0, n),
+      tool: this.tool.slice(0, n), tEnd: this.tEnd.slice(0, n),
+    };
+  }
+}
+
+/** Wörter einer Zeile, nach Buchstabe gruppiert */
+class Block {
+  g: number[] = [];
+  m: number[] = [];
+  private map = new Map<string, Word>();
+  tl: TokenizedLine;
+
+  constructor(tl: TokenizedLine, report: (w: Word, msg: string) => void) {
+    this.tl = tl;
+    for (const w of tl.words) {
+      if (w.letter === 'G') this.g.push(Math.round(w.value * 10) / 10);
+      else if (w.letter === 'M') this.m.push(Math.round(w.value));
+      else {
+        if (this.map.has(w.letter)) report(w, `„${w.letter}“ kommt in diesem Satz doppelt vor`);
+        else this.map.set(w.letter, w);
+      }
+    }
+  }
+  has(l: string) { return this.map.has(l); }
+  get(l: string): number | undefined { return this.map.get(l)?.value; }
+  word(l: string) { return this.map.get(l); }
+  hasG(...codes: number[]) { return this.g.some((g) => codes.includes(g)); }
+  consume(...letters: string[]) { for (const l of letters) this.map.delete(l); }
+  letters() { return [...this.map.keys()]; }
+}
+
+interface CycleState {
+  code: number;
+  initialZ: number;
+  r?: number;
+  z?: number;
+  q?: number;
+  p?: number;
+  // Drehzyklen G90/G92/G94 (bzw. G77/G78/G79)
+  start?: Vec;
+  x?: number;
+  taper?: number;
+}
+
+export function defaultHome(kind: 'lathe' | 'mill'): Vec {
+  return kind === 'lathe' ? [100, 0, 150] : [0, 0, 100];
+}
+
+export class Interpreter {
+  private buf = new SegmentBuffer();
+  private diags: Diagnostic[] = [];
+  private once = new Set<string>();
+  private lines: TokenizedLine[] = [];
+  private nMap = new Map<number, number>();
+  private lathe: boolean;
+  private home: Vec;
+  private toolsByNumber = new Map<number, ToolInfo>();
+
+  // Zustand
+  private pos: Vec;
+  private time = 0;
+  private motion = 0;
+  private plane: 17 | 18 | 19;
+  private absolute = true;
+  private inch = false;
+  private feedPerRev: boolean;
+  private css = false;
+  private feed = 0; // mm/min bzw. mm/U
+  private rpm = 0;
+  private vc = 0;
+  private rpmLimit = 0;
+  private spindleOn = false;
+  private tool = 0;
+  private pendingTool = -1;
+  private cycle: CycleState | null = null;
+  private returnInitial = true; // G98 (Fräsen)
+  private ended = false;
+  private compWarned = false;
+  private capture: Vec[] | null = null;
+  private curLine = 0;
+  private depth = 0;
+
+  // Statistik
+  private rapidTime = 0;
+  private feedTime = 0;
+  private dwellTime = 0;
+  private rapidLength = 0;
+  private feedLength = 0;
+  private toolChanges = 0;
+  private maxRpmSeen = 0;
+  private toolUses = new Map<number, ToolUse>();
+
+  // Zyklus-Parameter aus dem ersten Satz zweisatziger Drehzyklen
+  private g71Depth = 2;
+  private g71Retract = 0.5;
+  private g72Depth = 2;
+  private g73Relief: [number, number, number] = [0, 0, 1];
+  private g74Retract = 0.5;
+  private g76Params = { first: 0.3, min: 0.05, finish: 0.05 };
+
+  private opt: InterpretOptions & { home?: Vec };
+
+  constructor(opt: InterpretOptions & { home?: Vec }) {
+    this.opt = opt;
+    this.lathe = opt.kind === 'lathe';
+    this.home = opt.home ? [...opt.home] as Vec : defaultHome(opt.kind);
+    this.pos = [...this.home] as Vec;
+    this.plane = this.lathe ? 18 : 17;
+    this.feedPerRev = this.lathe;
+    for (const t of opt.tools) this.toolsByNumber.set(t.number, t);
+  }
+
+  // ---------------------------------------------------------------- Meldungen
+
+  private diag(line: number, severity: Severity, message: string, w?: { col: number; len: number }) {
+    if (this.capture) return; // Konturvorlauf von Zyklen: keine doppelten Meldungen
+    if (this.diags.length > 2000) return;
+    this.diags.push({ line, severity, message, from: w?.col, to: w ? w.col + w.len : undefined });
+  }
+
+  private diagOnce(key: string, line: number, severity: Severity, message: string, w?: Word) {
+    if (this.capture || this.once.has(key)) return;
+    this.once.add(key);
+    this.diag(line, severity, message, w);
+  }
+
+  // ---------------------------------------------------------------- Segmente & Zeit
+
+  private feedPerMinute(radius: number): number {
+    if (!this.feedPerRev) return this.feed;
+    return this.feed * this.currentRpm(radius);
+  }
+
+  private currentRpm(radius: number): number {
+    let n = this.rpm;
+    if (this.css && this.vc > 0) {
+      const d = Math.max(2 * Math.abs(radius), 0.5);
+      n = (this.vc * 1000) / (Math.PI * d);
+      const limit = this.rpmLimit || this.opt.maxRpm;
+      if (limit > 0) n = Math.min(n, limit);
+    }
+    return n;
+  }
+
+  private emit(a: Vec, b: Vec, rapid: boolean, feedOverride?: number) {
+    if (this.capture) {
+      this.capture.push([...b] as Vec);
+      return;
+    }
+    const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+    const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (len < 1e-9) return;
+    let dt: number;
+    if (rapid) {
+      dt = (len / Math.max(this.opt.rapidRate, 1)) * 60;
+      this.rapidTime += dt;
+      this.rapidLength += len;
+    } else {
+      const midR = this.lathe ? (a[0] + b[0]) / 2 : 0;
+      let f = feedOverride !== undefined ? feedOverride * this.currentRpm(midR) : this.feedPerMinute(midR);
+      if (!(f > 0)) f = 100; // Ohne Vorschub/Drehzahl nicht rechenbar -> grob annehmen (Meldung kommt separat)
+      dt = (len / f) * 60;
+      this.feedTime += dt;
+      this.feedLength += len;
+      const use = this.toolUses.get(this.tool);
+      if (use) use.cutTime += dt;
+    }
+    this.time += dt;
+    this.buf.push(a, b, rapid ? SEG_RAPID : SEG_FEED, this.curLine, this.tool, this.time);
+  }
+
+  private dwell(seconds: number) {
+    if (this.capture || !(seconds > 0)) return;
+    this.time += seconds;
+    this.dwellTime += seconds;
+    this.buf.push(this.pos, this.pos, SEG_DWELL, this.curLine, this.tool, this.time);
+  }
+
+  private moveTo(target: Vec, rapid: boolean, feedOverride?: number) {
+    this.emit(this.pos, target, rapid, feedOverride);
+    this.pos = target;
+  }
+
+  // ---------------------------------------------------------------- Koordinaten
+
+  private get scale() { return this.inch ? 25.4 : 1; }
+
+  /** Programmierter X-Wert -> interne Koordinate (Drehen: Radius) */
+  private xv(v: number) { return (this.lathe && this.opt.diameterMode ? v / 2 : v) * this.scale; }
+
+  private target(b: Block): Vec {
+    const t: Vec = [...this.pos] as Vec;
+    const s = this.scale;
+    const abs = this.absolute;
+    const X = b.get('X'), Y = b.get('Y'), Z = b.get('Z');
+    if (X !== undefined) t[0] = abs ? this.xv(X) : this.pos[0] + this.xv(X);
+    if (Y !== undefined) t[1] = abs ? Y * s : this.pos[1] + Y * s;
+    if (Z !== undefined) t[2] = abs ? Z * s : this.pos[2] + Z * s;
+    if (this.lathe) {
+      const U = b.get('U'), W = b.get('W');
+      if (U !== undefined) t[0] = this.pos[0] + this.xv(U);
+      if (W !== undefined) t[2] = this.pos[2] + W * s;
+    }
+    return t;
+  }
+
+  private hasAxis(b: Block) {
+    return b.has('X') || b.has('Y') || b.has('Z') || (this.lathe && (b.has('U') || b.has('W')));
+  }
+
+  // ---------------------------------------------------------------- Kreisbögen
+
+  private arc(b: Block, cw: boolean) {
+    const p0 = this.pos;
+    const p1 = this.target(b);
+    // Achsen der Ebene: [a, b, Normale]
+    const [ia, ib, ic] = this.plane === 17 ? [0, 1, 2] : this.plane === 18 ? [2, 0, 1] : [1, 2, 0];
+    const offLetter = ['I', 'J', 'K']; // Mittelpunktsversatz je Achse x, y, z
+    const a0 = p0[ia], b0 = p0[ib], a1 = p1[ia], b1 = p1[ib];
+    let ca: number, cb: number;
+    const s = this.scale;
+    const R = b.get('R');
+    const line = this.curLine;
+    if (R !== undefined && !b.has(offLetter[ia]) && !b.has(offLetter[ib])) {
+      const r = R * s;
+      const dx = a1 - a0, dy = b1 - b0;
+      const d = Math.hypot(dx, dy);
+      if (d < 1e-9) {
+        this.diag(line, 'error', 'Kreisbogen mit R: Start- und Endpunkt sind gleich');
+        this.moveTo(p1, false);
+        return;
+      }
+      let h2 = r * r - (d / 2) * (d / 2);
+      if (h2 < -1e-6 * r * r - 1e-6) {
+        this.diag(line, 'error', `Radius R${R} ist zu klein für den Abstand ${(d / s).toFixed(3)} zwischen Start und Ende`, b.word('R'));
+      }
+      h2 = Math.max(h2, 0);
+      const h = Math.sqrt(h2) * (r < 0 ? -1 : 1);
+      const ma = (a0 + a1) / 2, mb = (b0 + b1) / 2;
+      // rechts der Fahrtrichtung für G2, links für G3
+      const side = cw ? 1 : -1;
+      ca = ma + (side * h * dy) / d;
+      cb = mb - (side * h * dx) / d;
+    } else {
+      const oa = (b.get(offLetter[ia]) ?? 0) * s;
+      const ob = (b.get(offLetter[ib]) ?? 0) * s;
+      if (!b.has(offLetter[ia]) && !b.has(offLetter[ib])) {
+        this.diag(line, 'error', 'Kreisbogen ohne Mittelpunkt (I/J/K) oder Radius (R)');
+        this.moveTo(p1, false);
+        return;
+      }
+      ca = a0 + oa;
+      cb = b0 + ob;
+    }
+    const r0 = Math.hypot(a0 - ca, b0 - cb);
+    const r1 = Math.hypot(a1 - ca, b1 - cb);
+    if (Math.abs(r0 - r1) > 0.01 + 1e-4 * r0) {
+      this.diag(line, 'error',
+        `Kreisbogen passt nicht: Radius am Start ${(r0 / s).toFixed(3)}, am Ende ${(r1 / s).toFixed(3)}`);
+    }
+    const st = Math.atan2(b0 - cb, a0 - ca);
+    const en = Math.atan2(b1 - cb, a1 - ca);
+    let sweep = en - st;
+    const full = Math.hypot(a1 - a0, b1 - b0) < 1e-7;
+    if (cw) { if (sweep >= -1e-9) sweep -= 2 * Math.PI; if (full) sweep = -2 * Math.PI; }
+    else { if (sweep <= 1e-9) sweep += 2 * Math.PI; if (full) sweep = 2 * Math.PI; }
+    if (full && R !== undefined && !b.has(offLetter[ia]) && !b.has(offLetter[ib])) sweep = 0;
+
+    const rMax = Math.max(r0, r1, 1e-3);
+    const tol = 0.005;
+    const step = Math.min(Math.max(2 * Math.acos(Math.max(-1, 1 - tol / rMax)), 0.01), 0.2);
+    const n = Math.min(Math.max(Math.ceil(Math.abs(sweep) / step), 1), 720);
+    const c0 = p0[ic], c1 = p1[ic];
+    let prev = p0;
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      const ang = st + sweep * t;
+      const rr = r0 + (r1 - r0) * t;
+      const p: Vec = [0, 0, 0];
+      if (k === n) {
+        p[0] = p1[0]; p[1] = p1[1]; p[2] = p1[2];
+      } else {
+        p[ia] = ca + rr * Math.cos(ang);
+        p[ib] = cb + rr * Math.sin(ang);
+        p[ic] = c0 + (c1 - c0) * t;
+      }
+      this.emit(prev, p, false);
+      prev = p;
+    }
+    this.pos = p1;
+  }
+
+  // ---------------------------------------------------------------- Programmlauf
+
+  run(src: string): Toolpath {
+    const texts = src.split('\n');
+    this.lines = texts.map(tokenizeLine);
+    this.lines.forEach((tl, i) => {
+      if (tl.n !== null && !this.nMap.has(tl.n)) this.nMap.set(tl.n, i);
+    });
+    const startPos = [...this.pos] as Vec;
+    let lastCode = -1;
+    for (let i = 0; i < this.lines.length; i++) {
+      const tl = this.lines[i];
+      if (this.ended) {
+        if (tl.words.length) this.diagOnce('afterEnd', i, 'info', 'Wird nach Programmende (M30/M2) nicht mehr ausgeführt');
+        continue;
+      }
+      if (tl.words.length) lastCode = i;
+      const skipTo = this.execLine(i);
+      if (skipTo !== undefined) i = skipTo;
+    }
+    if (!this.ended && lastCode >= 0) {
+      this.diag(lastCode, 'info', 'Kein Programmende (M30 oder M2) gefunden');
+    }
+    return this.result(startPos, texts.length);
+  }
+
+  /** Führt Zeile i aus. Rückgabe: Zeilenindex, nach dem weitergemacht wird (für Zyklen mit P/Q) */
+  private execLine(i: number): number | undefined {
+    const tl = this.lines[i];
+    this.curLine = i;
+    if (!this.capture) {
+      for (const p of tl.problems) this.diag(i, p.severity, p.message, p);
+    }
+    if (!tl.words.length) return undefined;
+    const b = new Block(tl, (w, msg) => this.diag(i, 'error', msg, w));
+
+    // Unbekannte Adressbuchstaben
+    for (const w of tl.words) {
+      if (w.letter !== 'G' && w.letter !== 'M' && !AXIS_LETTERS.has(w.letter)) {
+        this.diag(i, 'warning', `Unbekannte Adresse „${w.letter}“`, w);
+      }
+    }
+    for (const w of tl.words) {
+      if (w.letter === 'G' && !KNOWN_G.has(Math.round(w.value * 10) / 10)) {
+        this.diag(i, 'warning', `Unbekannter oder nicht simulierter G-Code G${w.value}`, w);
+      }
+    }
+    this.checkDecimalPoints(b);
+
+    // --- modale G-Codes ohne Bewegung
+    for (const g of b.g) {
+      switch (g) {
+        case 17: case 18: case 19: this.plane = g; break;
+        case 20: this.inch = true; this.diagOnce('inch', i, 'info', 'Zoll-Programm (G20): Anzeige in mm umgerechnet'); break;
+        case 21: this.inch = false; break;
+        case 40: break;
+        case 41: case 42:
+          if (!this.compWarned) {
+            this.compWarned = true;
+            this.diag(i, 'info', 'Schneidenradiuskorrektur (G41/G42) wird in der Simulation nicht verrechnet – angezeigt wird die programmierte Bahn');
+          }
+          break;
+        case 96: this.css = true; break;
+        case 97: this.css = false; break;
+      }
+      if (this.lathe && this.opt.latheSystem === 'A') {
+        if (g === 98) this.feedPerRev = false;
+        if (g === 99) this.feedPerRev = true;
+      } else {
+        if (g === 90) this.absolute = true;
+        if (g === 91) this.absolute = false;
+        if (g === 94) this.feedPerRev = false;
+        if (g === 95) this.feedPerRev = true;
+        if (!this.lathe && g === 98) this.returnInitial = true;
+        if (!this.lathe && g === 99) this.returnInitial = false;
+      }
+    }
+
+    // --- F, S, T
+    const F = b.get('F');
+    if (F !== undefined && !b.hasG(76) && !this.isThreadCycleBlock(b)) {
+      this.feed = F * this.scale;
+      if (this.feedPerRev && F > 2 && !b.hasG(32, 33, 92, 78)) {
+        this.diag(i, 'warning', `F${F} mm/U ist ungewöhnlich groß – Vorschub pro Minute gemeint (${this.lathe && this.opt.latheSystem === 'A' ? 'G98' : 'G94'})?`, b.word('F'));
+      } else if (!this.feedPerRev && F > 0 && F < 5) {
+        this.diag(i, 'warning', `F${F} mm/min ist sehr klein – Vorschub pro Umdrehung gemeint (${this.lathe && this.opt.latheSystem === 'A' ? 'G99' : 'G95'})?`, b.word('F'));
+      }
+    }
+    const S = b.get('S');
+    const limitBlock = this.lathe && ((this.opt.latheSystem === 'A' && b.hasG(50)) || (this.opt.latheSystem === 'B' && b.hasG(92)));
+    if (S !== undefined) {
+      if (limitBlock) this.rpmLimit = S;
+      else if (this.css) this.vc = S;
+      else this.rpm = S;
+      if (!limitBlock && !this.css && this.opt.maxRpm > 0 && S > this.opt.maxRpm) {
+        this.diag(i, 'warning', `Drehzahl S${S} liegt über der Maschinengrenze (${this.opt.maxRpm} 1/min)`, b.word('S'));
+      }
+    }
+    if (this.css && b.hasG(96) && this.lathe && !this.rpmLimit) {
+      this.diag(i, 'warning', `Konstante Schnittgeschwindigkeit (G96) ohne Drehzahlbegrenzung – vorher ${this.opt.latheSystem === 'A' ? 'G50' : 'G92'} S… programmieren`);
+    }
+    const T = b.word('T');
+    if (T !== undefined) this.selectTool(b, T);
+
+    // --- M-Codes (Spindel/Werkzeugwechsel vor der Bewegung)
+    for (const m of b.m) {
+      if (m === 3 || m === 4) this.spindleOn = true;
+      else if (m === 5) this.spindleOn = false;
+      else if (m === 6) this.toolChange(i);
+      else if (m === 98) this.diag(i, 'warning', 'Unterprogrammaufruf (M98) wird nicht simuliert');
+      else if (m === 0 || m === 1) this.diag(i, 'info', m === 0 ? 'Programmhalt (M0)' : 'Wahlweiser Halt (M1)');
+    }
+    if (this.spindleOn) this.maxRpmSeen = Math.max(this.maxRpmSeen, this.css ? (this.rpmLimit || this.opt.maxRpm) : this.rpm);
+
+    let skipTo: number | undefined;
+    if (!tl.unsupported) skipTo = this.execMotion(b);
+
+    if (b.m.includes(30) || b.m.includes(2)) this.ended = true;
+    return skipTo;
+  }
+
+  private isThreadCycleBlock(b: Block) {
+    return this.lathe && b.hasG(76) && (b.has('X') || b.has('U'));
+  }
+
+  private checkDecimalPoints(b: Block) {
+    if (!this.opt.decimalPointCheck || this.capture) return;
+    if (b.hasG(4, 10, 65)) return;
+    // Zweisatzige Drehzyklen: P/Q/R im ersten Satz sind ganzzahlige Parameter
+    const cycleParams = this.lathe && b.hasG(71, 72, 73, 74, 75, 76);
+    for (const w of b.tl.words) {
+      if (!DECIMAL_LETTERS.has(w.letter) || w.dot || w.value === 0) continue;
+      if (cycleParams && w.letter === 'R') continue;
+      this.diag(this.curLine, 'warning',
+        `${w.letter}${w.value} ohne Dezimalpunkt – viele Steuerungen (Fanuc) lesen das als ${(w.value / 1000).toFixed(3)} mm. Gemeint ist wohl ${w.letter}${w.value}.`, w);
+    }
+  }
+
+  private selectTool(b: Block, w: Word) {
+    const raw = b.tl.words.find((x) => x === w)!;
+    const digits = Math.abs(Math.round(raw.value));
+    const text = String(digits);
+    // Drehen: T0101 = Werkzeug 01, Korrektur 01; Fräsen: T5 = Werkzeug 5
+    let num = digits;
+    if (this.lathe && (text.length >= 3 || raw.len >= 4)) num = Math.floor(digits / 100);
+    if (this.lathe) {
+      if (num !== this.tool && num !== 0) this.activateTool(num, w);
+    } else {
+      this.pendingTool = num;
+    }
+  }
+
+  private toolChange(i: number) {
+    if (this.lathe) return;
+    if (this.pendingTool < 0) {
+      this.diag(i, 'warning', 'Werkzeugwechsel M6 ohne vorher gewähltes Werkzeug (T…)');
+      return;
+    }
+    this.activateTool(this.pendingTool);
+  }
+
+  private activateTool(num: number, w?: Word) {
+    if (this.capture) return;
+    this.tool = num;
+    this.toolChanges++;
+    if (!this.toolUses.has(num)) {
+      const info = this.toolsByNumber.get(num);
+      this.toolUses.set(num, {
+        number: num, firstLine: this.curLine, name: info?.name ?? '', kind: info?.kind ?? '',
+        diameter: info?.diameter ?? 0, known: !!info, cutTime: 0,
+      });
+      if (!info && this.toolsByNumber.size > 0) {
+        this.diag(this.curLine, 'warning', `Werkzeug T${num} ist an dieser Maschine nicht angelegt`, w);
+      }
+    }
+  }
+
+  private checkFeedMove(b: Block, threading = false) {
+    if (this.capture) return;
+    if (!(this.feed > 0) && !threading) {
+      this.diagOnce('nofeed', this.curLine, 'error', 'Vorschubbewegung ohne Vorschub – F fehlt');
+    }
+    if (!this.spindleOn) {
+      this.diagOnce('nospindle', this.curLine, 'warning', 'Vorschubbewegung bei stehender Spindel (M3/M4 fehlt)');
+    }
+    if (this.feedPerRev && !this.css && !(this.rpm > 0)) {
+      this.diagOnce('norpm', this.curLine, 'warning', 'Vorschub pro Umdrehung, aber keine Drehzahl (S) programmiert');
+    }
+    if (this.tool === 0 && !this.lathe && this.toolUses.size === 0) {
+      this.diagOnce('notool', this.curLine, 'warning', 'Vorschubbewegung ohne eingewechseltes Werkzeug');
+    }
+    void b;
+  }
+
+  // ---------------------------------------------------------------- Bewegungen & Zyklen
+
+  private execMotion(b: Block): number | undefined {
+    const i = this.curLine;
+    // Verweilzeit: X/U/P sind hier keine Koordinaten
+    if (b.hasG(4)) {
+      const P = b.get('P'), X = b.get('X'), U = b.get('U');
+      this.dwell(P !== undefined ? P / 1000 : (X ?? U ?? 0));
+      return undefined;
+    }
+    if (b.hasG(10, 65)) return undefined; // Datensetzen / Makroaufruf
+    if (b.hasG(28, 30)) {
+      // Über Zwischenpunkt zum Referenzpunkt – nur die angegebenen Achsen
+      const mid = this.target(b);
+      this.moveTo(mid, true);
+      const t: Vec = [...this.pos] as Vec;
+      if (b.has('X') || b.has('U')) t[0] = this.home[0];
+      if (b.has('Y') || b.has('V')) t[1] = this.home[1];
+      if (b.has('Z') || b.has('W')) t[2] = this.home[2];
+      this.moveTo(t, true);
+      return undefined;
+    }
+    if (b.hasG(53)) {
+      const t: Vec = [...this.pos] as Vec;
+      if (b.has('X')) t[0] = this.home[0];
+      if (b.has('Y')) t[1] = this.home[1];
+      if (b.has('Z')) t[2] = this.home[2];
+      this.moveTo(t, true);
+      return undefined;
+    }
+    const coordSet = (this.lathe && this.opt.latheSystem === 'A' && b.hasG(50)) || ((!this.lathe || this.opt.latheSystem === 'B') && b.hasG(92));
+    if (coordSet) {
+      if (this.hasAxis(b)) {
+        this.pos = this.target(b);
+        this.diag(i, 'info', 'Koordinatensystem gesetzt – die Simulation übernimmt die Position ohne Bewegung');
+      }
+      return undefined;
+    }
+
+    // Drehzyklen
+    if (this.lathe) {
+      if (b.hasG(70)) return this.cycleG70(b);
+      if (b.hasG(71)) return this.cycleG71(b, false);
+      if (b.hasG(72)) return this.cycleG71(b, true);
+      if (b.hasG(73)) return this.cycleG73(b);
+      if (b.hasG(74)) return this.cycleG74(b);
+      if (b.hasG(75)) return this.cycleG75(b);
+      if (b.hasG(76)) return this.cycleG76(b);
+    }
+
+    // Motion-Modus setzen
+    for (const g of b.g) {
+      if (g === 0 || g === 1 || g === 2 || g === 3 || g === 32 || g === 33) { this.motion = g; this.cycle = null; }
+      if (g === 80) this.cycle = null;
+    }
+    const boxCodes = this.opt.latheSystem === 'A' ? [90, 92, 94] : [77, 78, 79];
+    const drillCodes = this.lathe ? DRILL_CYCLES_LATHE : DRILL_CYCLES_MILL;
+    let newCycle: number | undefined;
+    for (const g of b.g) {
+      if (this.lathe && boxCodes.includes(g)) newCycle = g;
+      else if (drillCodes.has(g)) newCycle = g;
+    }
+    if (newCycle !== undefined) {
+      this.cycle = { code: newCycle, initialZ: this.pos[2], start: [...this.pos] as Vec };
+    }
+    if (this.cycle) {
+      const isBox = this.lathe && boxCodes.includes(this.cycle.code);
+      if (isBox) return this.boxCycle(b, newCycle !== undefined);
+      return this.drillCycle(b, newCycle !== undefined);
+    }
+
+    if (!this.hasAxis(b)) return undefined;
+    switch (this.motion) {
+      case 0:
+        this.moveTo(this.target(b), true);
+        break;
+      case 1:
+        this.checkFeedMove(b);
+        this.moveTo(this.target(b), false);
+        break;
+      case 2:
+      case 3:
+        this.checkFeedMove(b);
+        this.arc(b, this.motion === 2);
+        break;
+      case 32:
+      case 33: {
+        this.checkFeedMove(b, true);
+        const lead = (b.get('F') ?? b.get('E') ?? this.feed) * this.scale;
+        if (b.has('F')) this.feed = lead;
+        this.moveTo(this.target(b), false, lead);
+        break;
+      }
+    }
+    return undefined;
+  }
+
+  // --- Bohrzyklen (Fräsen G81…G89, Drehen G83…G89 in Z-Richtung)
+  private drillCycle(b: Block, isNew: boolean): number | undefined {
+    const c = this.cycle!;
+    const s = this.scale;
+    const R = b.get('R'), Z = b.get('Z'), Q = b.get('Q'), P = b.get('P');
+    if (R !== undefined) c.r = R * s;
+    if (Z !== undefined) c.z = Z * s;
+    if (Q !== undefined) c.q = Q;
+    if (P !== undefined) c.p = P;
+    const positional = b.has('X') || b.has('Y') || (this.lathe && (b.has('U') || b.has('C')));
+    if (!positional && !(isNew && (Z !== undefined || b.has('W')))) return undefined;
+    if (c.z === undefined && !b.has('W')) {
+      this.diag(this.curLine, 'error', `Bohrzyklus G${c.code} ohne Endtiefe Z`);
+      return undefined;
+    }
+    this.checkFeedMove(b);
+    const repeat = Math.max(1, Math.round(b.get('K') ?? b.get('L') ?? 1));
+    for (let k = 0; k < repeat; k++) {
+      // Positionieren in der Ebene (ohne Z)
+      const t: Vec = [...this.pos] as Vec;
+      const X = b.get('X'), Y = b.get('Y'), U = b.get('U');
+      if (X !== undefined) t[0] = this.absolute ? this.xv(X) : this.pos[0] + this.xv(X);
+      if (Y !== undefined) t[1] = this.absolute ? Y * s : this.pos[1] + Y * s;
+      if (U !== undefined) t[0] = this.pos[0] + this.xv(U);
+      this.moveTo(t, true);
+      // R-Ebene: Fräsen absolut (bzw. inkremental bei G91), Drehen immer Abstand vom Ausgangspunkt
+      const init = c.initialZ;
+      const rLevel = c.r === undefined ? this.pos[2] : (this.lathe || !this.absolute ? init + c.r : c.r);
+      let bottom: number;
+      if (this.lathe && b.has('W')) bottom = rLevel + (b.get('W')! * s);
+      else bottom = !this.absolute && !this.lathe ? rLevel + (c.z ?? 0) : (c.z ?? rLevel);
+      this.moveTo([this.pos[0], this.pos[1], rLevel], true);
+      this.moveTo([this.pos[0], this.pos[1], bottom], false);
+      if ([82, 88, 89].includes(c.code) && c.p) this.dwell(c.p / 1000);
+      const retZ = this.lathe ? init : this.returnInitial ? init : rLevel;
+      const feedOut = [84, 74, 85, 89].includes(c.code);
+      if (feedOut) {
+        this.moveTo([this.pos[0], this.pos[1], rLevel], false);
+        if (retZ !== rLevel) this.moveTo([this.pos[0], this.pos[1], retZ], true);
+      } else {
+        this.moveTo([this.pos[0], this.pos[1], retZ], true);
+      }
+    }
+    return undefined;
+  }
+
+  // --- Einfache Drehzyklen G90/G92/G94 (System A) bzw. G77/G78/G79 (System B)
+  private boxCycle(b: Block, isNew: boolean): number | undefined {
+    const c = this.cycle!;
+    if (!this.hasAxis(b)) return undefined;
+    if (isNew) c.start = [...this.pos] as Vec;
+    const start = c.start!;
+    const kind = this.opt.latheSystem === 'A' ? c.code : ({ 77: 90, 78: 92, 79: 94 } as Record<number, number>)[c.code];
+    // Zielpunkt relativ zum Startpunkt (U/W) bzw. absolut
+    this.pos = [...start] as Vec;
+    const t = this.target(b);
+    // Nicht programmierte Werte gelten modal aus dem vorigen Zyklussatz
+    if (!isNew && c.x !== undefined && !b.has('X') && !b.has('U')) t[0] = c.x;
+    if (!isNew && c.z !== undefined && !b.has('Z') && !b.has('W')) t[2] = c.z;
+    c.x = t[0];
+    c.z = t[2];
+    const tw = b.get('R') ?? b.get('I') ?? b.get('K');
+    if (tw !== undefined || isNew) c.taper = (tw ?? 0) * this.scale;
+    const taper = c.taper ?? 0;
+    const threading = kind === 92;
+    this.checkFeedMove(b, threading);
+    const lead = threading ? (b.get('F') ?? this.feed) * this.scale : undefined;
+    if (kind === 94) {
+      this.moveTo([start[0], start[1], t[2] + taper], true);
+      this.moveTo([t[0], start[1], t[2]], false);
+      this.moveTo([t[0], start[1], start[2]], false);
+      this.moveTo([...start] as Vec, true);
+    } else {
+      // R (Kegel) ist beim Drehen ein Radiuswert
+      this.moveTo([t[0] + taper, start[1], start[2]], true);
+      this.moveTo([t[0], start[1], t[2]], false, lead);
+      if (threading) this.moveTo([start[0], start[1], t[2]], true);
+      else this.moveTo([start[0], start[1], t[2]], false);
+      this.moveTo([...start] as Vec, true);
+    }
+    return undefined;
+  }
+
+  /** Kontur aus den Sätzen N(P)…N(Q) einsammeln, ohne Segmente zu erzeugen */
+  private collectContour(ns: number, nf: number, from: Vec): { pts: Vec[]; end: number } | null {
+    const a = this.nMap.get(ns), e = this.nMap.get(nf);
+    if (a === undefined || e === undefined || e < a) {
+      this.diag(this.curLine, 'error', `Kontur N${ns}…N${nf} nicht gefunden`);
+      return null;
+    }
+    if (this.depth > 2) return null;
+    const saved = { pos: this.pos, motion: this.motion, cycle: this.cycle, line: this.curLine, ended: this.ended };
+    this.pos = [...from] as Vec;
+    this.capture = [[...from] as Vec];
+    this.cycle = null;
+    this.depth++;
+    for (let k = a; k <= e; k++) this.execLine(k);
+    this.depth--;
+    const pts = this.capture;
+    this.capture = null;
+    Object.assign(this, { pos: saved.pos, motion: saved.motion, cycle: saved.cycle, curLine: saved.line, ended: saved.ended });
+    return { pts, end: e };
+  }
+
+  private cycleG70(b: Block): number | undefined {
+    const P = b.get('P'), Q = b.get('Q');
+    if (P === undefined || Q === undefined) {
+      this.diag(this.curLine, 'error', 'G70 braucht P (Startsatz) und Q (Endsatz)');
+      return undefined;
+    }
+    const a = this.nMap.get(P), e = this.nMap.get(Q);
+    if (a === undefined || e === undefined || e < a) {
+      this.diag(this.curLine, 'error', `Kontur N${P}…N${Q} nicht gefunden`);
+      return undefined;
+    }
+    if (this.depth > 2) return undefined;
+    const start = [...this.pos] as Vec;
+    const line = this.curLine;
+    const savedMotion = this.motion;
+    this.depth++;
+    for (let k = a; k <= e; k++) this.execLine(k);
+    this.depth--;
+    this.curLine = line;
+    this.motion = savedMotion;
+    this.moveTo(start, true);
+    return undefined;
+  }
+
+  /** G71 (Längs-Schruppen) bzw. G72 (Plan-Schruppen), zweisatzige Fanuc-Schreibweise */
+  private cycleG71(b: Block, facing: boolean): number | undefined {
+    const s = this.scale;
+    const P = b.get('P'), Q = b.get('Q');
+    if (P === undefined || Q === undefined) {
+      // Erster Satz: Zustelltiefe und Abhebebetrag
+      if (facing) { this.g72Depth = (b.get('W') ?? this.g72Depth) * s; }
+      else { this.g71Depth = (b.get('U') ?? this.g71Depth) * s; }
+      this.g71Retract = (b.get('R') ?? this.g71Retract) * s;
+      return undefined;
+    }
+    if (b.has('D')) {
+      const d = b.get('D')! / 1000;
+      if (facing) this.g72Depth = d; else this.g71Depth = d;
+    }
+    const start = [...this.pos] as Vec;
+    const contour = this.collectContour(P, Q, start);
+    if (!contour) return undefined;
+    const allowX = this.xv(b.get('U') ?? 0);
+    const allowZ = (b.get('W') ?? 0) * s;
+    const pts = contour.pts.map((p) => [p[0] + allowX, p[1], p[2] + allowZ] as Vec);
+    const depth = Math.max(facing ? this.g72Depth : this.g71Depth, 0.05);
+    const e = Math.max(this.g71Retract, 0.05);
+    this.checkFeedMove(b);
+    const F = b.get('F');
+    if (F !== undefined) this.feed = F * s;
+
+    // Achsen tauschen, damit beide Zyklen gleich gerechnet werden: "lev" = Zustellachse, "run" = Schnittachse
+    const li = facing ? 2 : 0, ri = facing ? 0 : 2;
+    const startL = start[li];
+    const ext = pts.map((p) => p[li]);
+    const inward = Math.min(...ext) < startL; // außen schruppen (Ebenen werden kleiner)
+    const target = inward ? Math.min(...ext) : Math.max(...ext);
+    const dir = inward ? -1 : 1;
+    const levels: number[] = [];
+    for (let L = startL + dir * depth; dir * (L - target) < -1e-6; L += dir * depth) {
+      levels.push(L);
+      if (levels.length > 500) break;
+    }
+    const startR = start[ri];
+    for (const L of levels) {
+      // Material liegt "innerhalb", solange v > 0 (außen: Kontur unter der Ebene, innen: darüber).
+      // Der erste Konturpunkt (Zustellung vom Startpunkt) zählt nicht als Schnittbegrenzung.
+      const v = (q: Vec) => dir * (q[li] - L);
+      if (pts.length < 2 || v(pts[1]) <= 0) continue;
+      let endR = pts[pts.length - 1][ri];
+      for (let k = 2; k < pts.length; k++) {
+        const va = v(pts[k - 1]), vb = v(pts[k]);
+        if (va > 0 && vb <= 0) {
+          const t = va / (va - vb);
+          endR = pts[k - 1][ri] + (pts[k][ri] - pts[k - 1][ri]) * t;
+          break;
+        }
+      }
+      const p = (l: number, r: number): Vec => {
+        const v: Vec = [0, start[1], 0];
+        v[li] = l; v[ri] = r;
+        return v;
+      };
+      this.moveTo(p(L, startR), true);
+      this.moveTo(p(L, endR), false);
+      const back = startR > endR ? 1 : -1;
+      this.moveTo(p(L - dir * e, endR + back * e), false);
+      this.moveTo(p(L - dir * e, startR), true);
+    }
+    // Schlichtbahn entlang der Kontur (mit Aufmaß)
+    this.moveTo([...pts[0]] as Vec, true);
+    for (let k = 1; k < pts.length; k++) this.moveTo([...pts[k]] as Vec, false);
+    this.moveTo(start, true);
+    return contour.end;
+  }
+
+  /** G73 Konturparalleles Schruppen: Kontur mehrfach versetzt abfahren */
+  private cycleG73(b: Block): number | undefined {
+    const s = this.scale;
+    const P = b.get('P'), Q = b.get('Q');
+    if (P === undefined || Q === undefined) {
+      this.g73Relief = [this.xv(b.get('U') ?? 0), 0, (b.get('W') ?? 0) * s];
+      this.g73Relief[1] = Math.max(1, Math.round(b.get('R') ?? 1));
+      return undefined;
+    }
+    const start = [...this.pos] as Vec;
+    const contour = this.collectContour(P, Q, start);
+    if (!contour) return undefined;
+    this.checkFeedMove(b);
+    const [ri, n, wi] = this.g73Relief;
+    const allowX = this.xv(b.get('U') ?? 0), allowZ = (b.get('W') ?? 0) * s;
+    for (let k = n - 1; k >= 0; k--) {
+      const f = n > 1 ? k / (n - 1) : 0;
+      const dx = ri * f + allowX, dz = wi * f + allowZ;
+      const pts = contour.pts.map((p) => [p[0] + dx, p[1], p[2] + dz] as Vec);
+      this.moveTo(pts[0], true);
+      for (let j = 1; j < pts.length; j++) this.moveTo(pts[j], false);
+      this.moveTo(start, true);
+    }
+    return contour.end;
+  }
+
+  /** G74 Tieflochbohren in Z (bzw. Planeinstechen) */
+  private cycleG74(b: Block): number | undefined {
+    const s = this.scale;
+    if (!b.has('Z') && !b.has('W')) {
+      this.g74Retract = (b.get('R') ?? this.g74Retract) * s;
+      return undefined;
+    }
+    this.checkFeedMove(b);
+    const F = b.get('F');
+    if (F !== undefined) this.feed = F * s;
+    const start = [...this.pos] as Vec;
+    const t = this.target(b);
+    const stepX = (b.get('P') ?? 0) / 1000 * s / (this.opt.diameterMode ? 2 : 1);
+    const xs: number[] = [];
+    if (Math.abs(t[0] - start[0]) > 1e-6 && stepX > 0) {
+      const dir = Math.sign(t[0] - start[0]);
+      for (let x = start[0]; dir * (x - t[0]) <= 1e-6; x += dir * stepX) xs.push(x);
+      if (Math.abs(xs[xs.length - 1] - t[0]) > 1e-6) xs.push(t[0]);
+    } else xs.push(t[0]);
+    for (const x of xs) {
+      this.moveTo([x, start[1], start[2]], true);
+      this.moveTo([x, start[1], t[2]], false);
+      this.moveTo([x, start[1], start[2]], true);
+    }
+    this.moveTo(start, true);
+    return undefined;
+  }
+
+  /** G75 Einstechen in X (mehrere Einstiche über Q-Abstand in Z) */
+  private cycleG75(b: Block): number | undefined {
+    const s = this.scale;
+    if (!b.has('X') && !b.has('U')) {
+      this.g74Retract = (b.get('R') ?? this.g74Retract) * s;
+      return undefined;
+    }
+    this.checkFeedMove(b);
+    const F = b.get('F');
+    if (F !== undefined) this.feed = F * s;
+    const start = [...this.pos] as Vec;
+    const t = this.target(b);
+    const stepZ = (b.get('Q') ?? 0) / 1000 * s;
+    const zs: number[] = [];
+    if (Math.abs(t[2] - start[2]) > 1e-6 && stepZ > 0) {
+      const dir = Math.sign(t[2] - start[2]);
+      for (let z = start[2]; dir * (z - t[2]) <= 1e-6; z += dir * stepZ) zs.push(z);
+      if (Math.abs(zs[zs.length - 1] - t[2]) > 1e-6) zs.push(t[2]);
+    } else zs.push(t[2]);
+    for (const z of zs) {
+      this.moveTo([start[0], start[1], z], true);
+      this.moveTo([t[0], start[1], z], false);
+      this.moveTo([start[0], start[1], z], true);
+    }
+    this.moveTo(start, true);
+    return undefined;
+  }
+
+  /** G76 Gewindezyklus: Zustellungen mit abnehmender Spantiefe */
+  private cycleG76(b: Block): number | undefined {
+    const s = this.scale;
+    if (!b.has('X') && !b.has('U')) {
+      // Erster Satz: P(mmrraa) Q(min. Zustellung µm) R(Schlichtaufmaß)
+      if (b.has('Q')) this.g76Params.min = b.get('Q')! / 1000 * s;
+      if (b.has('R')) this.g76Params.finish = b.get('R')! * s;
+      return undefined;
+    }
+    this.checkFeedMove(b, true);
+    const start = [...this.pos] as Vec;
+    const t = this.target(b);
+    const height = (b.get('P') ?? 0) / 1000 * s; // Gewindetiefe (Radius)
+    const first = (b.get('Q') ?? 0) / 1000 * s || height / 4 || 0.3;
+    const taper = (b.get('R') ?? 0) * s;
+    const lead = (b.get('F') ?? this.feed) * s;
+    const outward = t[0] < start[0] ? 1 : -1; // Außengewinde: Kerndurchmesser kleiner als Start
+    const crest = t[0] + outward * height;
+    const passes: number[] = [];
+    let n = 1;
+    while (passes.length < 60) {
+      const d = Math.max(first * Math.sqrt(n), passes.length ? passes[passes.length - 1] + this.g76Params.min : first);
+      if (d >= height - 1e-6) break;
+      passes.push(d);
+      n++;
+    }
+    passes.push(height);
+    for (const d of passes) {
+      const x = crest - outward * d;
+      this.moveTo([x + taper, start[1], start[2]], true);
+      this.moveTo([x, start[1], t[2]], false, lead);
+      this.moveTo([start[0], start[1], t[2]], true);
+      this.moveTo([...start] as Vec, true);
+    }
+    return undefined;
+  }
+
+  // ---------------------------------------------------------------- Ergebnis
+
+  private result(start: Vec, lineCount: number): Toolpath {
+    const seg = this.buf.trimmed();
+    const n = this.buf.count;
+    const lineFirst = new Int32Array(lineCount).fill(-1);
+    const lineLast = new Int32Array(lineCount).fill(-1);
+    for (let k = 0; k < n; k++) {
+      const l = seg.line[k];
+      if (lineFirst[l] === -1) lineFirst[l] = k;
+      lineLast[l] = k;
+    }
+    const bounds = computeBounds(seg.pts, seg.type, n, false);
+    const feedBounds = computeBounds(seg.pts, seg.type, n, true);
+    this.diags.sort((a, b) => a.line - b.line);
+    return {
+      kind: this.opt.kind,
+      diameterMode: this.opt.diameterMode,
+      count: n,
+      ...seg,
+      lineCount,
+      lineFirst,
+      lineLast,
+      bounds,
+      feedBounds,
+      start,
+      stats: {
+        totalTime: this.time,
+        rapidTime: this.rapidTime,
+        feedTime: this.feedTime,
+        dwellTime: this.dwellTime,
+        rapidLength: this.rapidLength,
+        feedLength: this.feedLength,
+        toolChanges: this.toolChanges,
+        maxRpm: this.maxRpmSeen,
+      },
+      tools: [...this.toolUses.values()].sort((a, b) => a.firstLine - b.firstLine),
+      diagnostics: this.diags,
+      hasEnd: this.ended,
+    };
+  }
+}
+
+function computeBounds(pts: Float32Array, type: Uint8Array, n: number, feedOnly: boolean): Bounds | null {
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  let any = false;
+  for (let k = 0; k < n; k++) {
+    if (feedOnly && type[k] !== SEG_FEED) continue;
+    if (type[k] === SEG_DWELL) continue;
+    any = true;
+    const o = k * 6;
+    for (let j = 0; j < 6; j++) {
+      const v = pts[o + j];
+      const ax = j % 3;
+      if (v < min[ax]) min[ax] = v;
+      if (v > max[ax]) max[ax] = v;
+    }
+  }
+  return any ? { min, max } : null;
+}
+
+export function interpret(src: string, opt: InterpretOptions & { home?: [number, number, number] }): Toolpath {
+  return new Interpreter(opt).run(src);
+}
