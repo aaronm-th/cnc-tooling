@@ -103,3 +103,11 @@ test('Bausteine für angetriebene Werkzeuge laufen ohne Meldung', async () => {
     assert.equal(tp.hasMill, true);
   }
 });
+
+test('Nach C-Achse aus bzw. Spindel ein wird wieder normal gedreht', () => {
+  const src = 'M13 S2000\nM18\nG98 G00 X40. Z2. C90.\nM15\nM45\nG99 G97 S800 M03\nG00 X42. Z-10.\nG01 X-1. F0.05\nM30';
+  const tp = interpret(src, opt);
+  const k = tp.count - 1;
+  assert.equal(tp.flags[k], 0);
+  assert.deepEqual(endOf(tp), [-0.5, 0, -10]);
+});

@@ -322,6 +322,12 @@ export class Interpreter {
     this.subPos = target;
   }
 
+  private resetC() {
+    if (!this.lathe) return;
+    this.leaveMode();
+    this.c = this.cTo = 0;
+  }
+
   private enterPolar() {
     if (this.cMode !== 'normal') return;
     // Werkstück steht still, das Koordinatensystem dreht mit dem aktuellen C-Winkel
@@ -743,14 +749,17 @@ export class Interpreter {
     let end = false;
     for (const m of b.m) {
       const e = this.mEffect(m);
-      if (e === 'spindle_cw' || e === 'spindle_ccw') this.mainSpindleOn = true;
+      if (e === 'spindle_cw' || e === 'spindle_ccw') {
+        this.mainSpindleOn = true;
+        this.resetC(); // Spindel dreht wieder: Lage der C-Achse spielt fürs Drehen keine Rolle mehr
+      }
       else if (e === 'spindle_stop') this.mainSpindleOn = false;
       else if (e === 'live_tool_cw' || e === 'live_tool_ccw') this.liveToolOn = true;
       else if (e === 'live_tool_stop') this.liveToolOn = false;
       else if (e === 'select_sub') this.selectSpindle(true);
       else if (e === 'select_main') this.selectSpindle(false);
       else if (e === 'c_axis_on') this.cAxisOn = true;
-      else if (e === 'c_axis_off') { this.cAxisOn = false; this.leaveMode(); }
+      else if (e === 'c_axis_off') { this.cAxisOn = false; this.resetC(); }
       else if (e === 'tool_change') this.toolChange(i);
       else if (e === 'subprogram') this.diag(i, 'warning', `Unterprogrammaufruf (M${m}) wird nicht simuliert`);
       else if (e === 'stop') this.diag(i, 'info', this.codeTable?.get(`M${m}`)?.text || (m === 1 ? 'Wahlweiser Halt (M1)' : `Programmhalt (M${m})`));
