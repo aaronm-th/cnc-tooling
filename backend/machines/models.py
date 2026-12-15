@@ -63,6 +63,13 @@ class Machine(models.Model):
     template = models.TextField('Programmvorlage', blank=True)
     notes = models.TextField('Notizen', blank=True)
     color = models.CharField(max_length=20, default='#0ea5e9')
+    # Erweiterte Konfiguration (leer = eingebaute Fanuc/ISO-Standards, keine maschinenspezifische Prüfung)
+    # axes:     [{letter, name, role, min, max}]
+    # codes:    [{code, text, effect}]
+    # features: {y_axis, c_axis, live_tools, sub_spindle, c_axis_sub, b_axis, channels}
+    axes = models.JSONField('Achsen', default=list, blank=True)
+    codes = models.JSONField('G-/M-Codes', default=list, blank=True)
+    features = models.JSONField('Ausstattung', default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

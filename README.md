@@ -32,6 +32,10 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 - **Versionen**: jede Speicherung mit Codeänderung wird aufgehoben, Vergleich (Diff) mit dem aktuellen Stand, zurückholen;
   Schutz vor gegenseitigem Überschreiben, wenn zwei Leute gleichzeitig dasselbe Programm bearbeiten
 - **Maschinen & Werkzeuglisten**: Steuerung, Eilgang, Drehzahlgrenze, Dateiendung, CR/LF, Programmvorlage mit Platzhaltern
+- **Maschinenkonfiguration**: Achsen mit Bezeichnung, Art und Verfahrbereich (z. B. C-Achse, Gegenspindel, B-Schwenkkopf) und eine
+  **G-/M-Code-Tabelle je Maschine** (Bedeutung + Wirkung, vorbelegt für Fanuc Drehen/Fräsen und Mazak EIA). Der Editor erklärt die Codes
+  beim Überfahren so, wie sie an der Maschine gemeint sind, und warnt bei fremden Codes, Achsen oder Werten außerhalb des Bereichs.
+  Konfiguration von einer anderen Maschine kopieren oder als Datei exportieren/importieren.
 - **Austausch mit der Maschine**: NC-Dateien importieren (auch per Drag & Drop, Latin-1 wird erkannt) und für USB-Stick/Netzlaufwerk
   herunterladen (richtige Endung und Zeilenenden)
 - **Rüstblatt drucken** (Auftrag, Werkzeuge, Rohteil, Laufzeit, Notizen, optional mit Programmlisting)

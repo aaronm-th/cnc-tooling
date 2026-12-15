@@ -1,4 +1,5 @@
 import type { Sheet } from './lib/mazatrol';
+import type { MachineAxis, MachineCode, MachineFeatures } from './lib/gcode/machine';
 
 export interface Profile {
   id: number;
@@ -41,6 +42,9 @@ export interface Machine {
   template: string;
   notes: string;
   color: string;
+  axes: MachineAxis[];
+  codes: MachineCode[];
+  features: MachineFeatures;
   tools: Tool[];
   program_count: number;
   updated_at: string;

@@ -1,5 +1,46 @@
 <script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { G_CODES, M_CODES } from '../lib/gcode/reference';
+import { AXIS_ROLES, codeKey, sortCodes, type MachineCode } from '../lib/gcode/machine';
+import { loadMachines, session } from '../stores/session';
+
+const route = useRoute();
+const router = useRouter();
+// Kurzreferenz allgemein (0) oder für eine Maschine mit eigener Tabelle
+const machineId = ref(Number(route.query.maschine) || 0);
+onMounted(() => loadMachines());
+watch(machineId, (id) => router.replace({ query: id ? { maschine: String(id) } : {} }));
+
+const machine = computed(() => session.machines.find((m) => m.id === machineId.value) ?? null);
+const sorted = (list: MachineCode[]) => {
+  const copy = [...list];
+  sortCodes(copy);
+  return copy;
+};
+const gCodes = computed(() => {
+  const m = machine.value;
+  if (!m?.codes.length) return G_CODES.map((c) => ({ ...c, effect: '' }));
+  return sorted(m.codes).filter((c) => codeKey(c.code).startsWith('G')).map((c) => ({ code: codeKey(c.code), text: c.text, only: undefined, effect: c.effect }));
+});
+const mCodes = computed(() => {
+  const m = machine.value;
+  if (!m?.codes.length) return M_CODES.map((c) => ({ ...c, effect: '' }));
+  return sorted(m.codes).filter((c) => codeKey(c.code).startsWith('M')).map((c) => ({ code: codeKey(c.code), text: c.text, only: undefined, effect: c.effect }));
+});
+const featureList = computed(() => {
+  const f = machine.value?.features;
+  if (!f) return [];
+  const out: string[] = [];
+  if (f.y_axis) out.push('Y-Achse');
+  if (f.c_axis) out.push('C-Achse');
+  if (f.live_tools) out.push('Angetriebene Werkzeuge');
+  if (f.sub_spindle) out.push('Gegenspindel');
+  if (f.c_axis_sub) out.push('Gegenspindel als C-Achse');
+  if (f.b_axis) out.push('Schwenkkopf / 5 Achsen');
+  if ((f.channels ?? 1) > 1) out.push(`${f.channels} Kanäle`);
+  return out;
+});
 </script>
 
 <template>
@@ -57,16 +98,37 @@ import { G_CODES, M_CODES } from '../lib/gcode/reference';
     <section class="card p-5 text-sm text-slate-700 space-y-1">
       <h2 class="font-bold text-base text-slate-900 mb-2">Was die Simulation kann – und was nicht</h2>
       <p>Dargestellt werden die programmierten Bahnen der Werkzeugspitze: Eilgang (rot gestrichelt) und Vorschub (farbig je Werkzeug), Kreisbögen mit I/J/K oder R, Bohrzyklen G81–G89 sowie die Fanuc-Drehzyklen G70–G76 und G90/G92/G94 (System A) bzw. G77/G78/G79 (System B) in vereinfachter Form.</p>
+      <p>Je Maschine lassen sich unter „Maschinen“ die <b>Achsen</b> (mit Verfahrbereich) und eine <b>G-/M-Code-Tabelle</b> hinterlegen. Dann erklärt der Editor beim Überfahren die Codes so, wie sie an dieser Maschine gemeint sind, und warnt bei Codes, Achsen oder Werten, die es dort nicht gibt. Die Wirkung eines Codes (z. B. „Frässpindel Rechtslauf“, „Programmende“) fließt in die Prüfung ein. C-, Y-Achse und Gegenspindel werden noch nicht als Bewegung dargestellt.</p>
       <p>Der „Abtrag“ ist eine schnelle 2D-Näherung (Drehen im Schnitt X/Z, Fräsen von oben) und zeigt, ob die Kontur ungefähr stimmt.</p>
       <p class="text-amber-800">Nicht berücksichtigt: Werkzeug- und Schneidenradiuskorrekturen, Nullpunktverschiebungen, Unterprogramme, Makros/Variablen und herstellerspezifische Zyklen (z. B. Siemens CYCLE…). Das Einfahren an der Maschine ersetzt die Simulation nicht.</p>
     </section>
 
     <section class="card p-5">
-      <h2 class="font-bold text-base text-slate-900 mb-3">Kurzreferenz G-/M-Codes (Fanuc/ISO)</h2>
+      <div class="flex flex-wrap items-center gap-2 mb-3">
+        <h2 class="font-bold text-base text-slate-900 mr-auto">
+          Kurzreferenz G-/M-Codes {{ machine ? `– ${machine.name}` : '(Fanuc/ISO)' }}
+        </h2>
+        <select v-model.number="machineId" class="input !w-auto !py-1 text-sm">
+          <option :value="0">Allgemein (Fanuc/ISO)</option>
+          <option v-for="m in session.machines" :key="m.id" :value="m.id">{{ m.name }}</option>
+        </select>
+      </div>
+      <p v-if="machine && !machine.codes.length" class="text-xs text-slate-500 mb-2">
+        Für {{ machine.name }} ist keine eigene Code-Tabelle hinterlegt – es gilt die allgemeine Kurzreferenz.
+      </p>
+      <div v-if="machine && (machine.axes.length || featureList.length)" class="mb-4 text-sm">
+        <div v-if="machine.axes.length" class="flex flex-wrap gap-x-5 gap-y-1">
+          <span v-for="a in machine.axes" :key="a.letter">
+            <b class="font-mono text-emerald-700">{{ a.letter }}</b> {{ a.name || AXIS_ROLES[a.role] }}
+            <span v-if="a.min !== null || a.max !== null" class="text-slate-400">({{ a.min ?? '…' }} bis {{ a.max ?? '…' }})</span>
+          </span>
+        </div>
+        <div v-if="featureList.length" class="text-xs text-slate-500 mt-1">Ausstattung: {{ featureList.join(' · ') }}</div>
+      </div>
       <div class="grid md:grid-cols-2 gap-x-8 text-sm">
         <table class="w-full">
           <tbody>
-            <tr v-for="c in G_CODES" :key="c.code" class="border-t border-slate-100">
+            <tr v-for="c in gCodes" :key="c.code" class="border-t border-slate-100">
               <td class="py-1 pr-3 font-mono font-bold text-blue-700 align-top w-14">{{ c.code }}</td>
               <td class="py-1 text-slate-700">{{ c.text }}<span v-if="c.only" class="text-slate-400"> ({{ c.only === 'lathe' ? 'Drehen' : 'Fräsen' }})</span></td>
             </tr>
@@ -74,7 +136,7 @@ import { G_CODES, M_CODES } from '../lib/gcode/reference';
         </table>
         <table class="w-full self-start">
           <tbody>
-            <tr v-for="c in M_CODES" :key="c.code" class="border-t border-slate-100">
+            <tr v-for="c in mCodes" :key="c.code" class="border-t border-slate-100">
               <td class="py-1 pr-3 font-mono font-bold text-fuchsia-700 align-top w-14">{{ c.code }}</td>
               <td class="py-1 text-slate-700">{{ c.text }}</td>
             </tr>

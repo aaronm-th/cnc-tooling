@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
-import { Check, Eye, EyeOff, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-vue-next';
+import { Check, Copy, Download, Eye, EyeOff, Pencil, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-vue-next';
+import MachineConfigEditor from '../components/MachineConfigEditor.vue';
+import {
+  AXIS_PRESETS, CODE_PRESETS, codeKey, emptyFeatures, parseConfigFile, sortCodes, type MachineConfigFile,
+} from '../lib/gcode/machine';
 import { apiService, errorMessage } from '../services/api';
 import { loadMachines, session } from '../stores/session';
 import type { Machine, MachineData, Tool, ToolData } from '../types';
@@ -20,8 +24,38 @@ function emptyMachine(kind: 'lathe' | 'mill' = 'lathe'): MachineData {
     name: '', kind, control: '', location: '', diameter_mode: kind === 'lathe', lathe_system: 'A',
     decimal_point_check: true, rapid_rate: kind === 'lathe' ? 15000 : 20000, max_rpm: kind === 'lathe' ? 4000 : 10000,
     file_extension: '.nc', crlf: true, template: '', notes: '', color: COLORS[session.machines.length % COLORS.length],
+    ...defaultConfig(kind, 'A'),
   };
 }
+
+/** Neue Maschinen starten mit der einfachsten Achsvorlage und der Fanuc-Code-Tabelle */
+function defaultConfig(kind: 'lathe' | 'mill', system: 'A' | 'B') {
+  const axes = AXIS_PRESETS.find((p) => p.id === (kind === 'lathe' ? 'l2' : 'm3'))!;
+  const codes = CODE_PRESETS.find((p) => p.id === (kind === 'lathe' ? 'fanuc_lathe' : 'fanuc_mill'))!.codes(system);
+  sortCodes(codes);
+  return { axes: axes.axes.map((a) => ({ ...a })), codes, features: { ...emptyFeatures(), ...axes.features } };
+}
+
+/** Tiefe Kopie, damit Änderungen im Formular nicht die geladene Maschinenliste verändern */
+function cloneConfig(m: Pick<MachineData, 'axes' | 'codes' | 'features'>) {
+  return {
+    axes: (m.axes ?? []).map((a) => ({ ...a })),
+    codes: (m.codes ?? []).map((c) => ({ ...c })),
+    features: { ...emptyFeatures(), ...(m.features ?? {}) },
+  };
+}
+
+type Section = 'base' | 'axes' | 'codes' | 'template';
+const SECTIONS: { id: Section; label: string }[] = [
+  { id: 'base', label: 'Grunddaten' },
+  { id: 'axes', label: 'Achsen & Ausstattung' },
+  { id: 'codes', label: 'G-/M-Codes' },
+  { id: 'template', label: 'Programmvorlage' },
+];
+const section = ref<Section>('base');
+const sectionCount = computed<Record<Section, string>>(() => ({
+  base: '', axes: form.axes.length ? String(form.axes.length) : '', codes: form.codes.length ? String(form.codes.length) : '', template: '',
+}));
 
 function select(m: Machine) {
   selectedId.value = m.id;
@@ -30,7 +64,7 @@ function select(m: Machine) {
   saved.value = false;
   const { id, tools, program_count, updated_at, ...data } = m;
   void id; void tools; void program_count; void updated_at;
-  Object.assign(form, data);
+  Object.assign(form, data, cloneConfig(data));
   cancelTool();
 }
 
@@ -39,11 +73,84 @@ function startNew(kind: 'lathe' | 'mill') {
   isNew.value = true;
   error.value = '';
   Object.assign(form, emptyMachine(kind));
+  section.value = 'base';
 }
 
 watch(() => form.kind, (k, old) => {
-  if (isNew.value && old && k !== old) form.diameter_mode = k === 'lathe';
+  if (isNew.value && old && k !== old) {
+    form.diameter_mode = k === 'lathe';
+    Object.assign(form, defaultConfig(k, form.lathe_system));
+  }
 });
+
+// --- Konfiguration kopieren, exportieren, importieren
+const others = computed(() => session.machines.filter((m) => m.id !== selectedId.value));
+const importEl = ref<HTMLInputElement | null>(null);
+
+function applyConfig(src: Pick<MachineData, 'axes' | 'codes' | 'features'>, from: string) {
+  if ((form.axes.length || form.codes.length) && !confirm(`Achsen, Ausstattung und Code-Tabelle durch die von „${from}“ ersetzen?`)) return false;
+  Object.assign(form, cloneConfig(src));
+  return true;
+}
+
+function copyFrom(id: string) {
+  const m = session.machines.find((x) => x.id === Number(id));
+  if (!m) return;
+  if (m.kind !== form.kind && !confirm(`„${m.name}“ ist eine ${m.kind === 'lathe' ? 'Dreh' : 'Fräs'}maschine. Trotzdem übernehmen?`)) return;
+  if (applyConfig(m, m.name)) section.value = m.codes.length ? 'codes' : 'axes';
+}
+
+function exportConfig() {
+  const data: MachineConfigFile = {
+    format: 'cnc-werkstatt-maschine', version: 1, name: form.name, kind: form.kind, control: form.control,
+    axes: form.axes, codes: form.codes, features: form.features,
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${(form.name || 'maschine').replace(/[^\w\-äöüÄÖÜß ]+/g, '').trim() || 'maschine'}.maschine.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function importConfig(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  error.value = '';
+  try {
+    const data = parseConfigFile(await file.text());
+    if (data.kind !== form.kind && !confirm(`Die Datei ist für eine ${data.kind === 'lathe' ? 'Dreh' : 'Fräs'}maschine. Trotzdem übernehmen?`)) return;
+    if (applyConfig(data, data.name || file.name)) {
+      if (!form.control && data.control) form.control = data.control;
+      section.value = 'codes';
+    }
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err);
+  }
+}
+
+/** Formularfehler vor dem Senden, damit der Nutzer im richtigen Abschnitt landet */
+function checkConfig(): string {
+  const letters = new Set<string>();
+  for (const a of form.axes) {
+    if (!/^[A-Z]$/.test(a.letter)) { section.value = 'axes'; return 'Jede Achse braucht einen Adressbuchstaben.'; }
+    if (letters.has(a.letter)) { section.value = 'axes'; return `Achse ${a.letter} ist doppelt angelegt.`; }
+    if (a.min !== null && a.max !== null && a.min > a.max) { section.value = 'axes'; return `Achse ${a.letter}: Minimum ist größer als Maximum.`; }
+    letters.add(a.letter);
+  }
+  form.codes = form.codes.filter((c) => c.code.trim() || c.text.trim());
+  const codes = new Set<string>();
+  for (const c of form.codes) {
+    const k = codeKey(c.code);
+    if (!/^[GM]\d{1,4}(\.\d{1,2})?$/.test(k)) { section.value = 'codes'; return `„${c.code || c.text}“ ist kein gültiger G- oder M-Code.`; }
+    if (codes.has(k)) { section.value = 'codes'; return `${k} steht doppelt in der Code-Tabelle.`; }
+    codes.add(k);
+  }
+  sortCodes(form.codes);
+  return '';
+}
 
 onMounted(async () => {
   await loadMachines(true);
@@ -52,7 +159,8 @@ onMounted(async () => {
 });
 
 async function saveMachine() {
-  error.value = '';
+  error.value = checkConfig();
+  if (error.value) return;
   try {
     const m = isNew.value ? await apiService.createMachine({ ...form }) : await apiService.updateMachine(selectedId.value!, { ...form });
     await loadMachines(true);
@@ -205,7 +313,28 @@ const unknownPlaceholders = computed(() => {
           <button v-if="!isNew" type="button" class="btn-danger !py-1.5" @click="deleteMachine"><Trash2 class="h-4 w-4" /> Löschen</button>
           <button type="submit" class="btn-primary !py-1.5">Speichern</button>
         </div>
-        <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="flex flex-wrap items-center gap-1 border-b border-slate-200 mb-4 -mx-4 sm:-mx-5 px-4 sm:px-5">
+          <button
+            v-for="x in SECTIONS" :key="x.id" type="button"
+            class="px-3 py-2 text-sm font-medium border-b-2 -mb-px cursor-pointer whitespace-nowrap"
+            :class="section === x.id ? 'border-sky-600 text-sky-700' : 'border-transparent text-slate-500 hover:text-slate-800'"
+            @click="section = x.id"
+          >
+            {{ x.label }}
+            <span v-if="sectionCount[x.id]" class="ml-1 text-[11px] rounded-full bg-slate-100 text-slate-600 px-1.5">{{ sectionCount[x.id] }}</span>
+          </button>
+          <div v-if="section === 'axes' || section === 'codes'" class="ml-auto flex items-center gap-1 py-1">
+            <select v-if="others.length" class="input !w-auto !py-1 !text-xs" value="" title="Achsen, Ausstattung und Codes einer anderen Maschine übernehmen" @change="copyFrom(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
+              <option value="" disabled>Kopieren von …</option>
+              <option v-for="m in others" :key="m.id" :value="m.id">{{ m.name }}</option>
+            </select>
+            <button type="button" class="btn-ghost !py-1 !text-xs" title="Achsen und Codes als Datei speichern" @click="exportConfig"><Download class="h-3.5 w-3.5" /> Export</button>
+            <button type="button" class="btn-ghost !py-1 !text-xs" title="Achsen und Codes aus einer Datei laden" @click="importEl?.click()"><Upload class="h-3.5 w-3.5" /> Import</button>
+            <input ref="importEl" type="file" accept=".json,application/json" class="hidden" @change="importConfig" />
+          </div>
+        </div>
+        <MachineConfigEditor v-if="section === 'axes' || section === 'codes'" :form="form" :section="section" />
+        <div v-show="section === 'base'" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <label class="lg:col-span-2"><span class="label">Name *</span><input v-model="form.name" class="input" required maxlength="100" placeholder="z. B. Spinner TC 600" /></label>
           <label>
             <span class="label">Art</span>
@@ -234,7 +363,10 @@ const unknownPlaceholders = computed(() => {
               :class="form.color === c ? 'ring-2 ring-slate-900' : ''" :style="{ backgroundColor: c }" @click="form.color = c"
             ></button>
           </div>
-          <div class="sm:col-span-2 lg:col-span-4">
+          <label class="sm:col-span-2 lg:col-span-4"><span class="label">Notizen</span><textarea v-model="form.notes" rows="2" class="input" placeholder="z. B. Besonderheiten der Steuerung, Spannmittel, Werkzeugwechselpunkt"></textarea></label>
+        </div>
+        <div v-show="section === 'template'">
+          <div>
             <div class="flex items-end justify-between">
               <span class="label">Programmvorlage für neue Programme</span>
               <button v-if="!isNew" type="button" class="btn-ghost !py-0.5 !text-xs mb-1" @click="resetTemplate"><RotateCcw class="h-3 w-3" /> Standardvorlage</button>
@@ -261,7 +393,6 @@ const unknownPlaceholders = computed(() => {
               Unbekannt und wird nicht ersetzt: {{ unknownPlaceholders.map((k) => '{' + k + '}').join(', ') }}
             </p>
           </div>
-          <label class="sm:col-span-2 lg:col-span-4"><span class="label">Notizen</span><textarea v-model="form.notes" rows="2" class="input" placeholder="z. B. Besonderheiten der Steuerung, Spannmittel, Werkzeugwechselpunkt"></textarea></label>
         </div>
         <p v-if="error" class="text-sm text-rose-700 mt-3 whitespace-pre-line">{{ error }}</p>
       </form>

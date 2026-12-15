@@ -1,5 +1,7 @@
 // Gemeinsame Typen für Interpreter, Worker und Anzeige
 
+import type { MachineAxis, MachineCode } from './machine.ts';
+
 export type MachineKind = 'lathe' | 'mill';
 export type Severity = 'error' | 'warning' | 'info';
 
@@ -22,6 +24,10 @@ export interface InterpretOptions {
   rapidRate: number;
   maxRpm: number;
   tools: ToolInfo[];
+  /** Achsen der Maschine (leer/fehlend = keine Prüfung der Achsbuchstaben) */
+  axes?: MachineAxis[];
+  /** G-/M-Code-Tabelle der Maschine (leer/fehlend = eingebaute Fanuc/ISO-Standards) */
+  codes?: MachineCode[];
 }
 
 export interface Diagnostic {

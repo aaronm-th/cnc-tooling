@@ -7,6 +7,7 @@ import {
   SEG_DWELL, SEG_FEED, SEG_RAPID,
   type Bounds, type Diagnostic, type InterpretOptions, type Severity, type ToolInfo, type ToolUse, type Toolpath,
 } from './types.ts';
+import { DEFAULT_M_EFFECTS, EFFECTS, SIMULATED_EFFECTS, codeKey, type CodeEffect, type MachineAxis, type MachineCode } from './machine.ts';
 
 type Vec = [number, number, number];
 
@@ -19,6 +20,11 @@ const KNOWN_G = new Set([
 const DRILL_CYCLES_MILL = new Set([73, 74, 76, 81, 82, 83, 84, 85, 86, 87, 88, 89]);
 const DRILL_CYCLES_LATHE = new Set([83, 84, 85, 89]);
 const DECIMAL_LETTERS = new Set(['X', 'Y', 'Z', 'U', 'W', 'I', 'J', 'R']);
+/** Buchstaben, die Achsen sein können (für die Prüfung gegen die Achsen der Maschine) */
+const AXIS_CANDIDATES = new Set(['X', 'Y', 'Z', 'A', 'B', 'C', 'U', 'V', 'W']);
+/** Sätze, in denen Achsbuchstaben Parameter sind (Verweilzeit, Datensetzen, Makros, Drehzyklen) */
+const PARAM_G_LATHE = [4, 10, 65, 70, 71, 72, 73, 74, 75, 76];
+const PARAM_G_MILL = [4, 10, 65];
 const AXIS_LETTERS = new Set(['X', 'Y', 'Z', 'U', 'V', 'W', 'I', 'J', 'K', 'R', 'F', 'S', 'T', 'P', 'Q', 'A', 'B', 'C', 'D', 'H', 'L', 'E']);
 
 class SegmentBuffer {
@@ -160,6 +166,12 @@ export class Interpreter {
   private g76Params = { first: 0.3, min: 0.05, finish: 0.05 };
 
   private opt: InterpretOptions & { home?: Vec };
+  /** Code-Tabelle der Maschine (null = eingebaute Standards) */
+  private codeTable: Map<string, MachineCode> | null = null;
+  /** Achsen der Maschine (null = keine Prüfung) */
+  private axisTable: Map<string, MachineAxis> | null = null;
+  private mainSpindleOn = false;
+  private liveToolOn = false;
 
   constructor(opt: InterpretOptions & { home?: Vec }) {
     this.opt = opt;
@@ -169,6 +181,69 @@ export class Interpreter {
     this.plane = this.lathe ? 18 : 17;
     this.feedPerRev = this.lathe;
     for (const t of opt.tools) this.toolsByNumber.set(t.number, t);
+    if (opt.codes?.length) this.codeTable = new Map(opt.codes.map((c) => [codeKey(c.code), c]));
+    if (opt.axes?.length) this.axisTable = new Map(opt.axes.map((a) => [a.letter.toUpperCase(), a]));
+  }
+
+  /** Ist der Buchstabe an dieser Maschine eine Achse (oder deren Inkremental-Adresse)? */
+  private axisAllowed(letter: string): boolean {
+    const t = this.axisTable!;
+    if (t.has(letter)) return true;
+    // Fanuc-Drehen System A: U/V/W = X/Y/Z inkremental
+    if (this.lathe && this.opt.latheSystem === 'A') {
+      const roles = { U: 'x', V: 'y', W: 'z' } as Record<string, string>;
+      if (roles[letter]) return [...t.values()].some((a) => a.role === roles[letter]);
+    }
+    return false;
+  }
+
+  private mEffect(m: number): CodeEffect | undefined {
+    if (this.codeTable) return this.codeTable.get(`M${m}`)?.effect;
+    return DEFAULT_M_EFFECTS[m];
+  }
+
+  /** Prüft die Codes und Achsen eines Satzes gegen die Maschinendefinition */
+  private checkMachine(i: number, b: Block) {
+    if (this.capture) return;
+    const tl = b.tl;
+    if (this.codeTable) {
+      for (const w of tl.words) {
+        if (w.letter !== 'G' && w.letter !== 'M') continue;
+        const key = codeKey(`${w.letter}${w.value}`);
+        const def = this.codeTable.get(key);
+        if (!def) {
+          this.diag(i, 'warning', `${key} ist in der Code-Tabelle dieser Maschine nicht hinterlegt`, w);
+        } else if (w.letter === 'G' && (def.effect === 'info' ? !KNOWN_G.has(Math.round(w.value * 10) / 10) : !SIMULATED_EFFECTS.has(def.effect))) {
+          this.diagOnce(`nosim${key}`, i, 'info', `${key} (${def.text || EFFECTS[def.effect]}) wird in der Simulation nicht dargestellt`, w);
+        }
+      }
+      // Ignorierte Codes ganz herausnehmen
+      b.g = b.g.filter((g) => this.codeTable!.get(`G${g}`)?.effect !== 'ignore');
+      b.m = b.m.filter((m) => this.codeTable!.get(`M${m}`)?.effect !== 'ignore');
+    } else {
+      for (const w of tl.words) {
+        if (w.letter === 'G' && !KNOWN_G.has(Math.round(w.value * 10) / 10)) {
+          this.diag(i, 'warning', `Unbekannter oder nicht simulierter G-Code G${w.value}`, w);
+        }
+      }
+    }
+    if (!this.axisTable) return;
+    if (b.hasG(...(this.lathe ? PARAM_G_LATHE : PARAM_G_MILL))) return;
+    const absolute = this.lathe && this.opt.latheSystem === 'A' ? true : b.hasG(90) || (this.absolute && !b.hasG(91));
+    const machineCoords = b.hasG(28, 30, 53);
+    for (const w of tl.words) {
+      if (!AXIS_CANDIDATES.has(w.letter)) continue;
+      if (!this.axisAllowed(w.letter)) {
+        this.diag(i, 'warning', `Achse ${w.letter} gibt es an dieser Maschine nicht`, w);
+        continue;
+      }
+      const a = this.axisTable.get(w.letter);
+      if (!a || !absolute || machineCoords) continue;
+      if ((a.min !== null && w.value < a.min) || (a.max !== null && w.value > a.max)) {
+        const range = `${a.min ?? '…'} bis ${a.max ?? '…'}`;
+        this.diag(i, 'warning', `${w.letter}${w.value} liegt außerhalb des Bereichs der Achse ${w.letter}${a.name ? ` (${a.name})` : ''}: ${range}`, w);
+      }
+    }
   }
 
   // ---------------------------------------------------------------- Meldungen
@@ -393,11 +468,7 @@ export class Interpreter {
         this.diag(i, 'warning', `Unbekannte Adresse „${w.letter}“`, w);
       }
     }
-    for (const w of tl.words) {
-      if (w.letter === 'G' && !KNOWN_G.has(Math.round(w.value * 10) / 10)) {
-        this.diag(i, 'warning', `Unbekannter oder nicht simulierter G-Code G${w.value}`, w);
-      }
-    }
+    this.checkMachine(i, b);
     this.checkDecimalPoints(b);
 
     // --- modale G-Codes ohne Bewegung
@@ -456,19 +527,25 @@ export class Interpreter {
     if (T !== undefined) this.selectTool(b, T);
 
     // --- M-Codes (Spindel/Werkzeugwechsel vor der Bewegung)
+    let end = false;
     for (const m of b.m) {
-      if (m === 3 || m === 4) this.spindleOn = true;
-      else if (m === 5) this.spindleOn = false;
-      else if (m === 6) this.toolChange(i);
-      else if (m === 98) this.diag(i, 'warning', 'Unterprogrammaufruf (M98) wird nicht simuliert');
-      else if (m === 0 || m === 1) this.diag(i, 'info', m === 0 ? 'Programmhalt (M0)' : 'Wahlweiser Halt (M1)');
+      const e = this.mEffect(m);
+      if (e === 'spindle_cw' || e === 'spindle_ccw') this.mainSpindleOn = true;
+      else if (e === 'spindle_stop') this.mainSpindleOn = false;
+      else if (e === 'live_tool_cw' || e === 'live_tool_ccw') this.liveToolOn = true;
+      else if (e === 'live_tool_stop') this.liveToolOn = false;
+      else if (e === 'tool_change') this.toolChange(i);
+      else if (e === 'subprogram') this.diag(i, 'warning', `Unterprogrammaufruf (M${m}) wird nicht simuliert`);
+      else if (e === 'stop') this.diag(i, 'info', this.codeTable?.get(`M${m}`)?.text || (m === 1 ? 'Wahlweiser Halt (M1)' : `Programmhalt (M${m})`));
+      else if (e === 'program_end') end = true;
     }
+    this.spindleOn = this.mainSpindleOn || this.liveToolOn;
     if (this.spindleOn) this.maxRpmSeen = Math.max(this.maxRpmSeen, this.css ? (this.rpmLimit || this.opt.maxRpm) : this.rpm);
 
     let skipTo: number | undefined;
     if (!tl.unsupported) skipTo = this.execMotion(b);
 
-    if (b.m.includes(30) || b.m.includes(2)) this.ended = true;
+    if (end) this.ended = true;
     return skipTo;
   }
 

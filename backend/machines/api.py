@@ -24,6 +24,28 @@ def _check_machine(data: MachineIn):
         raise HttpError(400, f'Unbekannte Maschinenart: {data.kind}')
     if data.file_extension and not data.file_extension.startswith('.'):
         data.file_extension = '.' + data.file_extension
+    letters = [a.letter.upper() for a in data.axes]
+    dup = {l for l in letters if letters.count(l) > 1}
+    if dup:
+        raise HttpError(400, f'Achse {sorted(dup)[0]} ist doppelt angelegt.')
+    for a in data.axes:
+        a.letter = a.letter.upper()
+        if a.min is not None and a.max is not None and a.min > a.max:
+            raise HttpError(400, f'Achse {a.letter}: Minimum ist größer als Maximum.')
+    seen = set()
+    for c in data.codes:
+        c.code = _code_key(c.code)
+        if c.code in seen:
+            raise HttpError(400, f'{c.code} ist doppelt in der Code-Tabelle.')
+        seen.add(c.code)
+
+
+def _code_key(code: str) -> str:
+    # „m03“ -> „M3“, „G12.10“ -> „G12.1“ (gleich wie im Frontend)
+    s = code.replace(' ', '').upper()
+    num = float(s[1:])
+    num = round(num, 1)
+    return f"{s[0]}{int(num) if num == int(num) else num}"
 
 
 @router.get("/", response=List[MachineOut])

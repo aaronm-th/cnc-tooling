@@ -12,7 +12,7 @@ import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/sea
 import { lintGutter, setDiagnostics, type Diagnostic as CmDiagnostic } from '@codemirror/lint';
 import { tags as t } from '@lezer/highlight';
 import type { Diagnostic } from '../lib/gcode/types';
-import { describeWord } from '../lib/gcode/reference';
+import { describeWord, type MachineDefs } from '../lib/gcode/reference';
 
 const props = defineProps<{
   modelValue: string;
@@ -20,6 +20,7 @@ const props = defineProps<{
   /** Zeile (0-basiert), die gerade simuliert wird; -1 = keine */
   playLine: number;
   machineKind: 'lathe' | 'mill';
+  machineDefs?: MachineDefs;
   readonly?: boolean;
 }>();
 const emit = defineEmits<{
@@ -98,7 +99,7 @@ const codeHover = hoverTooltip((v, pos) => {
   while (e < text.length && /[A-Za-z0-9.\-+]/.test(text[e])) e++;
   const m = text.slice(s, e).match(/^[A-Za-z][+-]?\d*\.?\d*/);
   if (!m || m[0].length < 2) return null;
-  const desc = describeWord(m[0], props.machineKind);
+  const desc = describeWord(m[0], props.machineKind, props.machineDefs);
   if (!desc) return null;
   return {
     pos: line.from + s,

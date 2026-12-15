@@ -1,3 +1,5 @@
+import type { MachineAxis, MachineCode } from './machine.ts';
+
 // Kurzreferenz der gängigen G- und M-Codes (Fanuc/ISO). Wird für Tooltips im Editor und die Hilfe genutzt.
 
 export interface CodeInfo {
@@ -96,8 +98,25 @@ function normalize(code: string): string {
   return isNaN(num) ? code.toUpperCase() : `${letter}${num}`;
 }
 
-export function describeWord(word: string, kind: 'lathe' | 'mill'): string | null {
+export interface MachineDefs {
+  codes?: MachineCode[];
+  axes?: MachineAxis[];
+}
+
+export function describeWord(word: string, kind: 'lathe' | 'mill', defs?: MachineDefs): string | null {
   const letter = word[0]?.toUpperCase();
+  if ((letter === 'G' || letter === 'M') && defs?.codes?.length) {
+    const key = normalize(word);
+    const hit = defs.codes.find((c) => normalize(c.code) === key);
+    return hit ? `${key}: ${hit.text || '(ohne Beschreibung)'}` : `${key}: an dieser Maschine nicht hinterlegt`;
+  }
+  if (defs?.axes?.length) {
+    const a = defs.axes.find((x) => x.letter.toUpperCase() === letter);
+    if (a) {
+      const range = a.min !== null || a.max !== null ? ` (Bereich ${a.min ?? '…'} bis ${a.max ?? '…'})` : '';
+      return `${letter}: ${a.name || 'Achse'}${range}`;
+    }
+  }
   if (letter === 'G' || letter === 'M') {
     const key = normalize(word);
     const list = letter === 'G' ? G_CODES : M_CODES;

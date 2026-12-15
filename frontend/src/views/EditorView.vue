@@ -78,6 +78,7 @@ onBeforeUnmount(() => (document.title = 'CNC-Werkstatt'));
 
 const machine = computed(() => session.machines.find((m) => m.id === meta.machine_id) ?? null);
 const kind = computed<'lathe' | 'mill'>(() => machine.value?.kind ?? (meta.stock.shape === 'cylinder' ? 'lathe' : 'mill'));
+const machineDefs = computed(() => ({ codes: machine.value?.codes ?? [], axes: machine.value?.axes ?? [] }));
 const dirty = computed(() => code.value !== saved.value.code || JSON.stringify(meta) !== saved.value.meta);
 
 // --- Simulation
@@ -94,6 +95,8 @@ const options = computed<(InterpretOptions & { home: [number, number, number] })
     rapidRate: m?.rapid_rate ?? 10000,
     maxRpm: m?.max_rpm ?? 4000,
     tools: (m?.tools ?? []).map((t) => ({ number: t.number, name: t.name, kind: t.kind, diameter: t.diameter, corner_radius: t.corner_radius })),
+    axes: m?.axes ?? [],
+    codes: m?.codes ?? [],
     // Startpunkt (Werkzeugwechselposition) sinnvoll neben das Rohteil legen
     home: lathe ? [Math.max(s.d / 2 + 40, 50), 0, (s.f || 0) + 80] : [s.x0 + s.w / 2, s.y0 + s.h / 2, 100],
   };
@@ -351,7 +354,7 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
       <!-- Editor -->
       <div class="min-w-0 h-full border-r border-slate-200 lg:block" :class="mobilePane === 'code' ? 'block w-full' : 'hidden'" :style="{ '--split': split + '%' }" id="editor-pane">
         <CodeEditor
-          ref="editor" v-model="code" :diagnostics="diagnostics" :play-line="playLine" :machine-kind="kind"
+          ref="editor" v-model="code" :diagnostics="diagnostics" :play-line="playLine" :machine-kind="kind" :machine-defs="machineDefs"
           @cursor-line="cursorLine = $event" @save="save()"
         />
       </div>

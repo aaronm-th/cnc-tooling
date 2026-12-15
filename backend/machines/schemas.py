@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import List, Literal, Optional
 
 from ninja import Field, Schema
 
@@ -20,6 +21,40 @@ class ToolOut(ToolIn):
     machine_id: int
 
 
+AXIS_ROLES = ('x', 'y', 'z', 'c_main', 'c_sub', 'sub_travel', 'b', 'rotary', 'linear')
+CODE_EFFECTS = (
+    'builtin', 'info', 'ignore', 'spindle_cw', 'spindle_ccw', 'spindle_stop', 'coolant_on', 'coolant_off',
+    'tool_change', 'program_end', 'stop', 'subprogram', 'subprogram_end', 'c_axis_on', 'c_axis_off',
+    'live_tool_cw', 'live_tool_ccw', 'live_tool_stop', 'select_main', 'select_sub', 'clamp', 'unclamp',
+    'part_transfer', 'sync', 'polar_on', 'polar_off', 'cylinder_on', 'cylinder_off', 'tilt_on', 'tilt_off',
+    'tcp_on', 'tcp_off',
+)
+
+
+class AxisDef(Schema):
+    letter: str = Field(..., pattern=r'^[A-Za-z]$')
+    name: str = Field('', max_length=100)
+    role: Literal[AXIS_ROLES] = 'linear'  # type: ignore[valid-type]
+    min: Optional[float] = None
+    max: Optional[float] = None
+
+
+class CodeDef(Schema):
+    code: str = Field(..., pattern=r'^\s*[GMgm]\s*\d{1,4}(\.\d{1,2})?\s*$')
+    text: str = Field('', max_length=300)
+    effect: Literal[CODE_EFFECTS] = 'info'  # type: ignore[valid-type]
+
+
+class Features(Schema):
+    y_axis: bool = False
+    c_axis: bool = False
+    live_tools: bool = False
+    sub_spindle: bool = False
+    c_axis_sub: bool = False
+    b_axis: bool = False
+    channels: int = Field(1, ge=1, le=4)
+
+
 class MachineIn(Schema):
     name: str = Field(..., min_length=1, max_length=100)
     kind: str = 'lathe'
@@ -35,6 +70,9 @@ class MachineIn(Schema):
     template: str = ''
     notes: str = ''
     color: str = '#0ea5e9'
+    axes: List[AxisDef] = Field(default_factory=list, max_length=20)
+    codes: List[CodeDef] = Field(default_factory=list, max_length=500)
+    features: Features = Field(default_factory=Features)
 
 
 class MachineOut(MachineIn):
