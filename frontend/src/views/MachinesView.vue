@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
-import { Check, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-vue-next';
+import { Check, Eye, EyeOff, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-vue-next';
 import { apiService, errorMessage } from '../services/api';
 import { loadMachines, session } from '../stores/session';
 import type { Machine, MachineData, Tool, ToolData } from '../types';
@@ -130,7 +130,48 @@ async function deleteTool(t: Tool) {
   await loadMachines(true);
 }
 
-const PLACEHOLDERS = ['{nummer}', '{name}', '{auftrag}', '{teil}', '{datum}', '{kuerzel}', '{bearbeiter}', '{teilenummer}', '{kunde}', '{material}', '{rohdurchmesser}', '{rohlaenge}'];
+// Platzhalter der Programmvorlage – werden beim Anlegen eines Programms vom Server ersetzt (programs/service.py)
+const PLACEHOLDERS: { key: string; text: string; example: string }[] = [
+  { key: 'nummer', text: 'Programmnummer', example: '1001' },
+  { key: 'name', text: 'Bezeichnung des Programms (Großbuchstaben)', example: 'OP10 DREHEN SEITE 1' },
+  { key: 'auftrag', text: 'Auftragsnummer', example: '2026-014' },
+  { key: 'teil', text: 'Teil aus dem Auftrag (Großbuchstaben)', example: 'WELLE GETRIEBE' },
+  { key: 'teilenummer', text: 'Zeichnungsnummer aus dem Auftrag', example: 'Z-4711' },
+  { key: 'kunde', text: 'Kunde aus dem Auftrag', example: 'Müller GmbH' },
+  { key: 'material', text: 'Werkstoff aus dem Auftrag', example: 'C45' },
+  { key: 'datum', text: 'Datum beim Anlegen', example: new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) },
+  { key: 'bearbeiter', text: 'Name des angemeldeten Profils', example: 'Max Muster' },
+  { key: 'kuerzel', text: 'Kürzel des angemeldeten Profils', example: 'MM' },
+  { key: 'rohdurchmesser', text: 'Rohteil-Ø + 2 mm (Anfahrpunkt)', example: '62.' },
+  { key: 'rohlaenge', text: 'Rohteillänge', example: '130.' },
+];
+
+const templateEl = ref<HTMLTextAreaElement | null>(null);
+const showPreview = ref(false);
+
+/** Platzhalter an der Cursorposition einfügen (ersetzt eine Markierung) */
+function insertPlaceholder(key: string) {
+  const el = templateEl.value;
+  const text = `{${key}}`;
+  if (!el) {
+    form.template += text;
+    return;
+  }
+  // Direkt im Textfeld einfügen: Cursor steht sofort hinter dem Platzhalter, Weitertippen geht nahtlos
+  el.focus();
+  el.setRangeText(text, el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length, 'end');
+  form.template = el.value;
+}
+
+// Vorschau mit Beispielwerten – gleiche Regeln wie beim Anlegen
+const preview = computed(() => {
+  const values = Object.fromEntries(PLACEHOLDERS.map((p) => [p.key, p.example]));
+  return form.template.replace(/\{(\w+)\}/g, (m, k: string) => values[k.toLowerCase()] ?? m);
+});
+const unknownPlaceholders = computed(() => {
+  const known = new Set(PLACEHOLDERS.map((p) => p.key));
+  return [...new Set([...form.template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).filter((k) => !known.has(k.toLowerCase())))];
+});
 </script>
 
 <template>
@@ -198,8 +239,27 @@ const PLACEHOLDERS = ['{nummer}', '{name}', '{auftrag}', '{teil}', '{datum}', '{
               <span class="label">Programmvorlage für neue Programme</span>
               <button v-if="!isNew" type="button" class="btn-ghost !py-0.5 !text-xs mb-1" @click="resetTemplate"><RotateCcw class="h-3 w-3" /> Standardvorlage</button>
             </div>
-            <textarea v-model="form.template" rows="9" class="input font-mono !text-xs" spellcheck="false" :placeholder="isNew ? 'Leer lassen = Standardvorlage' : ''"></textarea>
-            <p class="text-[11px] text-slate-500 mt-1">Platzhalter: <code v-for="p in PLACEHOLDERS" :key="p" class="mr-1.5 text-slate-700">{{ p }}</code></p>
+            <div class="grid gap-2" :class="showPreview ? 'lg:grid-cols-2' : ''">
+              <textarea ref="templateEl" v-model="form.template" rows="12" class="input font-mono !text-xs" spellcheck="false" :placeholder="isNew ? 'Leer lassen = Standardvorlage' : ''"></textarea>
+              <div v-if="showPreview" class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 overflow-auto max-h-72 lg:max-h-none">
+                <div class="label">Vorschau mit Beispielwerten</div>
+                <pre class="font-mono text-xs text-slate-700 whitespace-pre-wrap">{{ preview || '(leer – es wird die Standardvorlage verwendet)' }}</pre>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1 mt-1.5">
+              <span class="text-[11px] text-slate-500 mr-1">Platzhalter einfügen:</span>
+              <button
+                v-for="p in PLACEHOLDERS" :key="p.key" type="button"
+                class="chip bg-white border-slate-200 text-slate-700 hover:border-sky-400 hover:bg-sky-50 hover:text-sky-800 font-mono cursor-pointer"
+                :title="`${p.text} – z. B. „${p.example}“`" @mousedown.prevent @click="insertPlaceholder(p.key)"
+              >{{ '{' + p.key + '}' }}</button>
+              <button type="button" class="btn-ghost !py-0.5 !text-xs ml-auto" @click="showPreview = !showPreview">
+                <EyeOff v-if="showPreview" class="h-3 w-3" /><Eye v-else class="h-3 w-3" /> Vorschau
+              </button>
+            </div>
+            <p v-if="unknownPlaceholders.length" class="text-[11px] text-amber-700 mt-1">
+              Unbekannt und wird nicht ersetzt: {{ unknownPlaceholders.map((k) => '{' + k + '}').join(', ') }}
+            </p>
           </div>
           <label class="sm:col-span-2 lg:col-span-4"><span class="label">Notizen</span><textarea v-model="form.notes" rows="2" class="input" placeholder="z. B. Besonderheiten der Steuerung, Spannmittel, Werkzeugwechselpunkt"></textarea></label>
         </div>
