@@ -12,7 +12,7 @@ self.onmessage = (e: MessageEvent<Request>) => {
   const { id, src, opt } = e.data;
   try {
     const tp = interpret(src, opt);
-    const transfer = [tp.pts.buffer, tp.type.buffer, tp.line.buffer, tp.tool.buffer, tp.tEnd.buffer,
+    const transfer = [tp.pts.buffer, tp.type.buffer, tp.line.buffer, tp.tool.buffer, tp.flags.buffer, tp.tEnd.buffer,
       tp.lineFirst.buffer, tp.lineLast.buffer] as ArrayBuffer[];
     (self as unknown as Worker).postMessage({ id, tp }, transfer);
   } catch (err) {

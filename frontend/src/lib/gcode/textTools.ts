@@ -73,3 +73,25 @@ export const MILL_SNIPPETS: Snippet[] = [
   { label: 'Gewindebohren G84 (M8)', code: 'S500 M03\nG00 Z50.\nG98 G84 X20. Y20. Z-15. R5. F625.\nG80' },
   { label: 'Programmende', code: 'G00 Z100. M09\nM05\nG28 G91 Z0.\nG90\nM30' },
 ];
+
+/** Bausteine für angetriebene Werkzeuge/C-Achse. M-Codes kommen aus der Code-Tabelle der Maschine. */
+export function liveToolSnippets(codes: { code: string; effect: string }[]): Snippet[] {
+  const pick = (effect: string, fallback: string) => codes.find((c) => c.effect === effect)?.code ?? fallback;
+  const on = pick('live_tool_cw', 'M13'), stop = pick('live_tool_stop', 'M15');
+  const cOn = pick('c_axis_on', ''), cOff = pick('c_axis_off', '');
+  const lines = (...l: string[]) => l.filter(Boolean).join('\n');
+  return [
+    {
+      label: 'Angetriebenes Werkzeug ein (C-Achse)',
+      code: lines('G00 X200. Z200. M05', 'T0505 (BOHRER ANGETRIEBEN)', cOn, `${on} S1500`, 'G98 (VORSCHUB MM/MIN)'),
+    },
+    { label: 'Bohrbild stirnseitig G83 (4 x 90°)', code: 'G00 X50. Z5. C0.\nG83 X50. C0. Z-15. R-2. Q3000 F120.\nC90.\nC180.\nC270.\nG80' },
+    { label: 'Radial bohren G87 (3 x 120°)', code: 'G00 X100. Z-20. C0.\nG87 Z-20. C0. X60. R-3. Q3000 F100.\nC120.\nC240.\nG80' },
+    {
+      label: 'Sechskant stirnseitig G12.1 (SW 30)',
+      code: 'G00 X60. Z2. C0.\nG12.1\nG01 Z-3. F300.\nX34.641 C0.\nX17.321 C15.\nX-17.321 C15.\nX-34.641 C0.\nX-17.321 C-15.\nX17.321 C-15.\nX34.641 C0.\nG00 Z2.\nG13.1',
+    },
+    { label: 'Nut am Umfang G7.1', code: 'G00 X90. Z-25. C0.\nG7.1 C40.\nG01 X76. F150.\nZ-35. C45.\nG00 X90.\nG7.1 C0' },
+    { label: 'Angetriebenes Werkzeug aus', code: lines(stop, cOff, 'G99 (VORSCHUB MM/U)') },
+  ];
+}

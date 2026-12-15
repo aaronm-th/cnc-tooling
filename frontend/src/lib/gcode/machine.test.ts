@@ -49,7 +49,7 @@ test('Eigene M-Codes steuern Spindel und Programmende', () => {
   assert.ok(!msg.some((m) => m.includes('stehender Spindel')), msg.join('\n'));
   assert.ok(msg.some((m) => m.includes('nach Programmende')), msg.join('\n'));
   const tp2 = interpret('G12.1\nM30', opt);
-  assert.deepEqual(messages(tp2), ['1:info:G12.1 (Polar) wird in der Simulation nicht dargestellt']);
+  assert.deepEqual(messages(tp2), []);
 });
 
 test('Bausteine zusammenführen und Datei importieren', () => {
@@ -63,4 +63,13 @@ test('Bausteine zusammenführen und Datei importieren', () => {
   assert.equal(f.axes[0].letter, 'C');
   assert.deepEqual(f.codes, [{ code: 'M13', text: '', effect: 'info' }]);
   assert.throws(() => parseConfigFile('{"a":1}'));
+});
+
+test('Vorbelegungen haben keine doppelten Codes', () => {
+  for (const p of CODE_PRESETS) {
+    for (const sys of ['A', 'B'] as const) {
+      const keys = p.codes(sys).map((c) => codeKey(c.code));
+      assert.equal(new Set(keys).size, keys.length, `${p.id} ${sys}: ${keys.filter((k, i) => keys.indexOf(k) !== i)}`);
+    }
+  }
 });

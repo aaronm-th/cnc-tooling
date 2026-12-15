@@ -10,8 +10,8 @@ import { loadMachines, session } from '../stores/session';
 import type { Program, ProgramMeta } from '../types';
 import { STATUS, TOOL_KINDS, formatDateTime, formatDay, formatDuration, previewType } from '../utils';
 import { useToolpath } from '../lib/gcode/useToolpath';
-import type { InterpretOptions } from '../lib/gcode/types';
-import { LATHE_SNIPPETS, MILL_SNIPPETS, removeNumbers, renumber, upperCase } from '../lib/gcode/textTools';
+import { SEG_FEED, type InterpretOptions } from '../lib/gcode/types';
+import { LATHE_SNIPPETS, MILL_SNIPPETS, liveToolSnippets, removeNumbers, renumber, upperCase } from '../lib/gcode/textTools';
 import CodeEditor from '../components/CodeEditor.vue';
 import PathViewer from '../components/PathViewer.vue';
 import StockFields from '../components/StockFields.vue';
@@ -116,6 +116,20 @@ const ranges = computed(() => {
   const lathe = kind.value === 'lathe';
   const f = (v: number) => v.toFixed(2);
   const dm = toolpath.value!.diameterMode ? 2 : 1;
+  if (lathe && toolpath.value!.hasMill) {
+    // Mit C-/Y-Achse: Abstand von der Drehachse statt kartesischem X
+    const tp = toolpath.value!;
+    let rmin = Infinity, rmax = 0;
+    for (let k = 0; k < tp.count; k++) {
+      if (tp.type[k] !== SEG_FEED) continue;
+      for (const o of [k * 6, k * 6 + 3]) {
+        const r = Math.hypot(tp.pts[o], tp.pts[o + 1]);
+        if (r < rmin) rmin = r;
+        if (r > rmax) rmax = r;
+      }
+    }
+    return [`X (Ø) ${f(rmin * dm)} … ${f(rmax * dm)}`, `Z ${f(b.min[2])} … ${f(b.max[2])}`, 'mit C-Achse'];
+  }
   return lathe
     ? [`X (Ø) ${f(b.min[0] * dm)} … ${f(b.max[0] * dm)}`, `Z ${f(b.min[2])} … ${f(b.max[2])}`]
     : [`X ${f(b.min[0])} … ${f(b.max[0])}`, `Y ${f(b.min[1])} … ${f(b.max[1])}`, `Z ${f(b.min[2])} … ${f(b.max[2])}`];
@@ -209,7 +223,16 @@ function insertSnippet(text: string) {
   menu.value = '';
   editor.value?.insertAtCursor(text);
 }
-const snippets = computed(() => (kind.value === 'lathe' ? LATHE_SNIPPETS : MILL_SNIPPETS));
+const hasLiveTools = computed(() => {
+  const m = machine.value;
+  return !!m && m.kind === 'lathe' && (m.features?.live_tools || m.features?.c_axis || m.axes.some((a) => a.role === 'c_main'));
+});
+const snippets = computed(() => {
+  if (kind.value !== 'lathe') return MILL_SNIPPETS;
+  if (!hasLiveTools.value) return LATHE_SNIPPETS;
+  const end = LATHE_SNIPPETS[LATHE_SNIPPETS.length - 1];
+  return [...LATHE_SNIPPETS.slice(0, -1), ...liveToolSnippets(machine.value?.codes ?? []), end];
+});
 
 function onPick(line: number) {
   editor.value?.gotoLine(line);

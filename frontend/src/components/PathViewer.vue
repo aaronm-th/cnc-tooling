@@ -3,7 +3,7 @@
 // Pfade werden einmal pro Ansicht als Path2D-Blöcke aufgebaut; Verschieben/Zoomen ändert nur die Transformation.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Crosshair, Eye, EyeOff, Layers, Pause, Play, SkipBack, SkipForward, StepBack, StepForward } from 'lucide-vue-next';
-import { SEG_DWELL, SEG_RAPID, type Toolpath } from '../lib/gcode/types';
+import { SEGF_MILL, SEG_DWELL, SEG_RAPID, type Toolpath } from '../lib/gcode/types';
 import type { Stock, Tool } from '../types';
 import { formatDuration } from '../utils';
 
@@ -19,12 +19,19 @@ const emit = defineEmits<{
   (e: 'pick', line: number): void;
 }>();
 
-type View = 'XZ' | 'XY' | 'ZX' | 'ZY' | 'ISO';
+type View = 'XZ' | 'XY' | 'ZX' | 'ZY' | 'ISO' | 'FACE' | 'MANTLE';
 const isLathe = computed(() => props.toolpath?.kind === 'lathe' || (!props.toolpath && props.stock.shape === 'cylinder'));
 const view = ref<View>('XY');
 const views = computed<{ id: View; label: string }[]>(() =>
   isLathe.value
-    ? [{ id: 'XZ', label: 'Drehen X/Z' }]
+    ? props.toolpath?.hasMill
+      ? [
+          { id: 'XZ', label: 'Drehen X/Z' },
+          { id: 'FACE', label: 'Stirnseite' },
+          { id: 'MANTLE', label: 'Mantel' },
+          { id: 'ISO', label: '3D' },
+        ]
+      : [{ id: 'XZ', label: 'Drehen X/Z' }]
     : [
         { id: 'XY', label: 'Oben' },
         { id: 'ZX', label: 'Vorne' },
@@ -33,6 +40,12 @@ const views = computed<{ id: View; label: string }[]>(() =>
       ],
 );
 watch(isLathe, (l) => (view.value = l ? 'XZ' : 'XY'), { immediate: true });
+// Ansicht gibt es nicht mehr (z. B. C-Achse aus dem Programm gelöscht) -> zurück zur Grundansicht
+watch(views, (v) => {
+  if (!v.some((x) => x.id === view.value)) view.value = v[0].id;
+});
+/** Bezugsradius für die Mantelabwicklung (Rohteil) */
+const mantleR = () => Math.max(props.stock.d / 2, 1);
 
 const showRapid = ref(true);
 const showMaterial = ref(true);
@@ -85,11 +98,18 @@ let lastFrame = 0;
 
 function project(x: number, y: number, z: number): [number, number] {
   switch (view.value) {
-    case 'XZ': return [z, x];
+    // Drehen: Abstand von der Drehachse (bei C-/Y-Bahnen außerhalb der X-Ebene)
+    case 'XZ': return [z, y === 0 && !props.toolpath?.hasMill ? x : Math.hypot(x, y)];
+    // Blick auf die Stirnseite (von der Z+-Seite), C0 liegt rechts
+    case 'FACE': return [x, y];
+    // Mantel abgewickelt: Umfangsweg auf dem Rohteilradius über Z, C0 in der Mitte
+    case 'MANTLE': return [z, Math.atan2(y, x) * mantleR()];
     case 'XY': return [x, y];
     case 'ZX': return [x, z];
     case 'ZY': return [y, z];
     default: {
+      // Drehen: Spindelachse waagrecht, X nach oben
+      if (isLathe.value) [x, y, z] = [z, y, x];
       const cy = Math.cos(yaw), sy = Math.sin(yaw);
       const u = x * cy - y * sy;
       const d = x * sy + y * cy;
@@ -113,6 +133,8 @@ function rebuild() {
     const a = project(tp.pts[o], tp.pts[o + 1], tp.pts[o + 2]);
     const b = project(tp.pts[o + 3], tp.pts[o + 4], tp.pts[o + 5]);
     proj[k * 4] = a[0]; proj[k * 4 + 1] = a[1]; proj[k * 4 + 2] = b[0]; proj[k * 4 + 3] = b[1];
+    // Abwicklung: Segmente über die Naht (±180°) nicht quer übers Bild ziehen
+    if (view.value === 'MANTLE' && Math.abs(b[1] - a[1]) > Math.PI * mantleR()) proj[k * 4] = NaN;
   }
   buildId++;
   const tools = [...new Set(tp.tool)].sort((a, b) => a - b);
@@ -122,6 +144,14 @@ function rebuild() {
     chunks.push({ start: s, end: e, ...buildPaths(s, e) });
   }
   dirty = true;
+}
+
+/** Vorschubsegment mit echter Länge (im Raum), das nur in der Projektion zum Punkt wird */
+function isDrillMove(k: number) {
+  const tp = props.toolpath!;
+  if (isLathe.value && !(tp.flags[k] & SEGF_MILL)) return false; // Drehen mit stehendem Werkzeug: kein Bohrbild
+  const o = k * 6;
+  return Math.hypot(tp.pts[o + 3] - tp.pts[o], tp.pts[o + 4] - tp.pts[o + 1], tp.pts[o + 5] - tp.pts[o + 2]) > 1e-3;
 }
 
 function buildPaths(s: number, e: number) {
@@ -134,6 +164,7 @@ function buildPaths(s: number, e: number) {
     const t = tp.type[k];
     if (t === SEG_DWELL) continue;
     const o = k * 4;
+    if (Number.isNaN(proj[o])) { lastR = -1; lastF.clear(); continue; }
     if (t === SEG_RAPID) {
       if (lastR !== k - 1) rapid.moveTo(proj[o], proj[o + 1]);
       rapid.lineTo(proj[o + 2], proj[o + 3]);
@@ -142,6 +173,14 @@ function buildPaths(s: number, e: number) {
       const tool = tp.tool[k];
       let p = feed.get(tool);
       if (!p) feed.set(tool, (p = new Path2D()));
+      // Bohrung in Blickrichtung (z. B. stirnseitig in der Stirnansicht): als Kreis im Werkzeugdurchmesser zeigen
+      if (Math.abs(proj[o + 2] - proj[o]) + Math.abs(proj[o + 3] - proj[o + 1]) < 1e-4 && isDrillMove(k)) {
+        const r = Math.max((toolOf(tool)?.diameter || 6) / 2, 0.5);
+        p.moveTo(proj[o] + r, proj[o + 1]);
+        p.arc(proj[o], proj[o + 1], r, 0, Math.PI * 2);
+        lastF.set(tool, -1);
+        continue;
+      }
       if (lastF.get(tool) !== k - 1) p.moveTo(proj[o], proj[o + 1]);
       p.lineTo(proj[o + 2], proj[o + 3]);
       lastF.set(tool, k);
@@ -154,7 +193,10 @@ function buildPaths(s: number, e: number) {
 
 function stockBounds(): { min: [number, number, number]; max: [number, number, number] } {
   const s = props.stock;
-  if (s.shape === 'cylinder') return { min: [-s.d / 2, 0, -s.l], max: [s.d / 2, 0, s.f || 0] };
+  if (s.shape === 'cylinder') {
+    const ry = view.value === 'XZ' ? 0 : s.d / 2;
+    return { min: [-s.d / 2, -ry, -s.l], max: [s.d / 2, ry, s.f || 0] };
+  }
   return { min: [s.x0, s.y0, -s.t], max: [s.x0 + s.w, s.y0 + s.h, 0] };
 }
 
@@ -183,6 +225,7 @@ function fit() {
     }
   }
   if (view.value === 'XZ') vmin = Math.min(vmin, -vmax); // Drehen: beide Hälften zeigen
+  if (view.value === 'MANTLE') { vmin = -Math.PI * mantleR(); vmax = Math.PI * mantleR(); }
   const w = Math.max(umax - umin, 1), h = Math.max(vmax - vmin, 1);
   // Oben Platz für die Knöpfe (~70 px), unten für die Wiedergabeleiste (~60 px)
   const top = 74, bottom = 64, side = 24;
@@ -350,6 +393,8 @@ function cutSegments(from: number, to: number) {
     for (let k = from; k < to; k++) {
       if (tp.type[k] === SEG_RAPID || tp.type[k] === SEG_DWELL) continue;
       const o = k * 6;
+      // Fräsen/Bohren mit angetriebenem Werkzeug außerhalb der Drehmitte trägt nicht rotationssymmetrisch ab
+      if (tp.flags[k] & SEGF_MILL && (Math.hypot(tp.pts[o], tp.pts[o + 1]) > 0.01 || Math.hypot(tp.pts[o + 3], tp.pts[o + 4]) > 0.01)) continue;
       let za = tp.pts[o + 2], ra = tp.pts[o], zb = tp.pts[o + 5], rb = tp.pts[o + 3];
       if (za > zb) { [za, zb] = [zb, za]; [ra, rb] = [rb, ra]; }
       const tool = toolOf(tp.tool[k]);
@@ -607,6 +652,10 @@ function drawStockOutline(c: CanvasRenderingContext2D, px: number) {
     c.fillRect(-s.l - 12, -s.d / 2 + 0.1 - jaw, 14, jaw);
     return;
   }
+  if (isLathe.value) {
+    drawLatheStock(c, px);
+    return;
+  }
   const b = stockBounds();
   const corners: [number, number][] = [];
   for (let i = 0; i < 8; i++) {
@@ -629,6 +678,65 @@ function drawStockOutline(c: CanvasRenderingContext2D, px: number) {
   c.stroke();
 }
 
+/** Rohteil (Zylinder) in Stirn-, Mantel- und 3D-Ansicht */
+function drawLatheStock(c: CanvasRenderingContext2D, px: number) {
+  const s = props.stock;
+  const r = s.d / 2;
+  const z0 = -s.l, z1 = s.f || 0;
+  c.beginPath();
+  if (view.value === 'FACE') {
+    c.arc(0, 0, r, 0, Math.PI * 2);
+    c.moveTo(-r - 6 * px, 0); c.lineTo(r + 6 * px, 0);
+    c.moveTo(0, -r - 6 * px); c.lineTo(0, r + 6 * px);
+  } else if (view.value === 'MANTLE') {
+    const h = Math.PI * mantleR();
+    c.rect(z0, -h, z1 - z0, 2 * h);
+  } else {
+    // 3D: Stirnkreise und vier Mantellinien
+    for (const z of [z0, z1]) {
+      for (let i = 0; i <= 48; i++) {
+        const a = (i / 48) * Math.PI * 2;
+        const [u, v] = project(r * Math.cos(a), r * Math.sin(a), z);
+        if (i) c.lineTo(u, v); else c.moveTo(u, v);
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const [ua, va] = project(r * Math.cos(a), r * Math.sin(a), z0);
+      const [ub, vb] = project(r * Math.cos(a), r * Math.sin(a), z1);
+      c.moveTo(ua, va); c.lineTo(ub, vb);
+    }
+    const [ax0, ay0] = project(0, 0, z0 - 10), [ax1, ay1] = project(0, 0, z1 + 10);
+    c.stroke();
+    c.beginPath();
+    c.setLineDash([12 * px, 4 * px, 2 * px, 4 * px]);
+    c.moveTo(ax0, ay0); c.lineTo(ax1, ay1);
+  }
+  c.stroke();
+  c.setLineDash([]);
+  // Winkelangaben (C) als Text in Bildschirmkoordinaten
+  if (view.value === 'FACE' || view.value === 'MANTLE') {
+    const marks: [number, number, string][] = view.value === 'FACE'
+      ? [[r, 0, 'C0'], [0, r, 'C90'], [-r, 0, 'C180'], [0, -r, 'C270']]
+      : [-180, -90, 0, 90, 180].map((d) => [z1, (d / 180) * Math.PI * mantleR(), `C${d}`] as [number, number, string]);
+    if (view.value === 'MANTLE') {
+      c.strokeStyle = 'rgba(203,213,225,0.18)';
+      c.beginPath();
+      for (const [, v] of marks) { c.moveTo(z0, v); c.lineTo(z1, v); }
+      c.stroke();
+    }
+    c.save();
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.fillStyle = 'rgba(203,213,225,0.75)';
+    c.font = '11px ui-monospace, monospace';
+    for (const [u, v, t] of marks) {
+      const [sx, sy] = toScreen(u, v);
+      c.fillText(t, sx + 5, sy - 4);
+    }
+    c.restore();
+  }
+}
+
 function drawTool(c: CanvasRenderingContext2D, p: [number, number, number], toolNum: number, px: number) {
   const [u, v] = project(p[0], p[1], p[2]);
   const tool = toolOf(toolNum);
@@ -646,6 +754,9 @@ function drawTool(c: CanvasRenderingContext2D, p: [number, number, number], tool
     c.closePath();
     c.fill();
     c.stroke();
+  } else if (isLathe.value) {
+    c.beginPath(); c.arc(u, v, 4 * px, 0, Math.PI * 2); c.fill(); c.stroke();
+    void tool;
   } else {
     const r = Math.max((tool?.diameter || 6) / 2, 3 * px);
     if (view.value === 'XY') {
@@ -691,11 +802,15 @@ function drawGrid(c: CanvasRenderingContext2D) {
 }
 
 function drawReadout(c: CanvasRenderingContext2D, p: [number, number, number]) {
-  const lathe = view.value === 'XZ';
   const tp = props.toolpath!;
-  const x = lathe && tp.diameterMode ? p[0] * 2 : p[0];
+  const lathe = isLathe.value;
+  const r = tp.hasMill ? Math.hypot(p[0], p[1]) : p[0];
+  const x = lathe && tp.diameterMode ? r * 2 : r;
+  const cDeg = Math.atan2(p[1], p[0]) * 180 / Math.PI;
   const text = lathe
-    ? `X ${x.toFixed(3)}   Z ${p[2].toFixed(3)}`
+    ? tp.hasMill
+      ? `X ${x.toFixed(3)}   Z ${p[2].toFixed(3)}   C ${(Math.abs(cDeg) < 5e-4 ? 0 : cDeg).toFixed(3)}`
+      : `X ${x.toFixed(3)}   Z ${p[2].toFixed(3)}`
     : `X ${p[0].toFixed(3)}   Y ${p[1].toFixed(3)}   Z ${p[2].toFixed(3)}`;
   c.font = '12px ui-monospace, monospace';
   const w = c.measureText(text).width + 16;

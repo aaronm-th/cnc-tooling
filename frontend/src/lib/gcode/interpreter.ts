@@ -4,7 +4,7 @@
 
 import { tokenizeLine, type TokenizedLine, type Word } from './tokenizer.ts';
 import {
-  SEG_DWELL, SEG_FEED, SEG_RAPID,
+  SEGF_MILL, SEG_DWELL, SEG_FEED, SEG_RAPID,
   type Bounds, type Diagnostic, type InterpretOptions, type Severity, type ToolInfo, type ToolUse, type Toolpath,
 } from './types.ts';
 import { DEFAULT_M_EFFECTS, EFFECTS, SIMULATED_EFFECTS, codeKey, type CodeEffect, type MachineAxis, type MachineCode } from './machine.ts';
@@ -15,10 +15,17 @@ type Vec = [number, number, number];
 const KNOWN_G = new Set([
   0, 1, 2, 3, 4, 9, 10, 15, 16, 17, 18, 19, 20, 21, 28, 30, 32, 33, 40, 41, 42, 43, 44, 49, 50, 52, 53,
   54, 55, 56, 57, 58, 59, 61, 64, 65, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84,
-  85, 86, 87, 88, 89, 90, 91, 92, 94, 95, 96, 97, 98, 99, 112, 113, 54.1, 43.4, 5.1, 12.1, 13.1,
+  85, 86, 87, 88, 89, 90, 91, 92, 94, 95, 96, 97, 98, 99, 107, 112, 113, 54.1, 43.4, 5.1, 7.1, 12.1, 13.1,
 ]);
+/** Moduswechsel C-Achse (Fanuc-Drehen), falls die Code-Tabelle nichts anderes sagt */
+const DEFAULT_G_EFFECTS: Record<number, CodeEffect> = {
+  12.1: 'polar_on', 112: 'polar_on', 13.1: 'polar_off', 113: 'polar_off', 7.1: 'cylinder_on', 107: 'cylinder_on',
+};
+const D2R = Math.PI / 180;
+/** Drehen: Bohrzyklen stirnseitig (in Z) und radial (in X, mit angetriebenem Werkzeug) */
+const SIDE_DRILL_LATHE = new Set([87, 88, 89]);
 const DRILL_CYCLES_MILL = new Set([73, 74, 76, 81, 82, 83, 84, 85, 86, 87, 88, 89]);
-const DRILL_CYCLES_LATHE = new Set([83, 84, 85, 89]);
+const DRILL_CYCLES_LATHE = new Set([83, 84, 85, 87, 88, 89]);
 const DECIMAL_LETTERS = new Set(['X', 'Y', 'Z', 'U', 'W', 'I', 'J', 'R']);
 /** Buchstaben, die Achsen sein können (für die Prüfung gegen die Achsen der Maschine) */
 const AXIS_CANDIDATES = new Set(['X', 'Y', 'Z', 'A', 'B', 'C', 'U', 'V', 'W']);
@@ -33,6 +40,7 @@ class SegmentBuffer {
   type = new Uint8Array(1024);
   line = new Uint32Array(1024);
   tool = new Uint16Array(1024);
+  flags = new Uint8Array(1024);
   tEnd = new Float64Array(1024);
 
   private grow() {
@@ -46,10 +54,11 @@ class SegmentBuffer {
     this.type = grow(this.type, cap);
     this.line = grow(this.line, cap);
     this.tool = grow(this.tool, cap);
+    this.flags = grow(this.flags, cap);
     this.tEnd = grow(this.tEnd, cap);
   }
 
-  push(a: Vec, b: Vec, type: number, line: number, tool: number, tEnd: number) {
+  push(a: Vec, b: Vec, type: number, line: number, tool: number, tEnd: number, flags = 0) {
     if (this.count === this.type.length) this.grow();
     const i = this.count++;
     const o = i * 6;
@@ -58,6 +67,7 @@ class SegmentBuffer {
     this.type[i] = type;
     this.line[i] = line;
     this.tool[i] = tool;
+    this.flags[i] = flags;
     this.tEnd[i] = tEnd;
   }
 
@@ -65,7 +75,7 @@ class SegmentBuffer {
     const n = this.count;
     return {
       pts: this.pts.slice(0, n * 6), type: this.type.slice(0, n), line: this.line.slice(0, n),
-      tool: this.tool.slice(0, n), tEnd: this.tEnd.slice(0, n),
+      tool: this.tool.slice(0, n), flags: this.flags.slice(0, n), tEnd: this.tEnd.slice(0, n),
     };
   }
 }
@@ -99,6 +109,7 @@ class Block {
 interface CycleState {
   code: number;
   initialZ: number;
+  initialX?: number;
   r?: number;
   z?: number;
   q?: number;
@@ -173,6 +184,19 @@ export class Interpreter {
   private mainSpindleOn = false;
   private liveToolOn = false;
 
+  // C-Achse (Drehen): Winkel der Hauptspindel in Grad; Bahnen werden in Werkstückkoordinaten ausgegeben
+  private c = 0;
+  /** Zielwinkel der laufenden Bewegung (wird von moveTo übernommen) */
+  private cTo = 0;
+  private cMode: 'normal' | 'polar' | 'cyl' = 'normal';
+  private polarC0 = 0;
+  private cylR = 0;
+  private savedPlane: 17 | 18 | 19 = 18;
+  private cAxisOn = false;
+  private cLetter = 'C';
+  private cOnCode = '';
+  private hasMill = false;
+
   constructor(opt: InterpretOptions & { home?: Vec }) {
     this.opt = opt;
     this.lathe = opt.kind === 'lathe';
@@ -183,6 +207,87 @@ export class Interpreter {
     for (const t of opt.tools) this.toolsByNumber.set(t.number, t);
     if (opt.codes?.length) this.codeTable = new Map(opt.codes.map((c) => [codeKey(c.code), c]));
     if (opt.axes?.length) this.axisTable = new Map(opt.axes.map((a) => [a.letter.toUpperCase(), a]));
+    if (this.axisTable) this.cLetter = [...this.axisTable.values()].find((a) => a.role === 'c_main')?.letter.toUpperCase() ?? '';
+    if (this.codeTable) this.cOnCode = [...this.codeTable.entries()].find(([, c]) => c.effect === 'c_axis_on')?.[0] ?? '';
+  }
+
+  private gEffect(g: number): CodeEffect | undefined {
+    const e = this.codeTable?.get(`G${g}`)?.effect;
+    return e && e !== 'builtin' && e !== 'info' ? e : DEFAULT_G_EFFECTS[g];
+  }
+
+  /** Programmkoordinate (+ C-Winkel) -> Werkstückkoordinate */
+  private work(p: Vec, c: number): Vec {
+    if (!this.lathe) return p;
+    let a: number;
+    if (this.cMode === 'cyl') {
+      a = this.cylR > 0 ? p[1] / this.cylR : 0;
+      return [p[0] * Math.cos(a), p[0] * Math.sin(a), p[2]];
+    }
+    a = (this.cMode === 'polar' ? this.polarC0 : c) * D2R;
+    if (a === 0) return p;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    return [p[0] * ca - p[1] * sa, p[0] * sa + p[1] * ca, p[2]];
+  }
+
+  /** C-Wort lesen: normal -> Zielwinkel, Polar -> virtuelle Achse (mm), Zylinder -> Bogenlänge (mm) */
+  private readC(b: Block, t: Vec) {
+    if (!this.lathe) return;
+    const sysA = this.opt.latheSystem === 'A';
+    const C = this.cLetter ? b.get(this.cLetter) : undefined;
+    const H = sysA ? b.get('H') : undefined;
+    if (C === undefined && H === undefined) return;
+    const abs = sysA || this.absolute;
+    if (this.cMode === 'polar') {
+      const s = this.scale;
+      if (C !== undefined) t[1] = abs ? C * s : this.pos[1] + C * s;
+      if (H !== undefined) t[1] = this.pos[1] + H * s;
+      return;
+    }
+    if (this.cMode === 'cyl') {
+      const k = this.cylR * D2R;
+      if (C !== undefined) t[1] = abs ? C * k : this.pos[1] + C * k;
+      if (H !== undefined) t[1] = this.pos[1] + H * k;
+      return;
+    }
+    let c = this.c;
+    if (C !== undefined) c = abs ? C : this.c + C;
+    if (H !== undefined) c = this.c + H;
+    this.cTo = c;
+    if (c !== this.c && this.cOnCode && !this.cAxisOn && !this.capture) {
+      this.diagOnce('coff', this.curLine, 'warning', `C-Achse wird bewegt, ist aber nicht eingeschaltet (${this.cOnCode} fehlt)`, b.word(this.cLetter) ?? b.word('H'));
+    }
+  }
+
+  private enterPolar() {
+    if (this.cMode !== 'normal') return;
+    // Werkstück steht still, das Koordinatensystem dreht mit dem aktuellen C-Winkel
+    this.polarC0 = this.c;
+    this.cMode = 'polar';
+    this.savedPlane = this.plane;
+    this.plane = 17;
+  }
+
+  private leaveMode() {
+    if (this.cMode === 'polar') {
+      const [x, y, z] = this.pos;
+      this.c = this.cTo = this.polarC0 + (Math.abs(x) + Math.abs(y) > 1e-9 ? Math.atan2(y, x) / D2R : 0);
+      this.pos = [Math.hypot(x, y), 0, z];
+    } else if (this.cMode === 'cyl') {
+      this.c = this.cTo = this.cylR > 0 ? this.pos[1] / (this.cylR * D2R) : this.c;
+      this.pos = [this.pos[0], 0, this.pos[2]];
+    } else return;
+    this.cMode = 'normal';
+    this.plane = this.savedPlane;
+  }
+
+  private enterCylinder(radius: number) {
+    this.leaveMode();
+    this.cylR = radius;
+    this.cMode = 'cyl';
+    this.savedPlane = this.plane;
+    this.plane = 19; // Ebene Z/C (abgewickelt)
+    this.pos = [this.pos[0], this.c * radius * D2R, this.pos[2]];
   }
 
   /** Ist der Buchstabe an dieser Maschine eine Achse (oder deren Inkremental-Adresse)? */
@@ -283,8 +388,33 @@ export class Interpreter {
       this.capture.push([...b] as Vec);
       return;
     }
-    const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
-    const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    // Drehen mit C-Achse: Bahn in Werkstückkoordinaten umrechnen, Drehungen in kleine Stücke teilen
+    const c0 = this.c, c1 = this.cTo;
+    let n = 1;
+    if (this.lathe) {
+      const ang = this.cMode === 'cyl' ? (this.cylR > 0 ? Math.abs(b[1] - a[1]) / this.cylR / D2R : 0)
+        : this.cMode === 'normal' ? Math.abs(c1 - c0) : 0;
+      if (ang > 0) n = Math.min(240, Math.max(1, Math.ceil(ang / 3)));
+    }
+    let wa = this.work(a, c0);
+    let wb = n === 1 ? this.work(b, c1) : wa;
+    const pieces: [Vec, Vec, number][] = [];
+    let len = 0;
+    if (n === 1) {
+      const l = Math.hypot(wb[0] - wa[0], wb[1] - wa[1], wb[2] - wa[2]);
+      pieces.push([wa, wb, l]);
+      len = l;
+    } else {
+      for (let i = 1; i <= n; i++) {
+        const f = i / n;
+        const p: Vec = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+        wb = this.work(p, c0 + (c1 - c0) * f);
+        const l = Math.hypot(wb[0] - wa[0], wb[1] - wa[1], wb[2] - wa[2]);
+        pieces.push([wa, wb, l]);
+        len += l;
+        wa = wb;
+      }
+    }
     if (len < 1e-9) return;
     let dt: number;
     if (rapid) {
@@ -301,20 +431,30 @@ export class Interpreter {
       const use = this.toolUses.get(this.tool);
       if (use) use.cutTime += dt;
     }
-    this.time += dt;
-    this.buf.push(a, b, rapid ? SEG_RAPID : SEG_FEED, this.curLine, this.tool, this.time);
+    const flags = this.lathe && (this.liveToolOn || this.cAxisOn || this.cMode !== 'normal' || c0 !== 0 || c1 !== 0
+      || a[1] !== 0 || b[1] !== 0) ? SEGF_MILL : 0;
+    if (flags) this.hasMill = true;
+    const t0 = this.time;
+    let acc = 0;
+    for (const [pa, pb, l] of pieces) {
+      acc += l;
+      this.buf.push(pa, pb, rapid ? SEG_RAPID : SEG_FEED, this.curLine, this.tool, t0 + dt * (acc / len), flags);
+    }
+    this.time = t0 + dt;
   }
 
   private dwell(seconds: number) {
     if (this.capture || !(seconds > 0)) return;
     this.time += seconds;
     this.dwellTime += seconds;
-    this.buf.push(this.pos, this.pos, SEG_DWELL, this.curLine, this.tool, this.time);
+    const p = this.work(this.pos, this.c);
+    this.buf.push(p, p, SEG_DWELL, this.curLine, this.tool, this.time);
   }
 
   private moveTo(target: Vec, rapid: boolean, feedOverride?: number) {
     this.emit(this.pos, target, rapid, feedOverride);
     this.pos = target;
+    this.c = this.cTo;
   }
 
   // ---------------------------------------------------------------- Koordinaten
@@ -336,12 +476,18 @@ export class Interpreter {
       const U = b.get('U'), W = b.get('W');
       if (U !== undefined) t[0] = this.pos[0] + this.xv(U);
       if (W !== undefined) t[2] = this.pos[2] + W * s;
+      if (this.opt.latheSystem === 'A' && this.cMode === 'normal') {
+        const V = b.get('V');
+        if (V !== undefined) t[1] = this.pos[1] + V * s;
+      }
+      this.readC(b, t);
     }
     return t;
   }
 
   private hasAxis(b: Block) {
-    return b.has('X') || b.has('Y') || b.has('Z') || (this.lathe && (b.has('U') || b.has('W')));
+    return b.has('X') || b.has('Y') || b.has('Z')
+      || (this.lathe && (b.has('U') || b.has('W') || b.has('V') || (!!this.cLetter && b.has(this.cLetter)) || (this.opt.latheSystem === 'A' && b.has('H'))));
   }
 
   // ---------------------------------------------------------------- Kreisbögen
@@ -460,6 +606,7 @@ export class Interpreter {
       for (const p of tl.problems) this.diag(i, p.severity, p.message, p);
     }
     if (!tl.words.length) return undefined;
+    this.cTo = this.c;
     const b = new Block(tl, (w, msg) => this.diag(i, 'error', msg, w));
 
     // Unbekannte Adressbuchstaben
@@ -534,6 +681,8 @@ export class Interpreter {
       else if (e === 'spindle_stop') this.mainSpindleOn = false;
       else if (e === 'live_tool_cw' || e === 'live_tool_ccw') this.liveToolOn = true;
       else if (e === 'live_tool_stop') this.liveToolOn = false;
+      else if (e === 'c_axis_on') this.cAxisOn = true;
+      else if (e === 'c_axis_off') { this.cAxisOn = false; this.leaveMode(); }
       else if (e === 'tool_change') this.toolChange(i);
       else if (e === 'subprogram') this.diag(i, 'warning', `Unterprogrammaufruf (M${m}) wird nicht simuliert`);
       else if (e === 'stop') this.diag(i, 'info', this.codeTable?.get(`M${m}`)?.text || (m === 1 ? 'Wahlweiser Halt (M1)' : `Programmhalt (M${m})`));
@@ -661,6 +810,22 @@ export class Interpreter {
       return undefined;
     }
 
+    // C-Achse: Polarkoordinaten- und Zylinderinterpolation
+    if (this.lathe) {
+      for (const g of b.g) {
+        const e = this.gEffect(g);
+        if (e === 'polar_on') this.enterPolar();
+        else if (e === 'polar_off') this.leaveMode();
+        else if (e === 'cylinder_on' || e === 'cylinder_off') {
+          // G7.1 C<Radius> ein, G7.1 C0 aus – das C-Wort ist hier keine Bewegung
+          const r = b.get(this.cLetter || 'C') ?? 0;
+          if (e === 'cylinder_on' && r > 0) this.enterCylinder(r * this.scale);
+          else this.leaveMode();
+          return undefined;
+        }
+      }
+    }
+
     // Drehzyklen
     if (this.lathe) {
       if (b.hasG(70)) return this.cycleG70(b);
@@ -685,7 +850,7 @@ export class Interpreter {
       else if (drillCodes.has(g)) newCycle = g;
     }
     if (newCycle !== undefined) {
-      this.cycle = { code: newCycle, initialZ: this.pos[2], start: [...this.pos] as Vec };
+      this.cycle = { code: newCycle, initialZ: this.pos[2], initialX: this.pos[0], start: [...this.pos] as Vec };
     }
     if (this.cycle) {
       const isBox = this.lathe && boxCodes.includes(this.cycle.code);
@@ -723,6 +888,7 @@ export class Interpreter {
   private drillCycle(b: Block, isNew: boolean): number | undefined {
     const c = this.cycle!;
     const s = this.scale;
+    if (this.lathe && SIDE_DRILL_LATHE.has(c.code)) return this.sideDrillCycle(b, isNew);
     const R = b.get('R'), Z = b.get('Z'), Q = b.get('Q'), P = b.get('P');
     if (R !== undefined) c.r = R * s;
     if (Z !== undefined) c.z = Z * s;
@@ -743,6 +909,7 @@ export class Interpreter {
       if (X !== undefined) t[0] = this.absolute ? this.xv(X) : this.pos[0] + this.xv(X);
       if (Y !== undefined) t[1] = this.absolute ? Y * s : this.pos[1] + Y * s;
       if (U !== undefined) t[0] = this.pos[0] + this.xv(U);
+      if (k === 0) this.readC(b, t);
       this.moveTo(t, true);
       // R-Ebene: Fräsen absolut (bzw. inkremental bei G91), Drehen immer Abstand vom Ausgangspunkt
       const init = c.initialZ;
@@ -762,6 +929,39 @@ export class Interpreter {
         this.moveTo([this.pos[0], this.pos[1], retZ], true);
       }
     }
+    return undefined;
+  }
+
+  /** Radial bohren/gewindebohren/ausdrehen (G87/G88/G89, Drehen mit angetriebenem Werkzeug): Bohrachse X */
+  private sideDrillCycle(b: Block, isNew: boolean): number | undefined {
+    const c = this.cycle!;
+    const s = this.scale;
+    const R = b.get('R'), X = b.get('X'), U = b.get('U'), P = b.get('P');
+    if (R !== undefined) c.r = R * s; // R ist ein Radiuswert (Abstand Ausgangs- zu R-Ebene)
+    if (X !== undefined) c.x = this.xv(X);
+    if (P !== undefined) c.p = P;
+    const positional = b.has('Z') || b.has('W') || (!!this.cLetter && b.has(this.cLetter)) || b.has('H') || b.has('Y');
+    if (!positional && !(isNew && (X !== undefined || U !== undefined))) return undefined;
+    if (c.x === undefined && U === undefined) {
+      this.diag(this.curLine, 'error', `Bohrzyklus G${c.code} ohne Endtiefe X`);
+      return undefined;
+    }
+    this.checkFeedMove(b);
+    const t: Vec = [...this.pos] as Vec;
+    const Z = b.get('Z'), W = b.get('W'), Y = b.get('Y');
+    if (Z !== undefined) t[2] = Z * s;
+    if (W !== undefined) t[2] = this.pos[2] + W * s;
+    if (Y !== undefined) t[1] = Y * s;
+    this.readC(b, t);
+    this.moveTo(t, true);
+    const init = c.initialX ?? this.pos[0];
+    const rLevel = c.r === undefined ? this.pos[0] : init + c.r;
+    const bottom = U !== undefined ? rLevel + this.xv(U) : c.x!;
+    this.moveTo([rLevel, this.pos[1], this.pos[2]], true);
+    this.moveTo([bottom, this.pos[1], this.pos[2]], false);
+    if (c.p) this.dwell(c.p / 1000);
+    if (c.code === 88 || c.code === 89) this.moveTo([rLevel, this.pos[1], this.pos[2]], false);
+    this.moveTo([init, this.pos[1], this.pos[2]], true);
     return undefined;
   }
 
@@ -810,7 +1010,7 @@ export class Interpreter {
       return null;
     }
     if (this.depth > 2) return null;
-    const saved = { pos: this.pos, motion: this.motion, cycle: this.cycle, line: this.curLine, ended: this.ended };
+    const saved = { pos: this.pos, motion: this.motion, cycle: this.cycle, line: this.curLine, ended: this.ended, c: this.c, cTo: this.cTo };
     this.pos = [...from] as Vec;
     this.capture = [[...from] as Vec];
     this.cycle = null;
@@ -819,7 +1019,7 @@ export class Interpreter {
     this.depth--;
     const pts = this.capture;
     this.capture = null;
-    Object.assign(this, { pos: saved.pos, motion: saved.motion, cycle: saved.cycle, curLine: saved.line, ended: saved.ended });
+    Object.assign(this, { pos: saved.pos, motion: saved.motion, cycle: saved.cycle, curLine: saved.line, ended: saved.ended, c: saved.c, cTo: saved.cTo });
     return { pts, end: e };
   }
 
@@ -1077,6 +1277,7 @@ export class Interpreter {
       tools: [...this.toolUses.values()].sort((a, b) => a.firstLine - b.firstLine),
       diagnostics: this.diags,
       hasEnd: this.ended,
+      hasMill: this.hasMill,
     };
   }
 }

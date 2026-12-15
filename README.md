@@ -36,6 +36,8 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
   **G-/M-Code-Tabelle je Maschine** (Bedeutung + Wirkung, vorbelegt für Fanuc Drehen/Fräsen und Mazak EIA). Der Editor erklärt die Codes
   beim Überfahren so, wie sie an der Maschine gemeint sind, und warnt bei fremden Codes, Achsen oder Werten außerhalb des Bereichs.
   Konfiguration von einer anderen Maschine kopieren oder als Datei exportieren/importieren.
+- **Angetriebene Werkzeuge & C-Achse**: C-/Y-Positionierung, Bohrbilder stirnseitig und radial (G83/G87), Polarkoordinaten- (G12.1)
+  und Zylinderinterpolation (G7.1) werden simuliert – mit den Ansichten Stirnseite, Mantel (abgewickelt) und 3D
 - **Austausch mit der Maschine**: NC-Dateien importieren (auch per Drag & Drop, Latin-1 wird erkannt) und für USB-Stick/Netzlaufwerk
   herunterladen (richtige Endung und Zeilenenden)
 - **Rüstblatt drucken** (Auftrag, Werkzeuge, Rohteil, Laufzeit, Notizen, optional mit Programmlisting)

@@ -120,7 +120,8 @@ export const DEFAULT_M_EFFECTS: Record<number, CodeEffect> = {
 /** Wirkungen, die der Interpreter heute schon auswertet (der Rest wird nur geprüft und erklärt) */
 export const SIMULATED_EFFECTS = new Set<CodeEffect>([
   'builtin', 'ignore', 'spindle_cw', 'spindle_ccw', 'spindle_stop', 'tool_change', 'program_end', 'stop',
-  'subprogram', 'live_tool_cw', 'live_tool_ccw', 'live_tool_stop',
+  'subprogram', 'live_tool_cw', 'live_tool_ccw', 'live_tool_stop', 'c_axis_on', 'c_axis_off',
+  'polar_on', 'polar_off', 'cylinder_on', 'cylinder_off',
 ]);
 
 /** Gruppierung der Wirkungen für die Auswahlliste */
@@ -138,12 +139,13 @@ export const EFFECT_GROUPS: { label: string; effects: CodeEffect[] }[] = [
 const c = (code: string, text: string, effect: CodeEffect = 'info'): MachineCode => ({ code, text, effect });
 
 const M_EFFECT_BY_CODE = DEFAULT_M_EFFECTS;
+const G_PRESET_EFFECTS: Record<string, CodeEffect> = { 'G7.1': 'cylinder_on', 'G12.1': 'polar_on', 'G13.1': 'polar_off' };
 
 function builtinCodes(kind: MachineKind, system: 'A' | 'B'): MachineCode[] {
   const g = G_CODES
     .filter((x) => !x.only || x.only === kind)
     .filter((x) => kind === 'mill' || !x.system || x.system === system)
-    .map((x) => c(x.code, gText(x.code, x.text, kind, system), 'builtin'));
+    .map((x) => c(x.code, gText(x.code, x.text, kind, system), G_PRESET_EFFECTS[x.code] ?? 'builtin'));
   const m = M_CODES
     .filter((x) => !x.only || x.only === kind)
     .map((x) => c(x.code, x.text, M_EFFECT_BY_CODE[parseInt(x.code.slice(1), 10)] ?? 'info'));
@@ -156,7 +158,9 @@ function gText(code: string, text: string, kind: MachineKind, system: 'A' | 'B')
   switch (code) {
     case 'G74': return kind === 'lathe' ? 'Tieflochbohren / Stirnseitig einstechen in Z' : 'Linksgewinde bohren';
     case 'G76': return kind === 'lathe' ? 'Gewindezyklus (2 Sätze)' : 'Feinbohren';
-    case 'G83': return kind === 'lathe' ? 'Tieflochbohren stirnseitig (angetriebenes Werkzeug)' : text;
+    case 'G83': return kind === 'lathe' ? 'Stirnseitig bohren (angetriebenes Werkzeug, Bohrachse Z, Position X/C)' : text;
+    case 'G84': return kind === 'lathe' ? 'Stirnseitig gewindebohren (angetriebenes Werkzeug)' : text;
+    case 'G85': return kind === 'lathe' ? 'Stirnseitig ausdrehen (angetriebenes Werkzeug)' : text;
     case 'G90': return latheA ? 'Längsdrehzyklus' : 'Absolutmaß';
     case 'G92': return latheA ? 'Gewindezyklus' : kind === 'lathe' ? 'Drehzahlbegrenzung (S…) / Koordinatensystem' : 'Koordinatensystem setzen';
     case 'G94': return latheA ? 'Plandrehzyklus' : 'Vorschub mm/min';
@@ -178,9 +182,6 @@ export const CODE_PRESETS: CodePreset[] = [
     id: 'fanuc_lathe', label: 'Fanuc Drehen', kind: 'lathe',
     codes: (sys) => [
       ...builtinCodes('lathe', sys),
-      c('G7.1', 'Zylinderinterpolation (G7.1 C… ein, G7.1 C0 aus)', 'cylinder_on'),
-      c('G12.1', 'Polarkoordinaten-Interpolation ein (Stirnseite fräsen)', 'polar_on'),
-      c('G13.1', 'Polarkoordinaten-Interpolation aus', 'polar_off'),
     ],
   },
   {
@@ -194,9 +195,6 @@ export const CODE_PRESETS: CodePreset[] = [
     id: 'mazak_eia', label: 'Mazak EIA/ISO (Drehen)', kind: 'lathe',
     codes: (sys) => [
       ...builtinCodes('lathe', sys),
-      c('G12.1', 'Polarkoordinaten-Interpolation ein', 'polar_on'),
-      c('G13.1', 'Polarkoordinaten-Interpolation aus', 'polar_off'),
-      c('G7.1', 'Zylinderinterpolation (G7.1 C… ein, G7.1 C0 aus)', 'cylinder_on'),
       c('M200', 'Fräsmodus ein (Spindel als C-Achse)', 'c_axis_on'),
       c('M202', 'Drehmodus (C-Achse aus)', 'c_axis_off'),
       c('M203', 'Frässpindel Rechtslauf', 'live_tool_cw'),

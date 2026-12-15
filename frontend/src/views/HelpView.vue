@@ -98,7 +98,11 @@ const featureList = computed(() => {
     <section class="card p-5 text-sm text-slate-700 space-y-1">
       <h2 class="font-bold text-base text-slate-900 mb-2">Was die Simulation kann – und was nicht</h2>
       <p>Dargestellt werden die programmierten Bahnen der Werkzeugspitze: Eilgang (rot gestrichelt) und Vorschub (farbig je Werkzeug), Kreisbögen mit I/J/K oder R, Bohrzyklen G81–G89 sowie die Fanuc-Drehzyklen G70–G76 und G90/G92/G94 (System A) bzw. G77/G78/G79 (System B) in vereinfachter Form.</p>
-      <p>Je Maschine lassen sich unter „Maschinen“ die <b>Achsen</b> (mit Verfahrbereich) und eine <b>G-/M-Code-Tabelle</b> hinterlegen. Dann erklärt der Editor beim Überfahren die Codes so, wie sie an dieser Maschine gemeint sind, und warnt bei Codes, Achsen oder Werten, die es dort nicht gibt. Die Wirkung eines Codes (z. B. „Frässpindel Rechtslauf“, „Programmende“) fließt in die Prüfung ein. C-, Y-Achse und Gegenspindel werden noch nicht als Bewegung dargestellt.</p>
+      <p>Je Maschine lassen sich unter „Maschinen“ die <b>Achsen</b> (mit Verfahrbereich) und eine <b>G-/M-Code-Tabelle</b> hinterlegen. Dann erklärt der Editor beim Überfahren die Codes so, wie sie an dieser Maschine gemeint sind, und warnt bei Codes, Achsen oder Werten, die es dort nicht gibt. Die Wirkung eines Codes (z. B. „Frässpindel Rechtslauf“, „Programmende“) fließt in die Prüfung ein.</p>
+      <p><b>Angetriebene Werkzeuge &amp; C-Achse (Drehen):</b> C-Positionierung (C absolut, H inkremental), Y-Achse, stirnseitiges und radiales Bohren (G83–G85 bzw. G87–G89),
+        Polarkoordinaten-Interpolation (G12.1/G13.1, X als Durchmesser, C als virtuelle Achse in mm) und Zylinderinterpolation (G7.1 C&lt;Radius&gt;, C in Grad) werden gerechnet.
+        Dafür gibt es die Ansichten <b>Stirnseite</b>, <b>Mantel</b> (abgewickelt) und <b>3D</b>. Welche Achse die C-Achse ist, kommt aus den Achsen der Maschine (Art „Rundachse Hauptspindel“).
+        Gefräste Konturen erscheinen als Bahnen, der Abtrag bleibt beim Drehen eine Näherung im X/Z-Schnitt.</p>
       <p>Der „Abtrag“ ist eine schnelle 2D-Näherung (Drehen im Schnitt X/Z, Fräsen von oben) und zeigt, ob die Kontur ungefähr stimmt.</p>
       <p class="text-amber-800">Nicht berücksichtigt: Werkzeug- und Schneidenradiuskorrekturen, Nullpunktverschiebungen, Unterprogramme, Makros/Variablen und herstellerspezifische Zyklen (z. B. Siemens CYCLE…). Das Einfahren an der Maschine ersetzt die Simulation nicht.</p>
     </section>

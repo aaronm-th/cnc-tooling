@@ -59,6 +59,8 @@ export interface Bounds {
 export const SEG_RAPID = 0;
 export const SEG_FEED = 1;
 export const SEG_DWELL = 2;
+/** Segment-Flag: Bearbeitung mit angetriebenem Werkzeug / C-Achse (kein Drehabtrag) */
+export const SEGF_MILL = 1;
 
 export interface Toolpath {
   kind: MachineKind;
@@ -73,6 +75,8 @@ export interface Toolpath {
   line: Uint32Array;
   /** aktive Werkzeugnummer */
   tool: Uint16Array;
+  /** SEGF_MILL … */
+  flags: Uint8Array;
   /** kumulierte Zeit (s) am Segmentende */
   tEnd: Float64Array;
   lineCount: number;
@@ -95,4 +99,6 @@ export interface Toolpath {
   tools: ToolUse[];
   diagnostics: Diagnostic[];
   hasEnd: boolean;
+  /** Drehen: Bahnen mit C-/Y-Achse oder angetriebenem Werkzeug vorhanden -> weitere Ansichten */
+  hasMill: boolean;
 }
