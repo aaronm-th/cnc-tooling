@@ -4,7 +4,11 @@ dist/
 coverage/
 .DS_Store
 *.log
-.env*
+# Umgebungsdateien mit Passwörtern/Secrets – nie einchecken (gilt in allen Unterordnern)
+.env
+.env.*
+**/.env
+**/.env.*
 !.env.example
 db.sqlite3
 # Python / Django
