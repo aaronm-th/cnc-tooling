@@ -28,6 +28,8 @@ export interface InterpretOptions {
   axes?: MachineAxis[];
   /** G-/M-Code-Tabelle der Maschine (leer/fehlend = eingebaute Fanuc/ISO-Standards) */
   codes?: MachineCode[];
+  /** Gegenspindel: Z gespiegelt programmiert (Standard) */
+  subMirror?: boolean;
 }
 
 export interface Diagnostic {
@@ -61,6 +63,8 @@ export const SEG_FEED = 1;
 export const SEG_DWELL = 2;
 /** Segment-Flag: Bearbeitung mit angetriebenem Werkzeug / C-Achse (kein Drehabtrag) */
 export const SEGF_MILL = 1;
+/** Segment-Flag: Bearbeitung an der Gegenspindel (Koordinaten des Werkstücks in der Gegenspindel) */
+export const SEGF_SUB = 2;
 
 export interface Toolpath {
   kind: MachineKind;
@@ -101,4 +105,10 @@ export interface Toolpath {
   hasEnd: boolean;
   /** Drehen: Bahnen mit C-/Y-Achse oder angetriebenem Werkzeug vorhanden -> weitere Ansichten */
   hasMill: boolean;
+  /** Drehen: Programm nutzt die Gegenspindel */
+  hasSub: boolean;
+  /** Fahrten der Gegenspindel: je 4 Werte t0, t1, z0, z1 (z = Lage der Futterstirnseite, Koordinaten Hauptspindel) */
+  subMoves: Float64Array;
+  /** Länge des übergebenen Teils (aus dem letzten Abstechschnitt), sonst null */
+  subPartLength: number | null;
 }

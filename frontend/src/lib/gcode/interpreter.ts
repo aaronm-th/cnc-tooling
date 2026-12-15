@@ -4,7 +4,7 @@
 
 import { tokenizeLine, type TokenizedLine, type Word } from './tokenizer.ts';
 import {
-  SEGF_MILL, SEG_DWELL, SEG_FEED, SEG_RAPID,
+  SEGF_MILL, SEGF_SUB, SEG_DWELL, SEG_FEED, SEG_RAPID,
   type Bounds, type Diagnostic, type InterpretOptions, type Severity, type ToolInfo, type ToolUse, type Toolpath,
 } from './types.ts';
 import { DEFAULT_M_EFFECTS, EFFECTS, SIMULATED_EFFECTS, codeKey, type CodeEffect, type MachineAxis, type MachineCode } from './machine.ts';
@@ -197,6 +197,17 @@ export class Interpreter {
   private cOnCode = '';
   private hasMill = false;
 
+  // Gegenspindel
+  private sub = false;
+  private subLetter = '';
+  private cSubLetter = '';
+  private cOther = 0; // Winkel der jeweils nicht gewählten Spindel
+  private subPos: number | null = null;
+  private subMoves: number[] = [];
+  private hasSub = false;
+  private lastCutZ: number | null = null;
+  private subPartLength: number | null = null;
+
   constructor(opt: InterpretOptions & { home?: Vec }) {
     this.opt = opt;
     this.lathe = opt.kind === 'lathe';
@@ -208,6 +219,11 @@ export class Interpreter {
     if (opt.codes?.length) this.codeTable = new Map(opt.codes.map((c) => [codeKey(c.code), c]));
     if (opt.axes?.length) this.axisTable = new Map(opt.axes.map((a) => [a.letter.toUpperCase(), a]));
     if (this.axisTable) this.cLetter = [...this.axisTable.values()].find((a) => a.role === 'c_main')?.letter.toUpperCase() ?? '';
+    if (this.axisTable) {
+      const role = (r: string) => [...this.axisTable!.values()].find((a) => a.role === r)?.letter.toUpperCase() ?? '';
+      this.subLetter = role('sub_travel');
+      this.cSubLetter = role('c_sub');
+    }
     if (this.codeTable) this.cOnCode = [...this.codeTable.entries()].find(([, c]) => c.effect === 'c_axis_on')?.[0] ?? '';
   }
 
@@ -216,8 +232,13 @@ export class Interpreter {
     return e && e !== 'builtin' && e !== 'info' ? e : DEFAULT_G_EFFECTS[g];
   }
 
-  /** Programmkoordinate (+ C-Winkel) -> Werkstückkoordinate */
+  /** Programmkoordinate (+ C-Winkel) -> Werkstückkoordinate; Gegenspindel ohne Spiegelung: Z umdrehen */
   private work(p: Vec, c: number): Vec {
+    const w = this.workRaw(p, c);
+    return this.sub && this.opt.subMirror === false ? [w[0], w[1], -w[2]] : w;
+  }
+
+  private workRaw(p: Vec, c: number): Vec {
     if (!this.lathe) return p;
     let a: number;
     if (this.cMode === 'cyl') {
@@ -234,7 +255,8 @@ export class Interpreter {
   private readC(b: Block, t: Vec) {
     if (!this.lathe) return;
     const sysA = this.opt.latheSystem === 'A';
-    const C = this.cLetter ? b.get(this.cLetter) : undefined;
+    const cl = this.sub && this.cSubLetter ? this.cSubLetter : this.cLetter;
+    const C = cl ? b.get(cl) : undefined;
     const H = sysA ? b.get('H') : undefined;
     if (C === undefined && H === undefined) return;
     const abs = sysA || this.absolute;
@@ -255,8 +277,49 @@ export class Interpreter {
     if (H !== undefined) c = this.c + H;
     this.cTo = c;
     if (c !== this.c && this.cOnCode && !this.cAxisOn && !this.capture) {
-      this.diagOnce('coff', this.curLine, 'warning', `C-Achse wird bewegt, ist aber nicht eingeschaltet (${this.cOnCode} fehlt)`, b.word(this.cLetter) ?? b.word('H'));
+      this.diagOnce('coff', this.curLine, 'warning', `C-Achse wird bewegt, ist aber nicht eingeschaltet (${this.cOnCode} fehlt)`, b.word(cl) ?? b.word('H'));
     }
+  }
+
+  /** Haupt-/Gegenspindel wählen: eigene C-Lage, Werkzeug startet am Wechselpunkt */
+  private selectSpindle(sub: boolean) {
+    if (sub === this.sub) return;
+    this.leaveMode();
+    [this.c, this.cOther] = [this.cOther, this.c];
+    this.cTo = this.c;
+    this.sub = sub;
+    this.pos = [...this.home] as Vec;
+    if (sub) {
+      this.hasSub = true;
+      if (this.subPartLength === null && this.lastCutZ !== null && this.lastCutZ < -0.5) this.subPartLength = -this.lastCutZ;
+    }
+  }
+
+  /** Verfahrbewegung der Gegenspindel (z. B. zur Teileübernahme) */
+  private moveSub(b: Block) {
+    const w = b.word(this.subLetter)!;
+    const s = this.scale;
+    let target: number | null;
+    if (b.hasG(28, 30)) target = null;
+    else {
+      const abs = (this.opt.latheSystem === 'A' || this.absolute) && !b.hasG(91);
+      target = abs || this.subPos === null ? w.value * s : this.subPos + w.value * s;
+    }
+    const from = this.subPos;
+    const rapid = b.hasG(0) || (!b.hasG(1) && this.motion === 0) || target === null;
+    const dist = from === null || target === null ? 100 : Math.abs(target - from);
+    const rate = rapid ? Math.max(this.opt.rapidRate, 1) : !this.feedPerRev && this.feed > 0 ? this.feed : 1000;
+    const dt = (dist / rate) * 60;
+    if (!this.capture && dt > 0) {
+      const t0 = this.time;
+      this.time += dt;
+      if (rapid) this.rapidTime += dt; else this.feedTime += dt;
+      const p = this.work(this.pos, this.c);
+      this.buf.push(p, p, SEG_DWELL, this.curLine, this.tool, this.time, this.sub ? SEGF_SUB : 0);
+      this.subMoves.push(t0, this.time, from ?? target ?? NaN, target ?? NaN);
+      this.hasSub = true;
+    }
+    this.subPos = target;
   }
 
   private enterPolar() {
@@ -431,9 +494,12 @@ export class Interpreter {
       const use = this.toolUses.get(this.tool);
       if (use) use.cutTime += dt;
     }
-    const flags = this.lathe && (this.liveToolOn || this.cAxisOn || this.cMode !== 'normal' || c0 !== 0 || c1 !== 0
-      || a[1] !== 0 || b[1] !== 0) ? SEGF_MILL : 0;
-    if (flags) this.hasMill = true;
+    if (this.lathe && !this.sub && !rapid && b[0] <= 0.5 && a[0] > b[0] + 1 && a[1] === 0 && b[1] === 0 && c0 === 0 && c1 === 0) {
+      this.lastCutZ = b[2]; // Abstechen: Länge des Teils für die Gegenspindel
+    }
+    const flags = (this.sub ? SEGF_SUB : 0) | (this.lathe && (this.liveToolOn || this.cAxisOn || this.cMode !== 'normal' || c0 !== 0 || c1 !== 0
+      || a[1] !== 0 || b[1] !== 0) ? SEGF_MILL : 0);
+    if (flags & SEGF_MILL) this.hasMill = true;
     const t0 = this.time;
     let acc = 0;
     for (const [pa, pb, l] of pieces) {
@@ -448,7 +514,7 @@ export class Interpreter {
     this.time += seconds;
     this.dwellTime += seconds;
     const p = this.work(this.pos, this.c);
-    this.buf.push(p, p, SEG_DWELL, this.curLine, this.tool, this.time);
+    this.buf.push(p, p, SEG_DWELL, this.curLine, this.tool, this.time, this.sub ? SEGF_SUB : 0);
   }
 
   private moveTo(target: Vec, rapid: boolean, feedOverride?: number) {
@@ -475,7 +541,7 @@ export class Interpreter {
     if (this.lathe) {
       const U = b.get('U'), W = b.get('W');
       if (U !== undefined) t[0] = this.pos[0] + this.xv(U);
-      if (W !== undefined) t[2] = this.pos[2] + W * s;
+      if (W !== undefined && this.subLetter !== 'W') t[2] = this.pos[2] + W * s;
       if (this.opt.latheSystem === 'A' && this.cMode === 'normal') {
         const V = b.get('V');
         if (V !== undefined) t[1] = this.pos[1] + V * s;
@@ -681,6 +747,8 @@ export class Interpreter {
       else if (e === 'spindle_stop') this.mainSpindleOn = false;
       else if (e === 'live_tool_cw' || e === 'live_tool_ccw') this.liveToolOn = true;
       else if (e === 'live_tool_stop') this.liveToolOn = false;
+      else if (e === 'select_sub') this.selectSpindle(true);
+      else if (e === 'select_main') this.selectSpindle(false);
       else if (e === 'c_axis_on') this.cAxisOn = true;
       else if (e === 'c_axis_off') { this.cAxisOn = false; this.leaveMode(); }
       else if (e === 'tool_change') this.toolChange(i);
@@ -782,6 +850,7 @@ export class Interpreter {
       return undefined;
     }
     if (b.hasG(10, 65)) return undefined; // Datensetzen / Makroaufruf
+    if (this.lathe && this.subLetter && b.has(this.subLetter)) this.moveSub(b);
     if (b.hasG(28, 30)) {
       // Über Zwischenpunkt zum Referenzpunkt – nur die angegebenen Achsen
       const mid = this.target(b);
@@ -1278,6 +1347,9 @@ export class Interpreter {
       diagnostics: this.diags,
       hasEnd: this.ended,
       hasMill: this.hasMill,
+      hasSub: this.hasSub,
+      subMoves: new Float64Array(this.subMoves),
+      subPartLength: this.subPartLength,
     };
   }
 }

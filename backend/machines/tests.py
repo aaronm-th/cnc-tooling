@@ -13,6 +13,7 @@ class MachineConfigTests(ApiTestCase):
         self.assertEqual(m['codes'], [])
         self.assertEqual(m['features']['channels'], 1)
         self.assertFalse(m['features']['sub_spindle'])
+        self.assertTrue(m['features']['sub_z_mirror'])
 
     def test_axes_and_codes_are_normalized_and_saved(self):
         m = self.call('post', '/machines/', self.base(

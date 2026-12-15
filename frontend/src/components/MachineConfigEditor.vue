@@ -168,13 +168,20 @@ const codeProblems = computed(() => {
             <input v-model="f.features[x.key]" type="checkbox" class="h-4 w-4 accent-sky-600" /> {{ x.label }}
           </label>
         </template>
+        <label
+          v-if="f.kind === 'lathe' && f.features.sub_spindle" class="flex items-center gap-2 cursor-pointer"
+          title="An: Rückseite wird wie an der Hauptspindel programmiert (Z0 an der Stirnseite, Z- zum Futter). Aus: Z+ zeigt zum Gegenspindelfutter."
+        >
+          <input v-model="f.features.sub_z_mirror" type="checkbox" class="h-4 w-4 accent-sky-600" /> Gegenspindel: Z gespiegelt programmiert
+        </label>
         <label class="flex items-center gap-2">
           Kanäle / Revolver
           <select v-model.number="f.features.channels" class="input !w-16 !py-0.5"><option v-for="n in 4" :key="n" :value="n">{{ n }}</option></select>
         </label>
       </div>
       <p class="text-[11px] text-slate-500 mt-1.5">
-        Dient heute als Übersicht (Hilfe-Seite); die Simulation von C-/Y-Achse und Gegenspindel baut später darauf auf.
+        Welche Achse C-Achse bzw. Gegenspindel ist, ergibt sich aus der Art der Achse oben; die Umschaltung auf die Gegenspindel aus dem
+        M-Code mit der Wirkung „Gegenspindel wählen“ in der Code-Tabelle.
       </p>
     </div>
   </div>

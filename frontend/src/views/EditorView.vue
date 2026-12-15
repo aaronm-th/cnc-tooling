@@ -97,6 +97,7 @@ const options = computed<(InterpretOptions & { home: [number, number, number] })
     tools: (m?.tools ?? []).map((t) => ({ number: t.number, name: t.name, kind: t.kind, diameter: t.diameter, corner_radius: t.corner_radius })),
     axes: m?.axes ?? [],
     codes: m?.codes ?? [],
+    subMirror: m?.features?.sub_z_mirror ?? true,
     // Startpunkt (Werkzeugwechselposition) sinnvoll neben das Rohteil legen
     home: lathe ? [Math.max(s.d / 2 + 40, 50), 0, (s.f || 0) + 80] : [s.x0 + s.w / 2, s.y0 + s.h / 2, 100],
   };

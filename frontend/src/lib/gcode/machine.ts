@@ -52,6 +52,8 @@ export interface MachineFeatures {
   sub_spindle?: boolean;
   c_axis_sub?: boolean;
   b_axis?: boolean;
+  /** Gegenspindel: Z wird gespiegelt programmiert (Z- zum Futter hin, wie auf der Hauptspindel) */
+  sub_z_mirror?: boolean;
   /** Anzahl Kanäle/Revolver (Fanuc: Pfade) */
   channels?: number;
 }
@@ -303,7 +305,7 @@ export const AXIS_PRESETS: AxisPreset[] = [
 ];
 
 export function emptyFeatures(): Required<MachineFeatures> {
-  return { y_axis: false, c_axis: false, live_tools: false, sub_spindle: false, c_axis_sub: false, b_axis: false, channels: 1 };
+  return { y_axis: false, c_axis: false, live_tools: false, sub_spindle: false, c_axis_sub: false, b_axis: false, sub_z_mirror: true, channels: 1 };
 }
 
 /** Fügt Codes hinzu, ohne vorhandene Einträge zu überschreiben. Rückgabe: Anzahl neu */

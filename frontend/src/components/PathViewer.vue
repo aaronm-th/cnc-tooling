@@ -3,7 +3,7 @@
 // Pfade werden einmal pro Ansicht als Path2D-Blöcke aufgebaut; Verschieben/Zoomen ändert nur die Transformation.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Crosshair, Eye, EyeOff, Layers, Pause, Play, SkipBack, SkipForward, StepBack, StepForward } from 'lucide-vue-next';
-import { SEGF_MILL, SEG_DWELL, SEG_RAPID, type Toolpath } from '../lib/gcode/types';
+import { SEGF_MILL, SEGF_SUB, SEG_DWELL, SEG_RAPID, type Toolpath } from '../lib/gcode/types';
 import type { Stock, Tool } from '../types';
 import { formatDuration } from '../utils';
 
@@ -44,6 +44,19 @@ watch(isLathe, (l) => (view.value = l ? 'XZ' : 'XY'), { immediate: true });
 watch(views, (v) => {
   if (!v.some((x) => x.id === view.value)) view.value = v[0].id;
 });
+// Drehen mit Gegenspindel: welche Spindel wird gezeigt
+const spindle = ref<'main' | 'sub'>('main');
+const hasSub = computed(() => isLathe.value && !!props.toolpath?.hasSub);
+watch(hasSub, (h) => { if (!h) spindle.value = 'main'; });
+/** Segment gehört zur gezeigten Spindel? */
+const onSpindle = (k: number) => !hasSub.value || ((props.toolpath!.flags[k] & SEGF_SUB) !== 0) === (spindle.value === 'sub');
+/** Rohteil der gezeigten Spindel: an der Gegenspindel das abgestochene Teil */
+function curStock(): Stock {
+  const s = props.stock;
+  if (spindle.value !== 'sub' || s.shape !== 'cylinder') return s;
+  return { ...s, l: props.toolpath?.subPartLength ?? s.l, f: 0 };
+}
+
 /** Bezugsradius für die Mantelabwicklung (Rohteil) */
 const mantleR = () => Math.max(props.stock.d / 2, 1);
 
@@ -135,6 +148,7 @@ function rebuild() {
     proj[k * 4] = a[0]; proj[k * 4 + 1] = a[1]; proj[k * 4 + 2] = b[0]; proj[k * 4 + 3] = b[1];
     // Abwicklung: Segmente über die Naht (±180°) nicht quer übers Bild ziehen
     if (view.value === 'MANTLE' && Math.abs(b[1] - a[1]) > Math.PI * mantleR()) proj[k * 4] = NaN;
+    if (!onSpindle(k)) proj[k * 4] = NaN;
   }
   buildId++;
   const tools = [...new Set(tp.tool)].sort((a, b) => a - b);
@@ -192,7 +206,7 @@ function buildPaths(s: number, e: number) {
 // ---------------------------------------------------------------- Kamera
 
 function stockBounds(): { min: [number, number, number]; max: [number, number, number] } {
-  const s = props.stock;
+  const s = curStock();
   if (s.shape === 'cylinder') {
     const ry = view.value === 'XZ' ? 0 : s.d / 2;
     return { min: [-s.d / 2, -ry, -s.l], max: [s.d / 2, ry, s.f || 0] };
@@ -330,6 +344,7 @@ function setTime(t: number) {
   cursorT.value = Math.max(0, t);
   if (back) invalidateMaterial();
   emitLine(segmentAt(shownT.value));
+  if (t < totalTime.value) followSpindle(segmentAt(shownT.value));
   dirty = true;
   requestFrame();
 }
@@ -391,7 +406,7 @@ function cutSegments(from: number, to: number) {
     let path = new Path2D();
     let count = 0;
     for (let k = from; k < to; k++) {
-      if (tp.type[k] === SEG_RAPID || tp.type[k] === SEG_DWELL) continue;
+      if (tp.type[k] === SEG_RAPID || tp.type[k] === SEG_DWELL || !onSpindle(k)) continue;
       const o = k * 6;
       // Fräsen/Bohren mit angetriebenem Werkzeug außerhalb der Drehmitte trägt nicht rotationssymmetrisch ab
       if (tp.flags[k] & SEGF_MILL && (Math.hypot(tp.pts[o], tp.pts[o + 1]) > 0.01 || Math.hypot(tp.pts[o + 3], tp.pts[o + 4]) > 0.01)) continue;
@@ -477,7 +492,7 @@ function drawCached(c: CanvasRenderingContext2D, img: HTMLCanvasElement, st: { s
 }
 
 function renderPaths(doneChunk: number, split: number) {
-  const key = `${buildId}|${view.value}|${showRapid.value}|${doneChunk}|${split}|${W}x${H}x${dpr}`;
+  const key = `${buildId}|${spindle.value}|${view.value}|${showRapid.value}|${doneChunk}|${split}|${W}x${H}x${dpr}`;
   const fresh = pathState.valid && pathState.key === key && pathState.scale === scale && pathState.cu === cu && pathState.cv === cv;
   if (fresh) return;
   // Beim Ziehen/Zoomen das alte Bild weiterverwenden (wird skaliert), neu gerechnet wird danach
@@ -500,7 +515,7 @@ function renderPaths(doneChunk: number, split: number) {
 }
 
 function renderMaterial(upto: number) {
-  if (!matState.valid || matState.scale !== scale || matState.cu !== cu || matState.cv !== cv || matState.view !== view.value
+  if (!matState.valid || matState.scale !== scale || matState.cu !== cu || matState.cv !== cv || matState.view !== view.value + spindle.value
       || upto < matState.upto || matCanvas.width !== W * dpr || matCanvas.height !== H * dpr) {
     if (matCanvas.width !== W * dpr || matCanvas.height !== H * dpr) {
       matCanvas.width = W * dpr;
@@ -511,10 +526,10 @@ function renderMaterial(upto: number) {
     c.clearRect(0, 0, matCanvas.width, matCanvas.height);
     setWorldTransform(c);
     c.fillStyle = view.value === 'XZ' ? '#94a3b8' : 'hsl(215 20% 82%)';
-    const s = props.stock;
+    const s = curStock();
     if (view.value === 'XZ') c.fillRect(-s.l, -s.d / 2, s.l + (s.f || 0), s.d);
     else c.fillRect(s.x0, s.y0, s.w, s.h);
-    matState = { scale, cu, cv, upto: 0, valid: true, view: view.value };
+    matState = { scale, cu, cv, upto: 0, valid: true, view: view.value + spindle.value };
   }
   if (upto > matState.upto) {
     cutSegments(matState.upto, upto);
@@ -554,10 +569,13 @@ function draw() {
   const done = cursorT.value >= totalTime.value;
   const at = tp && tp.count ? toolPosAt(shownT.value) : null;
   const doneSeg = done ? (tp?.count ?? 0) : at ? at.seg : 0;
-  if (playing.value && at) emitLine(at.seg);
+  if (playing.value && at) {
+    emitLine(at.seg);
+    followSpindle(at.seg);
+  }
 
   // Rohteil
-  const s = props.stock;
+  const s = curStock();
   setWorldTransform(c);
   const px = 1 / scale;
   if (view.value === 'XZ') {
@@ -615,7 +633,8 @@ function draw() {
       c.beginPath(); c.moveTo(u0, 0); c.lineTo(u1, 0); c.stroke();
       c.setLineDash([]);
     }
-    if (at) drawTool(c, at.pos, tp.tool[at.seg], px);
+    if (view.value === 'XZ' && hasSub.value && spindle.value === 'main') drawSubChuck(c, px);
+    if (at && onSpindle(at.seg)) drawTool(c, at.pos, tp.tool[at.seg], px);
   }
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (tp && at) drawReadout(c, at.pos);
@@ -639,7 +658,7 @@ function drawChunk(c: CanvasRenderingContext2D, ch: { rapid: Path2D; feed: Map<n
 }
 
 function drawStockOutline(c: CanvasRenderingContext2D, px: number) {
-  const s = props.stock;
+  const s = curStock();
   c.strokeStyle = 'rgba(203,213,225,0.55)';
   c.lineWidth = px;
   c.setLineDash([]);
@@ -678,9 +697,57 @@ function drawStockOutline(c: CanvasRenderingContext2D, px: number) {
   c.stroke();
 }
 
+/** Lage der Gegenspindel (Futterstirnseite in Z) zur Simulationszeit */
+function subPosAt(t: number): number | null {
+  const m = props.toolpath?.subMoves;
+  if (!m?.length) return null;
+  let z: number | null = null;
+  for (let i = 0; i < m.length; i += 4) {
+    if (m[i] > t) break;
+    const f = m[i + 1] > m[i] ? Math.min(1, (t - m[i]) / (m[i + 1] - m[i])) : 1;
+    z = m[i + 2] + (m[i + 3] - m[i + 2]) * f;
+  }
+  return z === null || Number.isNaN(z) ? null : z;
+}
+
+/** Gegenspindelfutter in der Drehansicht der Hauptspindel */
+function drawSubChuck(c: CanvasRenderingContext2D, px: number) {
+  const z = subPosAt(shownT.value);
+  if (z === null) return;
+  const r = props.stock.d / 2;
+  const jaw = Math.max(props.stock.d * 0.18, 4);
+  c.fillStyle = 'rgba(56,189,248,0.35)';
+  c.strokeStyle = 'rgba(125,211,252,0.8)';
+  c.lineWidth = px;
+  c.setLineDash([]);
+  for (const sg of [1, -1]) {
+    const y0 = sg > 0 ? r : -r - jaw;
+    c.fillRect(z, y0, 14, jaw);
+    c.strokeRect(z, y0, 14, jaw);
+  }
+  c.beginPath();
+  c.moveTo(z, -r - jaw - 4 * px); c.lineTo(z, r + jaw + 4 * px);
+  c.stroke();
+  c.save();
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const [sx, sy] = toScreen(z, r + jaw);
+  c.fillStyle = 'rgba(125,211,252,0.9)';
+  c.font = '11px ui-monospace, monospace';
+  c.fillText('Gegenspindel', sx + 2, sy - 6);
+  c.restore();
+}
+
+/** Beim Abspielen/Schrittweise automatisch die Spindel des aktuellen Satzes zeigen */
+function followSpindle(seg: number) {
+  const tp = props.toolpath;
+  if (!hasSub.value || !tp || seg < 0 || seg >= tp.count) return;
+  const want = tp.flags[seg] & SEGF_SUB ? 'sub' : 'main';
+  if (want !== spindle.value) spindle.value = want;
+}
+
 /** Rohteil (Zylinder) in Stirn-, Mantel- und 3D-Ansicht */
 function drawLatheStock(c: CanvasRenderingContext2D, px: number) {
-  const s = props.stock;
+  const s = curStock();
   const r = s.d / 2;
   const z0 = -s.l, z1 = s.f || 0;
   c.beginPath();
@@ -965,6 +1032,12 @@ watch(() => props.toolpath, (tp, old) => {
   invalidateMaterial();
   requestFrame();
 });
+watch(spindle, () => {
+  rebuild();
+  fit();
+  invalidateMaterial();
+  requestFrame();
+});
 watch(view, () => {
   rebuild();
   fit();
@@ -1002,6 +1075,13 @@ watch([() => props.cursorLine, showRapid], () => {
           class="px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer"
           :class="view === v.id ? 'bg-sky-600 text-white' : 'text-slate-300 hover:text-white'"
         >{{ v.label }}</button>
+      </div>
+      <div v-if="hasSub" class="flex bg-slate-800/90 rounded-lg p-0.5 pointer-events-auto border border-slate-700" title="Welche Spindel gezeigt wird – beim Abspielen automatisch">
+        <button
+          v-for="sp in (['main', 'sub'] as const)" :key="sp" @click="spindle = sp"
+          class="px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer"
+          :class="spindle === sp ? 'bg-cyan-600 text-white' : 'text-slate-300 hover:text-white'"
+        >{{ sp === 'main' ? 'Hauptspindel' : 'Gegenspindel' }}</button>
       </div>
       <button class="viewer-btn" @click="fit" title="Ansicht einpassen (Doppelklick)"><Crosshair class="h-3.5 w-3.5" /></button>
       <button class="viewer-btn" :class="showRapid ? '' : 'opacity-50'" @click="showRapid = !showRapid" title="Eilgänge ein/aus">

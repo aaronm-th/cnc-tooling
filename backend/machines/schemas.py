@@ -52,6 +52,7 @@ class Features(Schema):
     sub_spindle: bool = False
     c_axis_sub: bool = False
     b_axis: bool = False
+    sub_z_mirror: bool = True
     channels: int = Field(1, ge=1, le=4)
 
 

@@ -103,6 +103,11 @@ const featureList = computed(() => {
         Polarkoordinaten-Interpolation (G12.1/G13.1, X als Durchmesser, C als virtuelle Achse in mm) und Zylinderinterpolation (G7.1 C&lt;Radius&gt;, C in Grad) werden gerechnet.
         Dafür gibt es die Ansichten <b>Stirnseite</b>, <b>Mantel</b> (abgewickelt) und <b>3D</b>. Welche Achse die C-Achse ist, kommt aus den Achsen der Maschine (Art „Rundachse Hauptspindel“).
         Gefräste Konturen erscheinen als Bahnen, der Abtrag bleibt beim Drehen eine Näherung im X/Z-Schnitt.</p>
+      <p><b>Gegenspindel:</b> Ein M-Code mit der Wirkung „Gegenspindel wählen“ schaltet die Simulation auf das Werkstück in der Gegenspindel um („Hauptspindel wählen“ zurück).
+        Die Achse mit der Art „Verfahrachse Gegenspindel“ bewegt das Gegenspindelfutter; ihr Wert gilt als Lage der Futter-Stirnseite in Z der Hauptspindel und wird in der Drehansicht mitgezeichnet.
+        Die Teillänge kommt aus dem letzten Abstechschnitt. Im Viewer lässt sich zwischen Haupt- und Gegenspindel umschalten, beim Abspielen wechselt die Ansicht automatisch.
+        Ob die Rückseite mit gespiegeltem Z programmiert wird (Z0 an der Stirnseite, Z− zum Futter), stellt man an der Maschine unter „Ausstattung“ ein.
+        An der Gegenspindel wird das Teil als Rohteil im vollen Durchmesser gezeigt, die Kontur der Vorderseite wird nicht übernommen.</p>
       <p>Der „Abtrag“ ist eine schnelle 2D-Näherung (Drehen im Schnitt X/Z, Fräsen von oben) und zeigt, ob die Kontur ungefähr stimmt.</p>
       <p class="text-amber-800">Nicht berücksichtigt: Werkzeug- und Schneidenradiuskorrekturen, Nullpunktverschiebungen, Unterprogramme, Makros/Variablen und herstellerspezifische Zyklen (z. B. Siemens CYCLE…). Das Einfahren an der Maschine ersetzt die Simulation nicht.</p>
     </section>
