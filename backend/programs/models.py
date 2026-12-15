@@ -1,7 +1,12 @@
 from django.db import models
 
 from machines.models import Machine
+from orders.models import Order
 from profiles.models import Profile
+
+
+def default_sheet():
+    return {'units': []}
 
 
 def default_stock():
@@ -20,16 +25,26 @@ class Program(models.Model):
         (ARCHIVED, 'Archiviert'),
     ]
 
+    NC = 'nc'
+    MAZATROL = 'mazatrol'
+    KIND_CHOICES = [
+        (NC, 'NC-Programm (ISO/G-Code)'),
+        (MAZATROL, 'Mazatrol-Einrichteblatt'),
+    ]
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='programs')
+    # Reihenfolge der Arbeitsgänge innerhalb des Auftrags (OP10, OP20 …)
+    position = models.PositiveIntegerField(default=10)
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=NC)
     number = models.CharField('Programmnummer', max_length=20, blank=True, help_text='z. B. 1001 für O1001')
-    name = models.CharField('Bezeichnung', max_length=150)
-    part_number = models.CharField('Teile-/Zeichnungsnr.', max_length=100, blank=True)
-    customer = models.CharField('Kunde', max_length=100, blank=True)
-    material = models.CharField('Werkstoff', max_length=100, blank=True)
+    name = models.CharField('Bezeichnung / Arbeitsgang', max_length=150)
     machine = models.ForeignKey(Machine, on_delete=models.SET_NULL, null=True, blank=True, related_name='programs')
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=DRAFT)
     # Rohteil für die Simulation: shape = cylinder (d, l) oder box (w, h, t)
     stock = models.JSONField('Rohteil', default=default_stock)
     code = models.TextField('NC-Code', blank=True)
+    # Mazatrol-Einrichteblatt: {'units': [...]} – siehe frontend/src/lib/mazatrol.ts
+    sheet = models.JSONField('Einrichteblatt', default=default_sheet, blank=True)
     notes = models.TextField('Notizen / Aufspannung', blank=True)
     # Wird bei jedem Speichern erhöht – schützt vor gegenseitigem Überschreiben
     version = models.PositiveIntegerField(default=1)
@@ -39,7 +54,7 @@ class Program(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ['-updated_at']
+        ordering = ['position', 'id']
         verbose_name = 'Programm'
         verbose_name_plural = 'Programme'
         indexes = [models.Index(fields=['machine', 'number'])]
@@ -50,6 +65,10 @@ class Program(models.Model):
     @property
     def line_count(self) -> int:
         return self.code.count('\n') + 1 if self.code else 0
+
+    @property
+    def unit_count(self) -> int:
+        return len((self.sheet or {}).get('units') or [])
 
     def filename(self) -> str:
         ext = self.machine.file_extension if self.machine else '.nc'
@@ -64,6 +83,7 @@ class Revision(models.Model):
     program = models.ForeignKey(Program, on_delete=models.CASCADE, related_name='revisions')
     version = models.PositiveIntegerField()
     code = models.TextField()
+    sheet = models.JSONField(null=True, blank=True)
     comment = models.CharField(max_length=255, blank=True)
     author = models.ForeignKey(Profile, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -78,4 +98,6 @@ class Revision(models.Model):
 
     @property
     def line_count(self) -> int:
+        if self.sheet is not None:
+            return len(self.sheet.get('units') or [])
         return self.code.count('\n') + 1 if self.code else 0

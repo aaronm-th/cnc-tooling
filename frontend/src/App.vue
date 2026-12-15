@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted } from 'vue';
 import { useRoute } from 'vue-router';
-import { CircleHelp, Cog, FileCode2, LogOut } from 'lucide-vue-next';
+import { CircleHelp, ClipboardList, Cog, LogOut } from 'lucide-vue-next';
 import { currentProfile, loadMachines, loadProfiles, selectProfile, session } from './stores/session';
 import ProfileSelectView from './views/ProfileSelectView.vue';
 import ProfileBadge from './components/ProfileBadge.vue';
@@ -14,7 +14,7 @@ onMounted(async () => {
 });
 
 const nav = [
-  { to: '/', label: 'Programme', icon: FileCode2, match: (n: unknown) => n === 'programs' || n === 'editor' },
+  { to: '/', label: 'Aufträge', icon: ClipboardList, match: (n: unknown) => ['orders', 'order', 'editor', 'mazatrol'].includes(String(n)) },
   { to: '/maschinen', label: 'Maschinen & Werkzeuge', icon: Cog, match: (n: unknown) => n === 'machines' },
   { to: '/hilfe', label: 'Hilfe', icon: CircleHelp, match: (n: unknown) => n === 'help' },
 ];

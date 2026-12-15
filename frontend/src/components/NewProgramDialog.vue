@@ -1,30 +1,31 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
+import { FileCode2, FileSpreadsheet } from 'lucide-vue-next';
 import { apiService, errorMessage } from '../services/api';
 import { session } from '../stores/session';
-import type { Program, ProgramMeta } from '../types';
+import type { Order, Program, ProgramKind, ProgramMeta } from '../types';
 import { defaultStock } from '../utils';
+import { defaultSheet } from '../lib/mazatrol';
 import Modal from './Modal.vue';
 import StockFields from './StockFields.vue';
 
-const props = defineProps<{ initialCode?: string; initialNumber?: string; initialName?: string }>();
+const props = defineProps<{ order: Order; initialCode?: string; initialNumber?: string; initialName?: string; initialKind?: ProgramKind }>();
 const emit = defineEmits<{ (e: 'close'): void; (e: 'created', p: Program): void }>();
 
 const lastMachine = parseInt(localStorage.getItem('cnc_last_machine') ?? '', 10);
 const startMachine = session.machines.find((m) => m.id === lastMachine) ?? session.machines[0] ?? null;
+const opCount = props.order.programs.length;
 
 const form = reactive<ProgramMeta & { use_template: boolean }>({
   number: props.initialNumber ?? '',
-  name: props.initialName ?? '',
-  part_number: '',
-  customer: '',
-  material: '',
+  name: props.initialName ?? `OP${(opCount + 1) * 10} `,
   machine_id: startMachine?.id ?? null,
   status: 'draft',
   stock: defaultStock(startMachine?.kind),
   notes: '',
   use_template: !props.initialCode,
 });
+const kind = ref<ProgramKind>(props.initialCode ? 'nc' : props.initialKind ?? 'nc');
 const suggested = ref('');
 const saving = ref(false);
 const error = ref('');
@@ -33,6 +34,9 @@ const machine = computed(() => session.machines.find((m) => m.id === form.machin
 watch(() => form.machine_id, async (id, old) => {
   const m = session.machines.find((x) => x.id === id);
   if (old !== undefined && m) form.stock = { ...defaultStock(m.kind), d: form.stock.d, l: form.stock.l };
+  // Pro Maschine merken, ob dort Mazatrol oder NC geschrieben wird
+  const remembered = id ? (localStorage.getItem(`cnc_kind_${id}`) as ProgramKind | null) : null;
+  if (!props.initialCode && !props.initialKind && remembered) kind.value = remembered;
   try {
     const next = await apiService.nextNumber(id);
     if (!form.number || form.number === suggested.value) form.number = next;
@@ -41,15 +45,29 @@ watch(() => form.machine_id, async (id, old) => {
 }, { immediate: true });
 
 async function create() {
+  if (!form.name.trim()) {
+    error.value = 'Bitte eine Bezeichnung eingeben.';
+    return;
+  }
   saving.value = true;
   error.value = '';
   try {
+    const m = machine.value;
     const p = await apiService.createProgram({
       ...form,
+      name: form.name.trim(),
+      order_id: props.order.id,
+      kind: kind.value,
       code: props.initialCode ?? '',
+      sheet: kind.value === 'mazatrol'
+        ? defaultSheet(m?.kind ?? (form.stock.shape === 'box' ? 'mill' : 'lathe'), { material: props.order.material, stock: form.stock, maxRpm: m?.max_rpm })
+        : undefined,
       profile_id: session.profileId,
     });
-    if (form.machine_id) localStorage.setItem('cnc_last_machine', String(form.machine_id));
+    if (form.machine_id) {
+      localStorage.setItem('cnc_last_machine', String(form.machine_id));
+      localStorage.setItem(`cnc_kind_${form.machine_id}`, kind.value);
+    }
     emit('created', p);
   } catch (e) {
     error.value = errorMessage(e);
@@ -60,45 +78,51 @@ async function create() {
 </script>
 
 <template>
-  <Modal :title="initialCode ? 'Programm importieren' : 'Neues Programm'" width="max-w-2xl" @close="emit('close')">
+  <Modal :title="initialCode ? 'NC-Programm importieren' : 'Neues Programm'" width="max-w-2xl" @close="emit('close')">
     <form id="new-program" class="grid sm:grid-cols-2 gap-4" @submit.prevent="create">
+      <div v-if="!initialCode" class="sm:col-span-2 grid grid-cols-2 gap-2">
+        <button
+          type="button" class="border-2 rounded-lg p-3 text-left cursor-pointer transition"
+          :class="kind === 'nc' ? 'border-sky-500 bg-sky-50' : 'border-slate-200 hover:border-slate-300'"
+          @click="kind = 'nc'"
+        >
+          <div class="font-semibold flex items-center gap-1.5"><FileCode2 class="h-4 w-4 text-sky-600" /> NC-Programm</div>
+          <div class="text-xs text-slate-500 mt-0.5">G-Code (ISO/EIA) mit Simulation, Prüfung und Datei für die Maschine</div>
+        </button>
+        <button
+          type="button" class="border-2 rounded-lg p-3 text-left cursor-pointer transition"
+          :class="kind === 'mazatrol' ? 'border-violet-500 bg-violet-50' : 'border-slate-200 hover:border-slate-300'"
+          @click="kind = 'mazatrol'"
+        >
+          <div class="font-semibold flex items-center gap-1.5"><FileSpreadsheet class="h-4 w-4 text-violet-600" /> Mazatrol-Einrichteblatt</div>
+          <div class="text-xs text-slate-500 mt-0.5">Einheiten wie an der Steuerung – im Büro ausfüllen, ausdrucken, an der Maschine eintippen</div>
+        </button>
+      </div>
       <label class="sm:col-span-2">
         <span class="label">Maschine</span>
         <select v-model="form.machine_id" class="input">
           <option :value="null">– keine (allgemein) –</option>
           <option v-for="m in session.machines" :key="m.id" :value="m.id">
-            {{ m.name }} ({{ m.kind === 'lathe' ? 'Drehen' : 'Fräsen' }})
+            {{ m.name }} ({{ m.kind === 'lathe' ? 'Drehen' : 'Fräsen' }}{{ m.control ? ', ' + m.control : '' }})
           </option>
         </select>
         <span v-if="!session.machines.length" class="text-xs text-amber-700">
-          Noch keine Maschine angelegt – unter „Maschinen & Werkzeuge“ geht das in einer Minute.
+          Noch keine Maschine angelegt – unter „Maschinen &amp; Werkzeuge“ geht das in einer Minute.
         </span>
       </label>
       <label>
-        <span class="label">Programmnummer (O…)</span>
+        <span class="label">{{ kind === 'mazatrol' ? 'Programmnummer (WNo.)' : 'Programmnummer (O…)' }}</span>
         <input v-model="form.number" class="input font-mono" maxlength="20" placeholder="automatisch" />
       </label>
       <label>
-        <span class="label">Bezeichnung *</span>
-        <input v-model="form.name" class="input" required maxlength="150" autofocus placeholder="z. B. Welle Ø40 Seite 1" />
-      </label>
-      <label>
-        <span class="label">Teile-/Zeichnungsnr.</span>
-        <input v-model="form.part_number" class="input" />
-      </label>
-      <label>
-        <span class="label">Kunde</span>
-        <input v-model="form.customer" class="input" />
-      </label>
-      <label>
-        <span class="label">Werkstoff</span>
-        <input v-model="form.material" class="input" placeholder="z. B. C45, 1.4301, AlMgSi" />
+        <span class="label">Arbeitsgang / Bezeichnung *</span>
+        <input v-model="form.name" class="input" required maxlength="150" autofocus placeholder="z. B. OP10 Drehen Seite 1" />
       </label>
       <div class="sm:col-span-2">
-        <span class="label">Rohteil (für die Simulation)</span>
+        <span class="label">Rohteil{{ kind === 'nc' ? ' (für die Simulation)' : ' (wird ins Einrichteblatt übernommen)' }}</span>
         <StockFields v-model="form.stock" />
       </div>
-      <label v-if="!initialCode && machine" class="sm:col-span-2 flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+      <label v-if="!initialCode && kind === 'nc' && machine" class="sm:col-span-2 flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
         <input v-model="form.use_template" type="checkbox" class="h-4 w-4 accent-sky-600" />
         Mit Programmvorlage der Maschine beginnen (Kopf, Werkzeugaufruf, Programmende)
       </label>

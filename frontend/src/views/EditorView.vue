@@ -4,10 +4,11 @@ import { onBeforeRouteLeave, useRouter } from 'vue-router';
 import {
   AlertTriangle, ArrowLeft, ChevronDown, CircleAlert, Copy, Download, Info, ListOrdered, Printer, Puzzle, Save, Target,
 } from 'lucide-vue-next';
+import DrawingPane from '../components/DrawingPane.vue';
 import { apiService, errorMessage, isConflict } from '../services/api';
 import { loadMachines, session } from '../stores/session';
 import type { Program, ProgramMeta } from '../types';
-import { STATUS, TOOL_KINDS, formatDateTime, formatDuration } from '../utils';
+import { STATUS, TOOL_KINDS, formatDateTime, formatDay, formatDuration, previewType } from '../utils';
 import { useToolpath } from '../lib/gcode/useToolpath';
 import type { InterpretOptions } from '../lib/gcode/types';
 import { LATHE_SNIPPETS, MILL_SNIPPETS, removeNumbers, renumber, upperCase } from '../lib/gcode/textTools';
@@ -25,7 +26,7 @@ const program = ref<Program | null>(null);
 const loadError = ref('');
 const code = ref('');
 const meta = reactive<ProgramMeta>({
-  number: '', name: '', part_number: '', customer: '', material: '', machine_id: null, status: 'draft',
+  number: '', name: '', machine_id: null, status: 'draft',
   stock: { shape: 'cylinder', d: 50, l: 80, w: 100, h: 60, t: 30, f: 0, x0: 0, y0: 0 }, notes: '',
 });
 const saved = ref({ code: '', meta: '' });
@@ -41,6 +42,10 @@ const cursorLine = ref(0);
 const playLine = ref(-1);
 const tab = ref<'check' | 'tools' | 'data' | 'versions'>('check');
 const mobilePane = ref<'code' | 'sim' | 'info'>('code');
+// Rechte Seite: Simulation oder Zeichnung aus dem Auftrag
+const rightView = ref<'sim' | 'drawing'>('sim');
+const selectedDrawing = ref<number | null>(null);
+const hasDrawing = computed(() => !!program.value?.order.attachments.some((a) => previewType(a)));
 const menu = ref<'' | 'snippets' | 'more'>('');
 const printWithCode = ref(true);
 const printing = ref(false);
@@ -50,8 +55,7 @@ function applyProgram(p: Program) {
   program.value = p;
   code.value = p.code;
   Object.assign(meta, {
-    number: p.number, name: p.name, part_number: p.part_number, customer: p.customer, material: p.material,
-    machine_id: p.machine?.id ?? null, status: p.status, stock: { ...p.stock }, notes: p.notes,
+    number: p.number, name: p.name, machine_id: p.machine?.id ?? null, status: p.status, stock: { ...p.stock }, notes: p.notes,
   });
   saved.value = { code: p.code, meta: JSON.stringify(meta) };
 }
@@ -66,6 +70,10 @@ async function load() {
   }
 }
 onMounted(load);
+watch(() => props.id, () => {
+  program.value = null;
+  load();
+});
 onBeforeUnmount(() => (document.title = 'CNC-Werkstatt'));
 
 const machine = computed(() => session.machines.find((m) => m.id === meta.machine_id) ?? null);
@@ -146,7 +154,7 @@ async function saveAsCopy() {
   try {
     const p = await apiService.createProgram({
       ...meta, number: '', name: `${meta.name} (Kopie)`.slice(0, 150), status: 'draft', code: code.value,
-      use_template: false, profile_id: session.profileId,
+      order_id: program.value!.order.id, kind: 'nc', use_template: false, profile_id: session.profileId,
     });
     saved.value = { code: code.value, meta: JSON.stringify(meta) }; // nicht nachfragen beim Verlassen
     conflict.value = null;
@@ -278,13 +286,14 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
   <div v-else class="h-full flex flex-col">
     <!-- Werkzeugleiste -->
     <div class="shrink-0 bg-white border-b border-slate-200 px-2 py-1.5 flex flex-wrap items-center gap-1.5 print:hidden">
-      <RouterLink to="/" class="btn-ghost !p-1.5" title="Zur Übersicht"><ArrowLeft class="h-4 w-4" /></RouterLink>
+      <RouterLink :to="{ name: 'order', params: { id: program.order.id } }" class="btn-ghost !p-1.5" title="Zum Auftrag"><ArrowLeft class="h-4 w-4" /></RouterLink>
       <div class="min-w-0 mr-2">
         <div class="font-bold text-slate-900 truncate leading-tight">
           <span class="font-mono">{{ meta.number ? 'O' + meta.number : '' }}</span> {{ meta.name }}
         </div>
         <div class="text-[11px] text-slate-500 leading-tight truncate">
-          {{ machine?.name ?? 'keine Maschine' }} · v{{ program.version }}
+          <RouterLink :to="{ name: 'order', params: { id: program.order.id } }" class="hover:text-sky-700 hover:underline">Auftrag {{ program.order.number }}</RouterLink>
+          · {{ machine?.name ?? 'keine Maschine' }} · v{{ program.version }}
           <template v-if="program.updated_by"> · {{ program.updated_by.short }} {{ formatDateTime(program.updated_at) }}</template>
         </div>
       </div>
@@ -351,6 +360,13 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
       <!-- Simulation + Infos -->
       <div class="min-w-0 flex-1 h-full flex-col lg:flex" :class="mobilePane !== 'code' ? 'flex' : 'hidden'">
         <div class="flex-1 min-h-0 relative lg:block" :class="mobilePane === 'sim' ? 'block' : 'hidden'">
+          <div class="absolute top-1.5 left-2 z-20 flex bg-slate-900/90 border border-slate-700 rounded-lg p-0.5 text-xs font-semibold">
+            <button class="px-2.5 py-1 rounded-md cursor-pointer" :class="rightView === 'sim' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'" @click="rightView = 'sim'">Simulation</button>
+            <button class="px-2.5 py-1 rounded-md cursor-pointer" :class="rightView === 'drawing' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'" :title="hasDrawing ? 'Zeichnung aus dem Auftrag anzeigen' : 'Im Auftrag ist noch keine Zeichnung hinterlegt'" @click="rightView = 'drawing'">Zeichnung</button>
+          </div>
+          <div v-if="rightView === 'drawing'" class="absolute inset-0 z-10 pt-11 bg-slate-800">
+            <DrawingPane v-model:selected="selectedDrawing" :attachments="program.order.attachments" :order-id="program.order.id" dark />
+          </div>
           <PathViewer
             ref="viewer" :toolpath="toolpath" :stock="meta.stock" :tools="toolList" :cursor-line="cursorLine"
             @play-line="playLine = $event" @pick="onPick"
@@ -434,9 +450,13 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
                     <option v-for="m in session.machines" :key="m.id" :value="m.id">{{ m.name }}</option>
                   </select>
                 </label>
-                <label><span class="label">Teile-/Zeichnungsnr.</span><input v-model="meta.part_number" class="input" /></label>
-                <label><span class="label">Kunde</span><input v-model="meta.customer" class="input" /></label>
-                <label><span class="label">Werkstoff</span><input v-model="meta.material" class="input" /></label>
+                <div class="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm">
+                  <span class="label">Auftrag</span>
+                  <RouterLink :to="{ name: 'order', params: { id: program.order.id } }" class="font-semibold text-sky-700 hover:underline">{{ program.order.number }} {{ program.order.title }}</RouterLink>
+                  <div class="text-xs text-slate-500">
+                    {{ [program.order.part_number && `Zeichnung ${program.order.part_number}${program.order.drawing_index ? ' Ind. ' + program.order.drawing_index : ''}`, program.order.customer, program.order.material, program.order.quantity ? program.order.quantity + ' Stk.' : '', program.order.due_date ? 'Termin ' + formatDay(program.order.due_date) : ''].filter(Boolean).join(' · ') }}
+                  </div>
+                </div>
                 <div class="sm:col-span-2"><span class="label">Rohteil</span><StockFields v-model="meta.stock" /></div>
                 <label class="sm:col-span-2">
                   <span class="label">Notizen / Aufspannung / Hinweise für den Werker</span>
@@ -452,7 +472,7 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
                 <input v-model="comment" class="input" placeholder="Änderungsnotiz für die nächste Version (optional)" maxlength="255" @keydown.enter="save()" />
                 <button class="btn-primary" :disabled="saving" @click="save()"><Save class="h-4 w-4" /> Speichern</button>
               </div>
-              <RevisionsPanel :program-id="program.id" :version="program.version" :current-code="code" @load="loadRevision" />
+              <RevisionsPanel :program-id="program.id" :version="program.version" :current-code="code" @load="(r) => loadRevision(r.code, r.version)" />
             </template>
           </div>
         </div>

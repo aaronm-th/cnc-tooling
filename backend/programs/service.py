@@ -19,12 +19,15 @@ def _fmt(value: float) -> str:
 
 def render_template(template: str, program: Program, profile: Profile | None) -> str:
     stock = program.stock or {}
+    order = program.order
     values = {
         'nummer': program.number or '0001',
         'name': (program.name or '').upper(),
-        'teilenummer': program.part_number,
-        'kunde': program.customer,
-        'material': program.material,
+        'auftrag': order.number if order else '',
+        'teil': (order.title or '').upper() if order else '',
+        'teilenummer': order.part_number if order else '',
+        'kunde': order.customer if order else '',
+        'material': order.material if order else '',
         'datum': timezone.localdate().strftime('%d.%m.%Y'),
         'bearbeiter': profile.name if profile else '',
         'kuerzel': profile.short if profile else '',

@@ -14,9 +14,10 @@ class RevisionInline(admin.TabularInline):
 
 @admin.register(Program)
 class ProgramAdmin(admin.ModelAdmin):
-    list_display = ('number', 'name', 'machine', 'part_number', 'status', 'version', 'updated_at')
-    list_filter = ('status', 'machine')
-    search_fields = ('number', 'name', 'part_number', 'customer')
+    list_display = ('number', 'name', 'kind', 'order', 'machine', 'status', 'version', 'updated_at')
+    list_filter = ('status', 'kind', 'machine')
+    search_fields = ('number', 'name', 'order__number', 'order__title', 'order__part_number')
+    raw_id_fields = ('order',)
     inlines = [RevisionInline]
 
 

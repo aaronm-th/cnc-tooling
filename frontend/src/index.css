@@ -12,6 +12,10 @@
   body {
     @apply bg-slate-50 text-slate-900 font-sans antialiased;
   }
+  /* Keine Ligaturen in Code/Tabellen: „.=“ oder „->“ sollen so aussehen, wie sie eingegeben werden */
+  .font-mono, code, pre, kbd {
+    font-variant-ligatures: none;
+  }
 }
 
 /* Grundform aller Buttons – als Utility, damit @apply btn funktioniert */

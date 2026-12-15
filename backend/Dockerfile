@@ -24,7 +24,7 @@ RUN chmod +x /app/entrypoint.sh
 
 # Non-root User + Ordner für Static-Files und Daten (gehören dem User, damit Volumes beschreibbar sind)
 RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser \
-    && mkdir -p /app/staticfiles /app/data \
+    && mkdir -p /app/staticfiles /app/data /app/media \
     && chown -R appuser:appgroup /app
 
 USER appuser

@@ -11,13 +11,15 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     # 2 Worker reichen für einen kleinen Betrieb (Mini-PC schonen)
-    command: gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 2 --timeout 60
+    command: gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 2 --timeout 120
     env_file:
       - .env.prod
     environment:
       - DJANGO_SETTINGS_MODULE=config.settings.prod
     volumes:
       - static_volume:/app/staticfiles
+      # Zeichnungen und andere Anhänge der Aufträge
+      - media_data:/app/media
 
   frontend:
     build:
@@ -31,6 +33,9 @@ services:
         mode: host
     volumes:
       - static_volume:/usr/share/nginx/html/staticfiles:ro
+      # nginx liefert Anhänge direkt aus (Django prüft nur und antwortet mit X-Accel-Redirect)
+      - media_data:/media:ro
 
 volumes:
   static_volume:
+  media_data:

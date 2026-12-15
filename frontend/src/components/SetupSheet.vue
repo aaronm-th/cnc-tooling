@@ -2,7 +2,7 @@
 // Rüstblatt zum Ausdrucken (wird nur beim Drucken angezeigt)
 import type { Toolpath } from '../lib/gcode/types';
 import type { Machine, Program } from '../types';
-import { STATUS, TOOL_KINDS, formatDateTime, formatDuration } from '../utils';
+import { STATUS, TOOL_KINDS, formatDateTime, formatDay, formatDuration } from '../utils';
 
 defineProps<{ program: Program; code: string; machine: Machine | null; toolpath: Toolpath | null; withCode: boolean }>();
 </script>
@@ -21,10 +21,11 @@ defineProps<{ program: Program; code: string; machine: Machine | null; toolpath:
     </div>
     <table class="w-full mb-4 text-[10pt]">
       <tbody>
-        <tr><td class="font-semibold w-40">Maschine</td><td>{{ machine?.name ?? '–' }} {{ machine?.control ? `(${machine.control})` : '' }}</td></tr>
-        <tr><td class="font-semibold">Teile-/Zeichnungsnr.</td><td>{{ program.part_number || '–' }}</td></tr>
-        <tr><td class="font-semibold">Kunde</td><td>{{ program.customer || '–' }}</td></tr>
-        <tr><td class="font-semibold">Werkstoff</td><td>{{ program.material || '–' }}</td></tr>
+        <tr><td class="font-semibold w-40">Auftrag</td><td>{{ program.order.number }} – {{ program.order.title }}{{ program.order.quantity ? ` (${program.order.quantity} Stk.)` : '' }}{{ program.order.due_date ? `, Termin ${formatDay(program.order.due_date)}` : '' }}</td></tr>
+        <tr><td class="font-semibold">Maschine</td><td>{{ machine?.name ?? '–' }} {{ machine?.control ? `(${machine.control})` : '' }}</td></tr>
+        <tr><td class="font-semibold">Zeichnungsnr.</td><td>{{ program.order.part_number || '–' }}{{ program.order.drawing_index ? ` Index ${program.order.drawing_index}` : '' }}</td></tr>
+        <tr><td class="font-semibold">Kunde</td><td>{{ program.order.customer || '–' }}</td></tr>
+        <tr><td class="font-semibold">Werkstoff</td><td>{{ program.order.material || '–' }}</td></tr>
         <tr>
           <td class="font-semibold">Rohteil</td>
           <td v-if="program.stock.shape === 'cylinder'">Ø{{ program.stock.d }} × {{ program.stock.l }} mm (Planzugabe {{ program.stock.f || 0 }} mm)</td>

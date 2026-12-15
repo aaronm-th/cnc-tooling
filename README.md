@@ -1,13 +1,24 @@
 # ⚙️ CNC-Werkstatt
 
-NC-Programme für Dreh- und Fräsmaschinen **im Büro schreiben, prüfen und verwalten** statt an der Maschine.
+Aufträge mit Zeichnungen verwalten und NC-Programme für Dreh- und Fräsmaschinen **im Büro schreiben, prüfen und verwalten**
+statt an der Maschine – als G-Code (ISO/EIA) oder als Mazatrol-Einrichteblatt.
 Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie Wortgeflüster und Rezeptebuch
 (Django + Vue + Docker).
 
 ## Funktionen
 
-- **Programmverwaltung**: Nummer (O…), Bezeichnung, Teile-/Zeichnungsnummer, Kunde, Werkstoff, Rohteil, Notizen für den Werker,
-  Status *Entwurf → Zur Prüfung → Freigegeben → Archiviert*, Suche und Filter nach Maschine/Status
+- **Aufträge**: Auftragsnummer (fortlaufend je Jahr, z. B. 2026-001), Teil, Zeichnungsnr. + Index, Kunde, Bestellnr., Werkstoff,
+  Stückzahl, Liefertermin (überfällige rot), Status *Offen → In Arbeit → Erledigt → Archiviert*, Suche (auch nach Programmnummer)
+  und Filter nach Maschine/Status, **Wiederholauftrag** mit einem Klick (Programme und Zeichnungen werden übernommen)
+- **Zeichnungen & Anhänge** je Auftrag: PDF-Zeichnungen, 3D-Modelle, Fotos der Aufspannung, Mazatrol-Sicherungen … per Drag & Drop
+  (bis 100 MB je Datei). Die Zeichnung wird neben dem Auftrag, im G-Code-Editor (statt der Simulation) und neben dem
+  Mazatrol-Blatt angezeigt; „In eigenem Fenster öffnen“ für den zweiten Bildschirm
+- **Programme als Arbeitsgänge** im Auftrag (OP10, OP20 … sortierbar): Nummer (O…), Maschine, Rohteil, Notizen für den Werker,
+  Status *Entwurf → Zur Prüfung → Freigegeben → Archiviert*
+- **Mazatrol-Einrichteblatt**: Einheiten wie an der Steuerung (Drehen: MATERIAL, BAR, CPY, CORNER, FACING, THREAD, T.GROOVE,
+  DRILL, TAP, M-CODE, MANUAL PRO, END · Fräsen: COMMON, WPC, FACE MILL, LINE …, POCKET, DRILLING, TAPPING …) mit
+  Werkzeug- (SNo.) und Formsequenz (FIG). Im Büro ausfüllen, im Querformat drucken, an der Maschine abtippen. Versionen mit Vergleich.
+  Eine Mazatrol-Datei erzeugt die App bewusst nicht (Binärformat von Mazak, je Generation verschieden)
 - **Editor** (CodeMirror 6): G-Code-Hervorhebung, Suchen/Ersetzen, Erklärung der G-/M-Codes beim Überfahren,
   Bausteine (Planen, G71/G70, Einstich, Gewinde G76, Bohrzyklen, Taschen …), Satznummern neu vergeben oder entfernen
 - **Prüfung beim Tippen**: Syntaxfehler, unbekannte Codes, unpassende Kreisbögen, fehlender Vorschub/Spindel,
@@ -23,7 +34,7 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 - **Maschinen & Werkzeuglisten**: Steuerung, Eilgang, Drehzahlgrenze, Dateiendung, CR/LF, Programmvorlage mit Platzhaltern
 - **Austausch mit der Maschine**: NC-Dateien importieren (auch per Drag & Drop, Latin-1 wird erkannt) und für USB-Stick/Netzlaufwerk
   herunterladen (richtige Endung und Zeilenenden)
-- **Rüstblatt drucken** (Werkzeuge, Rohteil, Laufzeit, Notizen, optional mit Programmlisting)
+- **Rüstblatt drucken** (Auftrag, Werkzeuge, Rohteil, Laufzeit, Notizen, optional mit Programmlisting)
 - Profile ohne Passwort („Wer arbeitet gerade?“) wie in den anderen Apps, Django-Admin unter `/admin/`, API-Doku unter `/api/docs`
 
 ### Auf Tempo ausgelegt
@@ -32,16 +43,19 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 - Die Anzeige zeichnet mit **Canvas 2D** statt WebGL-Voxeln: Bahnen werden einmal aufgebaut und als Bild zwischengespeichert,
   Verschieben/Zoomen/Abspielen laufen dadurch mit 60 fps.
 - Editor und Maschinenverwaltung werden erst bei Bedarf geladen; die Startseite ist klein.
+- Zeichnungen schickt in Produktion nginx direkt vom Volume (`X-Accel-Redirect`) – große PDFs blockieren keinen Django-Worker.
 
 ## Architektur
 
 | Teil | Technik |
 | --- | --- |
-| Backend | Django 5 + Django Ninja (REST-API), Apps `profiles`, `machines` (Maschinen & Werkzeuge), `programs` (Programme & Versionen) |
+| Backend | Django 5 + Django Ninja (REST-API), Apps `profiles`, `machines` (Maschinen & Werkzeuge), `orders` (Aufträge & Anhänge), `programs` (Programme, Mazatrol-Blätter & Versionen) |
 | Datenbank | PostgreSQL 15 (Prod), SQLite (Dev) |
 | Frontend | Vue 3 + TypeScript, vue-router, Tailwind CSS 4, CodeMirror 6, lucide-vue-next, axios |
 | G-Code | `frontend/src/lib/gcode/` – Tokenizer, Interpreter (Fanuc/ISO), Worker, Kurzreferenz, Textwerkzeuge (mit Tests) |
-| Auslieferung | nginx (Vue-Build + Proxy für `/api`, `/admin`; liefert `/static` aus, gzip) |
+| Mazatrol | `frontend/src/lib/mazatrol.ts` – Einheiten-Katalog Drehen/Fräsen, Textform für den Versionsvergleich (mit Tests) |
+| Auslieferung | nginx (Vue-Build + Proxy für `/api`, `/admin`; liefert `/static` und Anhänge aus, gzip) |
+| Dateien | Anhänge im Volume `cnc_media_data` (Dev: `backend/data/media`) |
 | Betrieb | Docker Compose: `docker-compose.yml` + `override` (Dev) bzw. `prod` |
 
 ```
@@ -49,7 +63,8 @@ cnc-tooling/
 ├── backend/            Django-Projekt (config/settings/{base,dev,prod}.py)
 │   ├── profiles/       Profile
 │   ├── machines/       Maschinen, Werkzeuge, Programmvorlagen
-│   └── programs/       Programme, Revisionen, Download
+│   ├── orders/         Aufträge, Anhänge (Zeichnungen), Wiederholauftrag
+│   └── programs/       Programme/Mazatrol-Blätter, Revisionen, Download
 ├── frontend/           Vue-App (src/views, src/components, src/lib/gcode)
 ├── 00_documentation/   Befehle, Ports, HTTPS
 ├── legacy/             alter Prototyp (Rust/WASM-Voxel-Simulation, Monaco) – wird nicht mehr gebaut
@@ -58,7 +73,7 @@ cnc-tooling/
 
 ## Parallel zu Wortgeflüster & Co. auf dem Mini-PC
 
-- Compose-Projektname `cnc` → eigene Netzwerke & Volumes (`cnc_postgres_data`, …)
+- Compose-Projektname `cnc` → eigene Netzwerke & Volumes (`cnc_postgres_data`, `cnc_media_data`, …)
 - Containernamen `cnc_postgres`, `cnc_backend`, `cnc_frontend`
 - Ports nach festem Schema ([`00_documentation/PORTS.md`](00_documentation/PORTS.md)): Prod **8140** (über `APP_PORT` änderbar),
   Dev **8141** (Frontend) / **8142** (Backend), HTTPS **8143**
@@ -76,8 +91,11 @@ Danach ist die App unter `http://<mini-pc>:8140` erreichbar. Einen zufälligen `
 `python3 -c "import secrets; print(secrets.token_urlsafe(50))"`.
 
 Erste Schritte: Profil anlegen → unter **Maschinen & Werkzeuge** die Maschinen mit Steuerung, Dateiendung und Werkzeugliste
-eintragen (bei Fanuc-Drehmaschinen das G-Code-System A/B prüfen) → **Neues Programm** oder vorhandene NC-Dateien auf die
-Programmliste ziehen.
+eintragen (bei Fanuc-Drehmaschinen das G-Code-System A/B prüfen) → **Neuer Auftrag** (oder die Zeichnung einfach auf die
+Auftragsliste ziehen) → im Auftrag NC-Programme bzw. Mazatrol-Blätter anlegen oder vorhandene NC-Dateien hineinziehen.
+
+Beim Update von einer Version ohne Aufträge legt die Migration für jedes bestehende Programm automatisch einen Auftrag an
+(mit Zeichnungsnr., Kunde und Werkstoff des Programms).
 
 Weitere Befehle (Logs, Admin-User, Backup): [`00_documentation/commands.md`](00_documentation/commands.md) ·
 HTTPS über Tailscale: [`00_documentation/HTTPS_TAILSCALE.md`](00_documentation/HTTPS_TAILSCALE.md)
@@ -88,7 +106,7 @@ HTTPS über Tailscale: [`00_documentation/HTTPS_TAILSCALE.md`](00_documentation/
 docker compose up --build
 # Frontend: http://localhost:8141  ·  API-Doku: http://localhost:8142/api/docs
 docker compose exec backend python manage.py test
-cd frontend && npm test     # G-Code-Interpreter, Textwerkzeuge, Diff (Node >= 22)
+cd frontend && npm test     # G-Code-Interpreter, Textwerkzeuge, Diff, Mazatrol (Node >= 22)
 ```
 
 ## Grenzen der Simulation

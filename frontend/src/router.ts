@@ -1,12 +1,14 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import ProgramsView from './views/ProgramsView.vue';
+import OrdersView from './views/OrdersView.vue';
 
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', name: 'programs', component: ProgramsView },
+    { path: '/', name: 'orders', component: OrdersView },
+    { path: '/auftrag/:id', name: 'order', component: () => import('./views/OrderView.vue'), props: (r) => ({ id: Number(r.params.id) }) },
     // Editor (CodeMirror) & Maschinenverwaltung erst bei Bedarf laden -> schneller Start
     { path: '/programm/:id', name: 'editor', component: () => import('./views/EditorView.vue'), props: (r) => ({ id: Number(r.params.id) }) },
+    { path: '/einrichteblatt/:id', name: 'mazatrol', component: () => import('./views/MazatrolView.vue'), props: (r) => ({ id: Number(r.params.id) }) },
     { path: '/maschinen', name: 'machines', component: () => import('./views/MachinesView.vue') },
     { path: '/hilfe', name: 'help', component: () => import('./views/HelpView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },

@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 
 # settings/ liegt eine Ebene tiefer -> drei Mal .parent
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -14,6 +15,7 @@ INSTALLED_APPS = [
     'corsheaders',
     'profiles',
     'machines',
+    'orders',
     'programs',
 ]
 
@@ -63,6 +65,13 @@ STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# Anhänge (Zeichnungen usw.) – in Docker liegt das auf einem eigenen Volume
+MEDIA_ROOT = Path(os.getenv('MEDIA_ROOT', str(BASE_DIR / 'data' / 'media')))
+MEDIA_URL = '/media/'
+MAX_ATTACHMENT_SIZE = 100 * 1024 * 1024
+# Dateien in Prod nicht durch Django schicken, sondern nginx ausliefern lassen (X-Accel-Redirect)
+SERVE_MEDIA_VIA_NGINX = False
 
 # Große NC-Programme (z. B. aus CAM) sollen sich speichern lassen
 DATA_UPLOAD_MAX_MEMORY_SIZE = 20 * 1024 * 1024

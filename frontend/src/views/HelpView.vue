@@ -10,11 +10,36 @@ import { G_CODES, M_CODES } from '../lib/gcode/reference';
       <h2 class="font-bold text-base text-slate-900">So funktioniert der Ablauf</h2>
       <ol class="list-decimal pl-5 space-y-1">
         <li><b>Maschinen anlegen</b> (einmalig): Art, Steuerung, Dateiendung, Werkzeugliste und eine Programmvorlage.</li>
-        <li><b>Programm anlegen</b> oder eine vorhandene NC-Datei importieren (Datei auf die Programmliste ziehen).</li>
-        <li><b>Im Büro schreiben:</b> Bausteine einfügen, Code anpassen. Fehler und Auffälligkeiten erscheinen sofort im Reiter „Prüfung“ und als Markierung im Editor.</li>
+        <li><b>Auftrag anlegen</b>: Teil, Zeichnungsnummer, Kunde, Stückzahl, Termin – und die <b>technische Zeichnung</b> hochladen
+          (einfach die PDF auf die Auftragsliste oder in den Auftrag ziehen).</li>
+        <li><b>Programme im Auftrag anlegen</b> – je Arbeitsgang (OP10, OP20 …) ein NC-Programm oder ein Mazatrol-Einrichteblatt.
+          Vorhandene NC-Dateien lassen sich in den Auftrag ziehen.</li>
+        <li><b>Im Büro schreiben:</b> Bausteine einfügen, Code anpassen. Fehler und Auffälligkeiten erscheinen sofort im Reiter „Prüfung“ und als Markierung im Editor.
+          Die Zeichnung lässt sich rechts statt der Simulation einblenden („Zeichnung“) oder in einem eigenen Fenster auf dem zweiten Bildschirm öffnen.</li>
         <li><b>Verfahrwege prüfen:</b> Simulation abspielen oder Satz für Satz durchgehen; ein Klick auf eine Bahn springt zur Zeile im Code.</li>
         <li><b>Freigeben &amp; übertragen:</b> Status auf „Freigegeben“ setzen, Datei herunterladen (USB-Stick/Netzlaufwerk) und Rüstblatt drucken.</li>
+        <li><b>Wiederholauftrag:</b> Kommt das Teil wieder, im alten Auftrag auf „Wiederholauftrag“ klicken – Programme und Zeichnungen werden übernommen.</li>
       </ol>
+    </section>
+
+    <section class="card p-5 text-sm text-slate-700 space-y-2">
+      <h2 class="font-bold text-base text-slate-900">Mazatrol-Einrichteblatt</h2>
+      <p>
+        Mazatrol-Programme sind an der Maschine in Einheiten aufgebaut (MATERIAL, BAR, CPY, THREAD … bzw. COMMON, WPC, POCKET, DRILLING …),
+        jede mit einer Werkzeugsequenz (SNo.) und einer Formsequenz (FIG). Genau so ist das Einrichteblatt aufgebaut:
+        im Büro anhand der Zeichnung ausfüllen, im Querformat drucken und an der Steuerung abtippen.
+      </p>
+      <ul class="list-disc pl-5 space-y-1">
+        <li>Alle Felder sind freie Eingaben. Beim Tippen erscheinen Vorschläge (z. B. OUT/IN/FACE, LIN/TPR/CW/CCW, GENERAL/GROOVE …).</li>
+        <li><kbd>Enter</kbd> springt in die nächste Werkzeug- bzw. Formzeile und legt bei Bedarf eine neue an.</li>
+        <li>Neue Einheiten werden vor END eingefügt; mit <b>+</b> an einer Einheit direkt danach.</li>
+        <li>Unter „Hinweis“ (Sprechblase) kann man je Einheit eine Notiz für den Werker hinterlegen – sie wird mitgedruckt.</li>
+      </ul>
+      <p class="text-amber-800">
+        Eine Mazatrol-Datei (.PBG/.MZT) erzeugt die App nicht: das Format ist nicht offen und unterscheidet sich je Steuerungsgeneration.
+        Die Feldnamen können je nach Generation leicht abweichen. Echte Mazatrol-Sicherungen lassen sich aber als Anhang am Auftrag ablegen.
+        Kann die Mazak EIA/ISO, ist ein normales NC-Programm die Alternative – dann mit Simulation.
+      </p>
     </section>
 
     <section class="card p-5 text-sm text-slate-700">

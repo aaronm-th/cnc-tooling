@@ -1,0 +1,111 @@
+import shutil
+import tempfile
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+
+from machines.models import Machine
+from programs.models import Program
+from programs.tests import ApiTestCase
+
+from .models import Attachment, Order
+
+MEDIA = tempfile.mkdtemp(prefix='cnc-test-media-')
+
+
+@override_settings(MEDIA_ROOT=MEDIA, SERVE_MEDIA_VIA_NGINX=False)
+class OrderApiTests(ApiTestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(MEDIA, ignore_errors=True)
+
+    def create_order(self, **extra):
+        data = {'title': 'Welle', 'customer': 'Müller GmbH', 'part_number': 'Z-4711', 'profile_id': self.profile.id}
+        data.update(extra)
+        return self.call('post', '/orders/', data)
+
+    def upload(self, order_id, name='Zeichnung Welle.pdf', content=b'%PDF-1.4 test'):
+        response = self.client.post(f'/api/orders/{order_id}/attachments/',
+                                    {'files': [SimpleUploadedFile(name, content)], 'profile_id': self.profile.id})
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
+    def test_numbers_and_search(self):
+        a = self.create_order()
+        b = self.create_order(title='Flansch', customer='Schmidt', part_number='Z-9')
+        year = a['number'][:4]
+        self.assertEqual(a['number'], f'{year}-001')
+        self.assertEqual(b['number'], f'{year}-002')
+        machine = Machine.objects.create(name='Mazak', kind='lathe')
+        Program.objects.create(order_id=b['id'], number='4711', name='OP10', machine=machine)
+        self.assertEqual([o['title'] for o in self.call('get', '/orders/?q=z-4711')], ['Welle'])
+        self.assertEqual([o['title'] for o in self.call('get', '/orders/?q=O4711')], ['Flansch'])
+        self.assertEqual([o['title'] for o in self.call('get', f'/orders/?machine_id={machine.id}')], ['Flansch'])
+        listed = self.call('get', '/orders/')
+        self.assertEqual(len(listed), 2)
+        flansch = next(o for o in listed if o['title'] == 'Flansch')
+        self.assertEqual(flansch['programs'][0]['machine']['name'], 'Mazak')
+        self.call('put', f"/orders/{a['id']}/", {**a, 'status': 'archived'})
+        self.assertEqual(len(self.call('get', '/orders/')), 1)
+        self.assertEqual(len(self.call('get', '/orders/?status=archived')), 1)
+
+    def test_attachments_upload_view_delete(self):
+        order = self.create_order()
+        [att] = self.upload(order['id'])
+        self.assertEqual(att['kind'], 'drawing')
+        self.assertEqual(att['name'], 'Zeichnung Welle.pdf')
+        self.assertEqual(att['content_type'], 'application/pdf')
+        response = self.client.get(f"/api/orders/attachments/{att['id']}/file/")
+        self.assertEqual(b''.join(response.streaming_content), b'%PDF-1.4 test')
+        self.assertTrue(response['Content-Disposition'].startswith('inline'))
+        self.assertEqual(response['X-Frame-Options'], 'SAMEORIGIN')
+        response = self.client.get(f"/api/orders/attachments/{att['id']}/file/?download=1")
+        self.assertTrue(response['Content-Disposition'].startswith('attachment'))
+        listed = self.call('get', '/orders/')[0]
+        self.assertEqual((listed['attachment_count'], listed['drawing_count']), (1, 1))
+        patched = self.call('patch', f"/orders/attachments/{att['id']}/", {'kind': 'other', 'description': 'Rev B'})
+        self.assertEqual((patched['kind'], patched['description']), ('other', 'Rev B'))
+        stored = Attachment.objects.get(id=att['id']).file
+        self.assertTrue(stored.storage.exists(stored.name))
+        self.call('delete', f"/orders/attachments/{att['id']}/")
+        self.assertFalse(stored.storage.exists(stored.name))
+
+    @override_settings(SERVE_MEDIA_VIA_NGINX=True)
+    def test_file_via_nginx(self):
+        order = self.create_order()
+        [att] = self.upload(order['id'], name='foto.JPG', content=b'jpg')
+        self.assertEqual(att['kind'], 'photo')
+        [scan] = self.upload(order['id'], name='Zeichnung Deckel.jpg', content=b'jpg')
+        self.assertEqual(scan['kind'], 'drawing')
+        response = self.client.get(f"/api/orders/attachments/{att['id']}/file/")
+        self.assertTrue(response['X-Accel-Redirect'].startswith(f"/protected-media/auftraege/{order['id']}/foto"))
+        self.assertEqual(response.content, b'')
+
+    def test_reorder_programs(self):
+        order = self.create_order()
+        a = Program.objects.create(order_id=order['id'], name='A', position=10)
+        b = Program.objects.create(order_id=order['id'], name='B', position=20)
+        result = self.call('post', f"/orders/{order['id']}/reorder/", {'program_ids': [b.id, a.id]})
+        self.assertEqual([p['name'] for p in result['programs']], ['B', 'A'])
+        self.call('post', f"/orders/{order['id']}/reorder/", {'program_ids': [b.id]}, status=400)
+
+    def test_repeat_order_shares_files_and_copies_programs(self):
+        order = self.create_order(quantity=50)
+        machine = Machine.objects.create(name='Mazak', kind='lathe')
+        Program.objects.create(order_id=order['id'], number='1234', name='OP10', machine=machine, code='G0 X1',
+                               status='released')
+        [att] = self.upload(order['id'])
+        repeat = self.call('post', f"/orders/{order['id']}/repeat/", {'profile_id': self.profile.id})
+        self.assertNotEqual(repeat['number'], order['number'])
+        self.assertIsNone(repeat['quantity'])
+        self.assertEqual([(p['number'], p['status']) for p in repeat['programs']], [('1234', 'released')])
+        self.assertEqual(len(repeat['attachments']), 1)
+        # Ursprungsauftrag löschen: die gemeinsame Datei muss bleiben
+        self.call('delete', f"/orders/{order['id']}/")
+        shared = Attachment.objects.get(order_id=repeat['id']).file
+        self.assertTrue(shared.storage.exists(shared.name))
+        self.call('delete', f"/orders/{repeat['id']}/")
+        self.assertFalse(shared.storage.exists(shared.name))
+        self.assertEqual(Order.objects.count(), 0)
+        self.assertEqual(Program.objects.count(), 0)

@@ -42,7 +42,15 @@ docker exec cnc_postgres pg_dump -U cnc cnc > backup_$(date +%F).sql
 
 # Datenbank wiederherstellen
 cat backup_2026-01-01.sql | docker exec -i cnc_postgres psql -U cnc cnc
+
+# Anhänge (Zeichnungen usw.) sichern – liegen im Volume cnc_media_data
+docker run --rm -v cnc_media_data:/media:ro -v "$PWD":/backup alpine tar czf /backup/anhaenge_$(date +%F).tar.gz -C /media .
+
+# Anhänge wiederherstellen
+docker run --rm -v cnc_media_data:/media -v "$PWD":/backup alpine tar xzf /backup/anhaenge_2026-01-01.tar.gz -C /media
 ```
+
+Datenbank und Anhänge gehören zusammen: immer beide sichern.
 
 ## Entwicklung
 

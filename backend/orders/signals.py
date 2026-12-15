@@ -1,0 +1,12 @@
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
+
+from .models import Attachment
+
+
+@receiver(post_delete, sender=Attachment)
+def delete_file(sender, instance: Attachment, **kwargs):
+    """Datei vom Datenträger löschen – aber nur, wenn kein anderer Anhang (z. B. Wiederholauftrag) sie noch nutzt."""
+    name = instance.file.name
+    if name and not Attachment.objects.filter(file=name).exists():
+        instance.file.storage.delete(name)

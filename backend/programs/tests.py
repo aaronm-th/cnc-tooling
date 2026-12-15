@@ -3,6 +3,7 @@ import json
 from django.test import TestCase
 
 from machines.models import Machine
+from orders.models import Order
 from profiles.models import Profile
 
 from .models import Program, Revision
@@ -40,9 +41,10 @@ class ProgramApiTests(ApiTestCase):
     def setUp(self):
         super().setUp()
         self.machine = Machine.objects.create(name='Drehbank', kind='lathe', template='O{nummer} ({name})\n(VON {kuerzel})\nM30')
+        self.order = Order.objects.create(number='2026-001', title='Welle', part_number='Z-123', material='C45')
 
     def create(self, **extra):
-        data = {'name': 'Welle', 'machine_id': self.machine.id, 'profile_id': self.profile.id,
+        data = {'order_id': self.order.id, 'name': 'Welle', 'machine_id': self.machine.id, 'profile_id': self.profile.id,
                 'stock': {'shape': 'cylinder', 'd': 40, 'l': 100}}
         data.update(extra)
         return self.call('post', '/programs/', data)
@@ -73,14 +75,6 @@ class ProgramApiTests(ApiTestCase):
         rev = self.call('get', f"/programs/revisions/{revisions[-1]['id']}/")
         self.assertIn('O1000', rev['code'])
 
-    def test_list_search_and_archive(self):
-        self.create(name='Flansch', part_number='Z-123')
-        archived = self.create(name='Alt', status='archived')
-        self.assertEqual([p['name'] for p in self.call('get', '/programs/?q=z-123')], ['Flansch'])
-        self.assertNotIn(archived['id'], [p['id'] for p in self.call('get', '/programs/')])
-        self.assertEqual(len(self.call('get', '/programs/?status=archived')), 1)
-        self.assertEqual(len(self.call('get', '/programs/?q=O1000')), 1)
-
     def test_download_uses_crlf_and_extension(self):
         self.machine.file_extension = '.MPF'
         self.machine.save()
@@ -96,3 +90,29 @@ class ProgramApiTests(ApiTestCase):
         self.assertEqual(copy['status'], 'draft')
         self.machine.delete()
         self.assertEqual(Program.objects.filter(machine__isnull=True).count(), 2)
+
+    def test_template_uses_order_data(self):
+        self.machine.template = 'O{nummer} ({teil})\n({auftrag} {teilenummer} {material})'
+        self.machine.save()
+        p = self.create()
+        self.assertEqual(p['code'], 'O1000 (WELLE)\n(2026-001 Z-123 C45)')
+        self.assertEqual(p['order']['number'], '2026-001')
+        self.assertEqual(p['position'], 10)
+        self.assertEqual(self.create()['position'], 20)
+
+    def test_mazatrol_sheet_revisions(self):
+        sheet = {'units': [{'type': 'MATERIAL', 'params': {'MAT': 'C45'}}]}
+        p = self.create(kind='mazatrol', sheet=sheet)
+        self.assertEqual(p['kind'], 'mazatrol')
+        self.assertEqual(p['code'], '')
+        self.assertEqual(p['unit_count'], 1)
+        payload = {**p, 'machine_id': self.machine.id, 'base_version': 1, 'profile_id': self.profile.id,
+                   'sheet': {'units': sheet['units'] + [{'type': 'BAR', 'params': {}}]}}
+        self.call('put', f"/programs/{p['id']}/", payload)
+        # unverändert speichern -> keine neue Revision
+        self.call('put', f"/programs/{p['id']}/", {**payload, 'base_version': 2})
+        revisions = self.call('get', f"/programs/{p['id']}/revisions/")
+        self.assertEqual([r['line_count'] for r in revisions], [2, 1])
+        rev = self.call('get', f"/programs/revisions/{revisions[0]['id']}/")
+        self.assertEqual(rev['sheet']['units'][1]['type'], 'BAR')
+        self.call('get', f"/programs/{p['id']}/download/", status=400)

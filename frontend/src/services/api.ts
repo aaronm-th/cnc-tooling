@@ -1,6 +1,8 @@
 import axios from 'axios';
+import type { Sheet } from '../lib/mazatrol';
 import type {
-  Machine, MachineData, Profile, Program, ProgramMeta, ProgramSummary, Revision, RevisionSummary, Tool, ToolData,
+  Attachment, AttachmentKind, Machine, MachineData, Order, OrderData, OrderStatus, OrderSummary, Profile, Program,
+  ProgramKind, ProgramMeta, Revision, RevisionSummary, Tool, ToolData,
 } from '../types';
 
 // Relativer Pfad: in Prod leitet nginx /api an Django weiter, in Dev der Vite-Proxy
@@ -49,26 +51,74 @@ export const apiService = {
     await api.delete(`/machines/tools/${id}/`);
   },
 
-  // --- Programme ---
-  async getPrograms(params: { q?: string; machine_id?: number | null; status?: string } = {}): Promise<ProgramSummary[]> {
+  // --- Aufträge ---
+  async getOrders(params: { q?: string; machine_id?: number | null; status?: '' | OrderStatus } = {}): Promise<OrderSummary[]> {
     const p: Record<string, string | number> = {};
     if (params.q) p.q = params.q;
     if (params.machine_id) p.machine_id = params.machine_id;
     if (params.status) p.status = params.status;
-    return (await api.get('/programs/', { params: p })).data;
+    return (await api.get('/orders/', { params: p })).data;
   },
+  async nextOrderNumber(): Promise<string> {
+    return (await api.get('/orders/next-number/')).data.number;
+  },
+  async getOrder(id: number): Promise<Order> {
+    return (await api.get(`/orders/${id}/`)).data;
+  },
+  async createOrder(data: OrderData & { profile_id: number | null }): Promise<Order> {
+    return (await api.post('/orders/', data)).data;
+  },
+  async updateOrder(id: number, data: OrderData & { profile_id: number | null }): Promise<Order> {
+    return (await api.put(`/orders/${id}/`, data)).data;
+  },
+  async deleteOrder(id: number): Promise<void> {
+    await api.delete(`/orders/${id}/`);
+  },
+  async reorderPrograms(id: number, programIds: number[]): Promise<Order> {
+    return (await api.post(`/orders/${id}/reorder/`, { program_ids: programIds })).data;
+  },
+  async repeatOrder(id: number, profileId: number | null): Promise<Order> {
+    return (await api.post(`/orders/${id}/repeat/`, { profile_id: profileId })).data;
+  },
+
+  // --- Anhänge ---
+  async uploadAttachments(
+    orderId: number, files: File[], profileId: number | null, onProgress?: (fraction: number) => void,
+  ): Promise<Attachment[]> {
+    const form = new FormData();
+    for (const f of files) form.append('files', f, f.name);
+    if (profileId) form.append('profile_id', String(profileId));
+    const res = await api.post(`/orders/${orderId}/attachments/`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (e) => onProgress?.(e.total ? e.loaded / e.total : 0),
+    });
+    return res.data;
+  },
+  async updateAttachment(id: number, data: { kind?: AttachmentKind; description?: string; name?: string }): Promise<Attachment> {
+    return (await api.patch(`/orders/attachments/${id}/`, data)).data;
+  },
+  async deleteAttachment(id: number): Promise<void> {
+    await api.delete(`/orders/attachments/${id}/`);
+  },
+  attachmentUrl(id: number, download = false): string {
+    return `/api/orders/attachments/${id}/file/${download ? '?download=1' : ''}`;
+  },
+
+  // --- Programme ---
   async nextNumber(machineId: number | null): Promise<string> {
     return (await api.get('/programs/next-number/', { params: machineId ? { machine_id: machineId } : {} })).data.number;
   },
   async getProgram(id: number): Promise<Program> {
     return (await api.get(`/programs/${id}/`)).data;
   },
-  async createProgram(data: ProgramMeta & { code: string; use_template: boolean; profile_id: number | null }): Promise<Program> {
+  async createProgram(
+    data: ProgramMeta & { order_id: number; kind: ProgramKind; code?: string; sheet?: Sheet; use_template: boolean; profile_id: number | null },
+  ): Promise<Program> {
     return (await api.post('/programs/', data)).data;
   },
   async updateProgram(
     id: number,
-    data: ProgramMeta & { code: string; base_version: number; profile_id: number | null; comment: string },
+    data: ProgramMeta & { code: string; sheet?: Sheet; base_version: number; profile_id: number | null; comment: string },
   ): Promise<Program> {
     return (await api.put(`/programs/${id}/`, data)).data;
   },

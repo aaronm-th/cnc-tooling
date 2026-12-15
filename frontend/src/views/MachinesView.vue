@@ -130,7 +130,7 @@ async function deleteTool(t: Tool) {
   await loadMachines(true);
 }
 
-const PLACEHOLDERS = ['{nummer}', '{name}', '{datum}', '{kuerzel}', '{bearbeiter}', '{teilenummer}', '{kunde}', '{material}', '{rohdurchmesser}', '{rohlaenge}'];
+const PLACEHOLDERS = ['{nummer}', '{name}', '{auftrag}', '{teil}', '{datum}', '{kuerzel}', '{bearbeiter}', '{teilenummer}', '{kunde}', '{material}', '{rohdurchmesser}', '{rohlaenge}'];
 </script>
 
 <template>

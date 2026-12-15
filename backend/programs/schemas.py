@@ -1,5 +1,5 @@
-from datetime import datetime
-from typing import Optional
+from datetime import date, datetime
+from typing import Any, List, Optional
 
 from ninja import Field, Schema
 
@@ -16,6 +16,11 @@ class Stock(Schema):
     y0: float = 0.0
 
 
+class Sheet(Schema):
+    """Mazatrol-Einrichteblatt. Der Aufbau der Einheiten wird im Frontend festgelegt (lib/mazatrol.ts)."""
+    units: List[dict[str, Any]] = []
+
+
 class ProfileRef(Schema):
     id: int
     name: str
@@ -30,26 +35,57 @@ class MachineRef(Schema):
     color: str
 
 
+class AttachmentOut(Schema):
+    id: int
+    order_id: int
+    name: str
+    kind: str
+    description: str
+    size: int
+    content_type: str
+    extension: str
+    uploaded_by: Optional[ProfileRef]
+    created_at: datetime
+
+
+class OrderRef(Schema):
+    """Auftragsdaten, die im Programm-Editor und auf dem Rüstblatt gebraucht werden."""
+    id: int
+    number: str
+    title: str
+    customer: str
+    customer_order: str
+    part_number: str
+    drawing_index: str
+    material: str
+    quantity: Optional[int]
+    due_date: Optional[date]
+    status: str
+    attachments: List[AttachmentOut]
+
+
 class ProgramMeta(Schema):
     number: str = Field('', max_length=20)
     name: str = Field(..., min_length=1, max_length=150)
-    part_number: str = ''
-    customer: str = ''
-    material: str = ''
     machine_id: Optional[int] = None
     status: str = 'draft'
+    position: Optional[int] = None
     stock: Stock = Stock()
     notes: str = ''
 
 
 class ProgramCreateIn(ProgramMeta):
+    order_id: int
+    kind: str = 'nc'
     code: str = ''
+    sheet: Sheet = Sheet()
     use_template: bool = True
     profile_id: Optional[int] = None
 
 
 class ProgramUpdateIn(ProgramMeta):
-    code: str
+    code: str = ''
+    sheet: Sheet = Sheet()
     base_version: int
     profile_id: Optional[int] = None
     comment: str = ''
@@ -57,15 +93,16 @@ class ProgramUpdateIn(ProgramMeta):
 
 class ProgramSummaryOut(Schema):
     id: int
+    order_id: int
+    position: int
+    kind: str
     number: str
     name: str
-    part_number: str
-    customer: str
-    material: str
     machine: Optional[MachineRef]
     status: str
     version: int
     line_count: int
+    unit_count: int
     updated_by: Optional[ProfileRef]
     updated_at: datetime
     created_at: datetime
@@ -74,8 +111,10 @@ class ProgramSummaryOut(Schema):
 class ProgramOut(ProgramSummaryOut):
     stock: Stock
     code: str
+    sheet: Sheet
     notes: str
     created_by: Optional[ProfileRef]
+    order: OrderRef
 
 
 class DuplicateIn(Schema):
@@ -93,3 +132,4 @@ class RevisionSummaryOut(Schema):
 
 class RevisionOut(RevisionSummaryOut):
     code: str
+    sheet: Optional[Sheet]

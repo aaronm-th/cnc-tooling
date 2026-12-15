@@ -1,3 +1,5 @@
+import type { Sheet } from './lib/mazatrol';
+
 export interface Profile {
   id: number;
   name: string;
@@ -59,18 +61,57 @@ export interface Stock {
 }
 
 export type ProgramStatus = 'draft' | 'review' | 'released' | 'archived';
+export type ProgramKind = 'nc' | 'mazatrol';
+export type OrderStatus = 'open' | 'active' | 'done' | 'archived';
+export type AttachmentKind = 'drawing' | 'model' | 'photo' | 'program' | 'other';
+
+export interface MachineRef {
+  id: number;
+  name: string;
+  kind: MachineKind;
+  color: string;
+}
+
+export interface Attachment {
+  id: number;
+  order_id: number;
+  name: string;
+  kind: AttachmentKind;
+  description: string;
+  size: number;
+  content_type: string;
+  extension: string;
+  uploaded_by: Profile | null;
+  created_at: string;
+}
+
+export interface OrderRef {
+  id: number;
+  number: string;
+  title: string;
+  customer: string;
+  customer_order: string;
+  part_number: string;
+  drawing_index: string;
+  material: string;
+  quantity: number | null;
+  due_date: string | null;
+  status: OrderStatus;
+  attachments: Attachment[];
+}
 
 export interface ProgramSummary {
   id: number;
+  order_id: number;
+  position: number;
+  kind: ProgramKind;
   number: string;
   name: string;
-  part_number: string;
-  customer: string;
-  material: string;
-  machine: { id: number; name: string; kind: MachineKind; color: string } | null;
+  machine: MachineRef | null;
   status: ProgramStatus;
   version: number;
   line_count: number;
+  unit_count: number;
   updated_by: Profile | null;
   updated_at: string;
   created_at: string;
@@ -79,20 +120,62 @@ export interface ProgramSummary {
 export interface Program extends ProgramSummary {
   stock: Stock;
   code: string;
+  sheet: Sheet;
   notes: string;
   created_by: Profile | null;
+  order: OrderRef;
 }
 
 export interface ProgramMeta {
   number: string;
   name: string;
-  part_number: string;
-  customer: string;
-  material: string;
   machine_id: number | null;
   status: ProgramStatus;
   stock: Stock;
   notes: string;
+}
+
+export interface OrderData {
+  number: string;
+  title: string;
+  customer: string;
+  customer_order: string;
+  part_number: string;
+  drawing_index: string;
+  material: string;
+  quantity: number | null;
+  due_date: string | null;
+  status: OrderStatus;
+  notes: string;
+}
+
+export interface OrderSummary {
+  id: number;
+  number: string;
+  title: string;
+  customer: string;
+  part_number: string;
+  drawing_index: string;
+  material: string;
+  quantity: number | null;
+  due_date: string | null;
+  status: OrderStatus;
+  attachment_count: number;
+  drawing_count: number;
+  programs: { id: number; kind: ProgramKind; number: string; name: string; status: ProgramStatus; machine: MachineRef | null }[];
+  updated_by: Profile | null;
+  updated_at: string;
+  created_at: string;
+}
+
+export interface Order extends OrderData {
+  id: number;
+  programs: ProgramSummary[];
+  attachments: Attachment[];
+  created_by: Profile | null;
+  updated_by: Profile | null;
+  updated_at: string;
+  created_at: string;
 }
 
 export interface RevisionSummary {
@@ -106,4 +189,5 @@ export interface RevisionSummary {
 
 export interface Revision extends RevisionSummary {
   code: string;
+  sheet: Sheet | null;
 }

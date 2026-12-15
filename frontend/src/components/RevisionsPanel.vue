@@ -7,8 +7,12 @@ import { compactDiff, diffLines } from '../lib/diff';
 import Modal from './Modal.vue';
 import ProfileBadge from './ProfileBadge.vue';
 
-const props = defineProps<{ programId: number; version: number; currentCode: string }>();
-const emit = defineEmits<{ (e: 'load', code: string, version: number): void }>();
+// textOf: wie eine Version als Text dargestellt wird (Mazatrol-Blätter werden vorher in Text umgewandelt)
+const props = withDefaults(
+  defineProps<{ programId: number; version: number; currentCode: string; textOf?: (r: Revision) => string; unit?: string }>(),
+  { textOf: (r: Revision) => r.code, unit: 'Z.' },
+);
+const emit = defineEmits<{ (e: 'load', revision: Revision): void }>();
 
 const list = ref<RevisionSummary[]>([]);
 const error = ref('');
@@ -38,7 +42,7 @@ async function show(r: RevisionSummary) {
 
 const diff = computed(() => {
   if (!open.value) return null;
-  const d = diffLines(open.value.code, props.currentCode);
+  const d = diffLines(props.textOf(open.value), props.currentCode);
   return d ? compactDiff(d) : null;
 });
 const changes = computed(() => diff.value?.filter((l) => l.type === 'add' || l.type === 'del').length ?? 0);
@@ -47,14 +51,14 @@ const changes = computed(() => diff.value?.filter((l) => l.type === 'add' || l.t
 <template>
   <div class="text-sm">
     <p v-if="error" class="text-rose-700">{{ error }}</p>
-    <p class="text-xs text-slate-500 mb-2">Bei jedem Speichern mit geändertem Code entsteht eine Version. Zum Vergleichen anklicken.</p>
+    <p class="text-xs text-slate-500 mb-2">Bei jedem Speichern mit geändertem Inhalt entsteht eine Version. Zum Vergleichen anklicken.</p>
     <ul class="divide-y divide-slate-100">
       <li v-for="r in list" :key="r.id" class="py-1.5 flex items-center gap-2 hover:bg-slate-50 rounded px-1 cursor-pointer" @click="show(r)">
         <span class="font-mono text-xs font-bold text-slate-700 w-10">v{{ r.version }}</span>
         <ProfileBadge :profile="r.author" />
         <span class="text-slate-600 whitespace-nowrap">{{ formatDateTime(r.created_at) }}</span>
         <span class="text-slate-500 truncate flex-1">{{ r.comment }}</span>
-        <span class="text-xs text-slate-400 tabular-nums">{{ r.line_count }} Z.</span>
+        <span class="text-xs text-slate-400 tabular-nums">{{ r.line_count }} {{ unit }}</span>
       </li>
     </ul>
 
@@ -75,11 +79,11 @@ const changes = computed(() => diff.value?.filter((l) => l.type === 'add' || l.t
             <template v-else>{{ l.type === 'add' ? '+' : l.type === 'del' ? '−' : ' ' }} {{ l.text }}</template>
           </div>
         </template>
-        <pre v-else class="p-2">{{ open.code }}</pre>
+        <pre v-else class="p-2">{{ textOf(open) }}</pre>
       </div>
       <template #footer>
         <button class="btn-secondary" @click="open = null">Schließen</button>
-        <button class="btn-primary" @click="emit('load', open.code, open.version); open = null">In den Editor laden</button>
+        <button class="btn-primary" @click="emit('load', open); open = null">Diesen Stand laden</button>
       </template>
     </Modal>
   </div>
