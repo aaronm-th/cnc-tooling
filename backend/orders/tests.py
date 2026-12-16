@@ -71,6 +71,16 @@ class OrderApiTests(ApiTestCase):
         self.call('delete', f"/orders/attachments/{att['id']}/")
         self.assertFalse(stored.storage.exists(stored.name))
 
+    def test_upload_error_is_explained(self):
+        """Kann die Datei nicht gespeichert werden, soll der Browser den Grund sehen statt nur „Serverfehler“."""
+        order = self.create_order()
+        with override_settings(MEDIA_ROOT='/dev/null/media'), self.assertLogs('cnc.api', 'ERROR'):
+            response = self.client.post(f'/api/orders/{order["id"]}/attachments/',
+                                        {'files': [SimpleUploadedFile('teil.step', b'ISO-10303-21;')]})
+        self.assertEqual(response.status_code, 500)
+        self.assertIn('Datei konnte nicht gespeichert werden', response.json()['detail'])
+        self.assertFalse(Attachment.objects.exists())
+
     @override_settings(SERVE_MEDIA_VIA_NGINX=True)
     def test_file_via_nginx(self):
         order = self.create_order()

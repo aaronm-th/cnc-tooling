@@ -168,7 +168,11 @@ export function errorMessage(e: unknown): string {
   if (Array.isArray(detail) && detail.length) {
     return detail.map((d: any) => `${(d.loc || []).slice(1).join('.')}: ${d.msg}`).join('\n');
   }
-  if (anyE?.response?.status >= 500) return 'Serverfehler – bitte später erneut versuchen.';
+  const status = anyE?.response?.status;
+  // 502/504 kommen von nginx: Backend nicht erreichbar oder zu langsam
+  if (status === 502 || status === 503 || status === 504) return `Server nicht erreichbar (HTTP ${status}) – läuft der Backend-Container?`;
+  if (status === 413) return 'Datei zu groß für den Server (HTTP 413).';
+  if (status >= 500) return `Serverfehler (HTTP ${status}) – Details stehen im Log: docker logs cnc_backend`;
   return anyE?.message || 'Unbekannter Fehler';
 }
 

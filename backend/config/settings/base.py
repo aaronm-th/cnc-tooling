@@ -75,3 +75,16 @@ SERVE_MEDIA_VIA_NGINX = False
 
 # Große NC-Programme (z. B. aus CAM) sollen sich speichern lassen
 DATA_UPLOAD_MAX_MEMORY_SIZE = 20 * 1024 * 1024
+
+# Fehler mit Traceback auf stdout, damit sie in „docker logs cnc_backend“ landen
+# (Django schreibt sie ohne DEBUG sonst nirgends hin)
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {'plain': {'format': '%(asctime)s %(levelname)s %(name)s: %(message)s'}},
+    'handlers': {'console': {'class': 'logging.StreamHandler', 'formatter': 'plain'}},
+    'loggers': {
+        'django.request': {'handlers': ['console'], 'level': 'ERROR', 'propagate': False},
+        'cnc': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
+    },
+}
