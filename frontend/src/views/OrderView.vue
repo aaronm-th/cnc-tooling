@@ -13,6 +13,8 @@ import {
   TOOL_KINDS, previewType, programNumber, programRoute, readTextFile,
 } from '../utils';
 import DrawingPane from '../components/DrawingPane.vue';
+import { densityOf, formatWeight, materialLabel, weightGrams } from '../lib/step/material';
+import { measureMissingVolumes } from '../lib/step/volumes';
 import NewProgramDialog from '../components/NewProgramDialog.vue';
 import ProfileBadge from '../components/ProfileBadge.vue';
 
@@ -55,6 +57,22 @@ const selectedDrawing = ref<number | null>(null);
 const previewOpen = ref(localStorage.getItem('cnc_order_preview') !== '0');
 watch(previewOpen, (v) => localStorage.setItem('cnc_order_preview', v ? '1' : '0'));
 const wide = ref(window.matchMedia('(min-width: 1280px)').matches);
+
+// Volumen neuer/noch nie geöffneter 3D-Modelle im Hintergrund berechnen (fürs Gewicht in der Auftragsliste)
+watch(() => order.value?.attachments.map((a) => a.id).join(','), () => {
+  if (order.value) measureMissingVolumes(order.value.attachments);
+});
+
+/** Gewicht eines 3D-Modells mit dem aktuell eingetragenen Werkstoff */
+function modelWeight(a: Attachment): { text: string; title: string } | null {
+  if (!a.volume) return null;
+  const g = weightGrams(a.volume, densityOf(a.material, a.density, form.material));
+  const qty = form.quantity && form.quantity > 1 ? ` · ${form.quantity} Stk. = ${formatWeight(g * form.quantity)}` : '';
+  return {
+    text: `≈ ${formatWeight(g)}`,
+    title: `Gewicht aus dem 3D-Modell: ${(a.volume / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} cm³ × ${materialLabel(a.material, a.density, form.material)}${qty}`,
+  };
+}
 
 function applyOrder(o: Order, keepForm = false) {
   order.value = o;
@@ -442,6 +460,9 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
                 <select :value="a.kind" class="input !w-auto !py-1 !text-xs hidden sm:block" @change="changeKind(a, ($event.target as HTMLSelectElement).value as AttachmentKind)">
                   <option v-for="(label, key) in ATTACHMENT_KINDS" :key="key" :value="key">{{ label }}</option>
                 </select>
+                <span
+                  v-if="modelWeight(a)" class="text-xs font-semibold text-slate-600 tabular-nums whitespace-nowrap hidden sm:block" :title="modelWeight(a)!.title"
+                >{{ modelWeight(a)!.text }}</span>
                 <span class="text-xs text-slate-400 tabular-nums w-16 text-right hidden md:block">{{ formatSize(a.size) }}</span>
                 <span class="hidden lg:inline-flex items-center gap-1 text-xs text-slate-500 w-24"><ProfileBadge :profile="a.uploaded_by" />{{ formatDate(a.created_at) }}</span>
                 <div class="whitespace-nowrap">
@@ -493,7 +514,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
 
       <!-- Zeichnungsvorschau (breite Bildschirme) -->
       <aside v-if="wide && previewOpen && order.attachments.some((a) => previewType(a))" class="w-[44%] max-w-4xl shrink-0 border-l border-slate-200">
-        <DrawingPane v-model:selected="selectedDrawing" :attachments="order.attachments" :material="order.material" closable @close="previewOpen = false" />
+        <DrawingPane v-model:selected="selectedDrawing" :attachments="order.attachments" :material="form.material" closable @close="previewOpen = false" />
       </aside>
     </div>
 

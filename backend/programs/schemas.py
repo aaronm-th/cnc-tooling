@@ -46,6 +46,9 @@ class AttachmentOut(Schema):
     extension: str
     uploaded_by: Optional[ProfileRef]
     created_at: datetime
+    volume: Optional[float]
+    material: str
+    density: Optional[float]
 
 
 class OrderRef(Schema):

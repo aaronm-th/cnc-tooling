@@ -74,6 +74,11 @@ class Attachment(models.Model):
     content_type = models.CharField(max_length=100, blank=True)
     uploaded_by = models.ForeignKey(Profile, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
+    # 3D-Modelle: Volumen (mm³) rechnet der Browser beim ersten Öffnen aus (0 = kein geschlossener Körper).
+    # material: im Viewer gewählter Werkstoff ('' = aus dem Werkstoff des Auftrags, 'custom' = eigene Dichte in g/cm³)
+    volume = models.FloatField(null=True, blank=True)
+    material = models.CharField(max_length=20, blank=True)
+    density = models.FloatField(null=True, blank=True)
 
     class Meta:
         ordering = ['kind', 'name']

@@ -64,7 +64,8 @@ function openWindow() {
     <div class="flex-1 min-h-0 relative">
       <template v-if="current">
         <ModelViewer
-          v-if="previewType(current) === 'model'" :key="'m' + current.id" :url="apiService.attachmentUrl(current.id)" :name="current.name" :material="material"
+          v-if="previewType(current) === 'model'" :key="'m' + current.id" :url="apiService.attachmentUrl(current.id)" :name="current.name" :material="material" :attachment="current"
+          @updated="(u) => Object.assign(current!, u)"
           :dark="dark" class="absolute inset-0"
         />
         <iframe

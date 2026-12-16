@@ -134,6 +134,11 @@ export interface Attachment {
   extension: string;
   uploaded_by: Profile | null;
   created_at: string;
+  /** 3D-Modell: Volumen in mm³ (null = noch nicht berechnet, 0 = kein geschlossener Körper) */
+  volume: number | null;
+  /** im Viewer gewählter Werkstoff ('' = aus dem Auftrag, 'custom' = eigene Dichte) */
+  material: string;
+  density: number | null;
 }
 
 export interface OrderRef {
@@ -217,6 +222,8 @@ export interface OrderSummary {
   attachment_count: number;
   drawing_count: number;
   programs: { id: number; kind: ProgramKind; number: string; name: string; status: ProgramStatus; machine: MachineRef | null }[];
+  /** 3D-Modelle mit berechnetem Volumen */
+  models: { id: number; name: string; volume: number; material: string; density: number | null }[];
   updated_by: Profile | null;
   updated_at: string;
   created_at: string;

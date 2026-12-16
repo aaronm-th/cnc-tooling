@@ -40,3 +40,28 @@ export function guessMaterial(text: string | null | undefined): string {
   if (!t) return 'stahl';
   return PATTERNS.find(([, re]) => re.test(t))?.[0] ?? 'stahl';
 }
+
+/** Dichte (g/cm³) für ein Modell: gewählter Werkstoff, eigene Dichte oder aus dem Werkstoff des Auftrags geraten */
+export function densityOf(material: string, density: number | null, orderMaterial: string | null | undefined): number {
+  if (material === 'custom' && density) return density;
+  const id = MATERIALS.some((m) => m.id === material) ? material : guessMaterial(orderMaterial);
+  return MATERIALS.find((m) => m.id === id)!.density;
+}
+
+/** Werkstoff-Bezeichnung für Tooltips */
+export function materialLabel(material: string, density: number | null, orderMaterial: string | null | undefined): string {
+  if (material === 'custom' && density) return `eigene Dichte ${density.toLocaleString('de-DE')} g/cm³`;
+  const id = MATERIALS.some((m) => m.id === material) ? material : guessMaterial(orderMaterial);
+  const m = MATERIALS.find((x) => x.id === id)!;
+  return `${m.label} ${m.density.toLocaleString('de-DE')} g/cm³`;
+}
+
+/** Gewicht in g aus Volumen in mm³ */
+export const weightGrams = (volume: number, density: number) => (volume / 1000) * density;
+
+export function formatWeight(grams: number): string {
+  const f = (v: number, d: number) => v.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
+  if (grams < 1000) return `${f(grams, 1)} g`;
+  if (grams < 100000) return `${f(grams / 1000, 3)} kg`;
+  return `${f(grams / 1000, 1)} kg`;
+}

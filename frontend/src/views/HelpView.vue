@@ -65,7 +65,9 @@ const featureList = computed(() => {
           <b>Punkt–Punkt</b> – zwei Eckpunkte oder Punkte auf Kanten mit ΔX/ΔY/ΔZ.
           Unten links stehen Abmessungen, <b>Volumen, Oberfläche und Gewicht</b>: Der Werkstoff wird aus dem Feld „Werkstoff“ des Auftrags
           vorgeschlagen (z. B. 1.4301 → Edelstahl, AlMgSi1 → Aluminium, C45 → Stahl) und lässt sich dort umstellen oder mit eigener Dichte angeben.
-          Die Abweichung zum exakten CAD-Volumen liegt unter 0,2 %.
+          Die Abweichung zum exakten CAD-Volumen liegt unter 0,2 %. Das Gewicht steht auch am Anhang im Auftrag und in der Auftragsliste
+          (je Stück und mit der Stückzahl); die Werkstoffwahl im Viewer wird am Modell gespeichert. Das Volumen wird beim ersten Öffnen
+          des Auftrags im Hintergrund berechnet.
           Das Achsenkreuz unten rechts zeigt, wohin X, Y und Z in der aktuellen Ansicht zeigen (X rot, Y grün, Z blau) – danach richten sich ΔX/ΔY/ΔZ.
           Kanten werden blau hervorgehoben, sobald die Maus in ihrer Nähe ist – sie haben Vorrang vor der Fläche dahinter. Gemessen wird an den echten CAD-Flächen, nicht am Dreiecksnetz – die Werte sind exakt.
           Dazu Standardansichten, „Durchsichtig“ für innenliegende Bohrungen und ein Schnitt in X/Y/Z mit Schieberegler. Esc bricht eine Messung ab.

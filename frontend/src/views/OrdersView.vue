@@ -8,6 +8,7 @@ import type { OrderStatus, OrderSummary } from '../types';
 import { ORDER_STATUS, dueState, formatDate, formatDay, programNumber, programRoute } from '../utils';
 import NewOrderDialog from '../components/NewOrderDialog.vue';
 import ProfileBadge from '../components/ProfileBadge.vue';
+import { densityOf, formatWeight, materialLabel, weightGrams } from '../lib/step/material';
 
 const router = useRouter();
 const orders = ref<OrderSummary[]>([]);
@@ -19,6 +20,17 @@ const status = ref<'' | OrderStatus>((sessionStorage.getItem('cnc_order_status')
 const showNew = ref(false);
 const droppedFiles = ref<File[] | null>(null);
 const dragOver = ref(false);
+
+/** Gewicht je Stück aus den 3D-Modellen (bei mehreren Modellen: das erste, die anderen im Tooltip) */
+function orderWeight(o: OrderSummary): { text: string; total: string; title: string } | null {
+  if (!o.models.length) return null;
+  const rows = o.models.map((m) => ({ m, g: weightGrams(m.volume, densityOf(m.material, m.density, o.material)) }));
+  const [first] = rows;
+  const total = o.quantity && o.quantity > 1 ? `${o.quantity} Stk. = ${formatWeight(first.g * o.quantity)}` : '';
+  const title = rows.map((r) => `${r.m.name}: ${formatWeight(r.g)} (${materialLabel(r.m.material, r.m.density, o.material)})`).join('\n')
+    + (total ? `\n${total}` : '');
+  return { text: formatWeight(first.g) + (rows.length > 1 ? ` +${rows.length - 1}` : ''), total, title: `Gewicht je Stück aus dem 3D-Modell\n${title}` };
+}
 
 let timer: number | undefined;
 let req = 0;
@@ -131,6 +143,7 @@ function onDrop(e: DragEvent) {
             <th class="text-left font-semibold px-3 py-2">Teil</th>
             <th class="text-left font-semibold px-3 py-2 hidden md:table-cell">Programme</th>
             <th class="text-left font-semibold px-3 py-2 hidden lg:table-cell">Termin</th>
+            <th class="text-right font-semibold px-3 py-2 hidden lg:table-cell">Gewicht</th>
             <th class="text-left font-semibold px-3 py-2">Status</th>
             <th class="text-left font-semibold px-3 py-2 hidden sm:table-cell">Geändert</th>
             <th class="w-20"></th>
@@ -177,6 +190,12 @@ function onDrop(e: DragEvent) {
                 <CalendarClock class="h-3.5 w-3.5" />{{ formatDay(o.due_date) }}
               </span>
             </td>
+            <td class="px-3 py-2.5 hidden lg:table-cell align-top text-right whitespace-nowrap tabular-nums">
+              <template v-if="orderWeight(o)">
+                <div class="text-slate-700" :title="orderWeight(o)!.title">≈ {{ orderWeight(o)!.text }}</div>
+                <div v-if="orderWeight(o)!.total" class="text-[11px] text-slate-400">{{ orderWeight(o)!.total }}</div>
+              </template>
+            </td>
             <td class="px-3 py-2.5 align-top"><span class="chip" :class="ORDER_STATUS[o.status].cls">{{ ORDER_STATUS[o.status].label }}</span></td>
             <td class="px-3 py-2.5 hidden sm:table-cell align-top">
               <span class="inline-flex items-center gap-1.5 text-slate-600 whitespace-nowrap">
@@ -189,7 +208,7 @@ function onDrop(e: DragEvent) {
             </td>
           </tr>
           <tr v-if="!orders.length && !loading">
-            <td colspan="7" class="px-3 py-12 text-center text-slate-500">
+            <td colspan="8" class="px-3 py-12 text-center text-slate-500">
               <template v-if="q || machineId || status">Keine Aufträge gefunden.</template>
               <template v-else>
                 Noch keine Aufträge. Lege einen <button class="text-sky-700 font-semibold underline cursor-pointer" @click="showNew = true">neuen Auftrag</button> an

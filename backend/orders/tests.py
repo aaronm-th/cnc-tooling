@@ -71,6 +71,29 @@ class OrderApiTests(ApiTestCase):
         self.call('delete', f"/orders/attachments/{att['id']}/")
         self.assertFalse(stored.storage.exists(stored.name))
 
+    def test_model_volume_and_weight_data(self):
+        """Volumen und Werkstoffwahl eines 3D-Modells werden gespeichert und in der Auftragsliste mitgeliefert."""
+        order = self.create_order(material='1.4301')
+        [model] = self.upload(order['id'], 'Welle.step', b'ISO-10303-21;')
+        self.assertIsNone(model['volume'])
+        self.assertEqual(self.call('get', '/orders/')[0]['models'], [])
+        patched = self.call('patch', f'/orders/attachments/{model["id"]}/', {'volume': 145355.9})
+        self.assertEqual(patched['volume'], 145355.9)
+        self.assertEqual(patched['material'], '')
+        patched = self.call('patch', f'/orders/attachments/{model["id"]}/', {'material': 'custom', 'density': 7.2})
+        self.assertEqual((patched['material'], patched['density'], patched['volume']), ('custom', 7.2, 145355.9))
+        self.assertEqual(self.call('get', f'/orders/attachments/{model["id"]}/')['density'], 7.2)
+        [listed] = self.call('get', '/orders/')
+        self.assertEqual(listed['models'], [{'id': model['id'], 'name': 'Welle.step', 'volume': 145355.9, 'material': 'custom', 'density': 7.2}])
+        # kein geschlossener Körper (Volumen 0) erscheint nicht in der Liste
+        self.call('patch', f'/orders/attachments/{model["id"]}/', {'volume': 0})
+        self.assertEqual(self.call('get', '/orders/')[0]['models'], [])
+        # Wiederholauftrag übernimmt die Werte
+        self.call('patch', f'/orders/attachments/{model["id"]}/', {'volume': 1000})
+        repeated = self.call('post', f'/orders/{order["id"]}/repeat/', {})
+        self.assertEqual(repeated['attachments'][0]['volume'], 1000)
+        self.assertEqual(repeated['attachments'][0]['material'], 'custom')
+
     def test_upload_error_is_explained(self):
         """Kann die Datei nicht gespeichert werden, soll der Browser den Grund sehen statt nur „Serverfehler“."""
         order = self.create_order()

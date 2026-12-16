@@ -59,7 +59,9 @@ def list_orders(request, q: str = '', status: str = '', machine_id: Optional[int
         'id', 'order_id', 'kind', 'number', 'name', 'status', 'position',
         'machine__id', 'machine__name', 'machine__kind', 'machine__color')
     qs = (Order.objects.select_related('updated_by')
-          .prefetch_related(Prefetch('programs', queryset=programs))
+          .prefetch_related(Prefetch('programs', queryset=programs),
+                            Prefetch('attachments', queryset=Attachment.objects.filter(volume__gt=0).only(
+                                'id', 'order_id', 'name', 'volume', 'material', 'density'), to_attr='measured_models'))
           .annotate(attachment_count=Count('attachments', distinct=True),
                     drawing_count=Count('attachments', filter=Q(attachments__kind=Attachment.DRAWING), distinct=True)))
     term = q.strip()
@@ -157,7 +159,7 @@ def repeat_order(request, order_id: int, data: RepeatIn):
         # gleiche Datei, kein zweites Mal speichern – gelöscht wird sie erst, wenn kein Anhang sie mehr nutzt
         Attachment.objects.create(order=order, file=a.file.name, name=a.name, kind=a.kind,
                                   description=a.description, size=a.size, content_type=a.content_type,
-                                  uploaded_by=a.uploaded_by)
+                                  uploaded_by=a.uploaded_by, volume=a.volume, material=a.material, density=a.density)
     return _detail_qs().get(id=order.id)
 
 
@@ -198,8 +200,19 @@ def update_attachment(request, attachment_id: int, data: AttachmentPatch):
         attachment.description = data.description.strip()
     if data.name is not None:
         attachment.name = data.name.strip()
+    if data.volume is not None:
+        attachment.volume = data.volume
+    if data.material is not None:
+        attachment.material = data.material.strip()
+    if data.density is not None:
+        attachment.density = data.density
     attachment.save()
     return attachment
+
+
+@router.get("/attachments/{int:attachment_id}/", response=AttachmentOut)
+def get_attachment(request, attachment_id: int):
+    return get_object_or_404(Attachment.objects.select_related('uploaded_by'), id=attachment_id)
 
 
 @router.delete("/attachments/{int:attachment_id}/")

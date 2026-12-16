@@ -15,14 +15,18 @@ import {
 } from '../lib/step/geometry';
 import { loadModel, type Model } from '../lib/step/load';
 import { formatOf } from '../lib/step/parse';
-import { MATERIALS, guessMaterial } from '../lib/step/material';
+import { MATERIALS, densityOf, formatWeight, guessMaterial, weightGrams } from '../lib/step/material';
+import { apiService } from '../services/api';
+import type { Attachment } from '../types';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 // material: Werkstoff aus dem Auftrag (Freitext) – daraus wird die Dichte fürs Gewicht vorgeschlagen
-const props = defineProps<{ url: string; name: string; dark?: boolean; material?: string }>();
+// attachment: der Anhang dazu – Volumen und Werkstoffwahl werden dort gespeichert (für das Gewicht in der Auftragsliste)
+const props = defineProps<{ url: string; name: string; dark?: boolean; material?: string; attachment?: Attachment | null }>();
+const emit = defineEmits<{ (e: 'updated', a: Attachment): void }>();
 
 type Tool = 'orbit' | 'diameter' | 'distance' | 'points';
 const TOOLS: { id: Tool; label: string; title: string; icon: unknown }[] = [
@@ -560,25 +564,39 @@ const dims = computed(() => {
   return [0, 1, 2].map((k) => b.max[k] - b.min[k]);
 });
 // --- Volumen & Gewicht
-// gewählter Werkstoff je Modell merken; ohne Wahl aus dem Werkstoff des Auftrags raten
-const matKey = computed(() => `cnc_model_material:${props.url}`);
-const saved = localStorage.getItem(matKey.value) ?? '';
-const materialId = ref(saved.startsWith('custom:') ? 'custom' : MATERIALS.some((m) => m.id === saved) ? saved : guessMaterial(props.material));
-const customDensity = ref(saved.startsWith('custom:') ? parseFloat(saved.slice(7)) || 7.85 : 7.85);
-watch([materialId, customDensity], ([id, d]) => localStorage.setItem(matKey.value, id === 'custom' ? `custom:${d}` : id));
-const density = computed(() => (materialId.value === 'custom' ? customDensity.value : MATERIALS.find((m) => m.id === materialId.value)!.density));
+// gewählter Werkstoff wird am Anhang gespeichert; ohne Wahl aus dem Werkstoff des Auftrags raten
+const savedMat = props.attachment?.material ?? '';
+const materialId = ref(savedMat === 'custom' || MATERIALS.some((m) => m.id === savedMat) ? savedMat : guessMaterial(props.material));
+const customDensity = ref(props.attachment?.density ?? 7.85);
+let saveTimer = 0;
+watch([materialId, customDensity], ([id, d]) => {
+  const a = props.attachment;
+  if (!a || (id === 'custom' && !(d > 0))) return;
+  clearTimeout(saveTimer);
+  // kurz warten: beim Tippen der Dichte nicht jeden Tastendruck speichern
+  saveTimer = window.setTimeout(async () => {
+    try {
+      emit('updated', await apiService.updateAttachment(a.id, id === 'custom' ? { material: 'custom', density: d } : { material: id }));
+    } catch { /* Anzeige stimmt trotzdem, nur die Liste kennt die Wahl nicht */ }
+  }, 600);
+});
+const density = computed(() => densityOf(materialId.value, customDensity.value, props.material));
+/** Volumen am Anhang speichern, wenn es dort noch fehlt oder abweicht */
+async function saveVolume(m: Model) {
+  const a = props.attachment;
+  const v = m.volume ?? 0;
+  if (!a || (a.volume != null && Math.abs(a.volume - v) <= 1e-6 * v)) return;
+  try {
+    emit('updated', await apiService.updateAttachment(a.id, { volume: v }));
+  } catch { /* nicht schlimm: wird beim nächsten Öffnen erneut versucht */ }
+}
 const fmtNum = (v: number, digits: number) => v.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const massText = computed(() => {
   const m = model.value;
   if (!m) return null;
   const area = `${fmtNum(m.area / 100, 2)} cm²`;
   if (m.volume == null) return { volume: null, area, weight: '' };
-  const grams = (m.volume / 1000) * (density.value || 0);
-  return {
-    volume: `${fmtNum(m.volume / 1000, 2)} cm³`,
-    area,
-    weight: grams < 1000 ? `${fmtNum(grams, 1)} g` : `${fmtNum(grams / 1000, 3)} kg`,
-  };
+  return { volume: `${fmtNum(m.volume / 1000, 2)} cm³`, area, weight: formatWeight(weightGrams(m.volume, density.value || 0)) };
 });
 
 const stats = computed(() => {
@@ -606,6 +624,7 @@ async function load() {
     model.value = m;
     status.value = 'ready';
     buildModel(m);
+    saveVolume(m);
   } catch (e) {
     status.value = 'error';
     error.value = e instanceof Error ? e.message : String(e);

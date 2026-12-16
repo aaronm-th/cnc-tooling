@@ -1,16 +1,26 @@
 <script setup lang="ts">
 // 3D-Modell eines Auftrags im eigenen Fenster (z. B. auf dem zweiten Bildschirm)
-import { computed, onBeforeUnmount, onMounted } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { ArrowLeft, Download } from 'lucide-vue-next';
 import ModelViewer from '../components/ModelViewer.vue';
 import { apiService } from '../services/api';
+import type { Attachment } from '../types';
 
 const props = defineProps<{ id: number }>();
 const route = useRoute();
 const name = computed(() => String(route.query.name ?? 'modell.step'));
 const material = computed(() => (route.query.material ? String(route.query.material) : ''));
-onMounted(() => (document.title = `${name.value} – CNC-Werkstatt`));
+// Anhang laden: gespeicherte Werkstoffwahl und Volumen
+const attachment = ref<Attachment | null>(null);
+const ready = ref(false);
+onMounted(async () => {
+  document.title = `${name.value} – CNC-Werkstatt`;
+  try {
+    attachment.value = await apiService.getAttachment(props.id);
+  } catch { /* Ansicht geht auch ohne */ }
+  ready.value = true;
+});
 onBeforeUnmount(() => (document.title = 'CNC-Werkstatt'));
 </script>
 
@@ -22,7 +32,10 @@ onBeforeUnmount(() => (document.title = 'CNC-Werkstatt'));
       <a :href="apiService.attachmentUrl(props.id, true)" class="btn-ghost !py-1 !text-xs"><Download class="h-4 w-4" /> Herunterladen</a>
     </div>
     <div class="flex-1 min-h-0 relative">
-      <ModelViewer :url="apiService.attachmentUrl(props.id)" :name="name" :material="material" class="absolute inset-0" />
+      <ModelViewer
+        v-if="ready" :url="apiService.attachmentUrl(props.id)" :name="name" :material="material" :attachment="attachment" class="absolute inset-0"
+        @updated="(u) => (attachment = u)"
+      />
     </div>
   </div>
 </template>

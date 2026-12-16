@@ -30,6 +30,15 @@ class ProgramMini(Schema):
     machine: Optional[MachineRef]
 
 
+class ModelVolume(Schema):
+    """3D-Modell mit bekanntem Volumen – fürs Gewicht in der Auftragsliste"""
+    id: int
+    name: str
+    volume: float
+    material: str
+    density: Optional[float]
+
+
 class OrderSummaryOut(Schema):
     id: int
     number: str
@@ -44,6 +53,7 @@ class OrderSummaryOut(Schema):
     attachment_count: int
     drawing_count: int
     programs: List[ProgramMini]
+    models: List[ModelVolume] = Field(..., alias='measured_models')
     updated_by: Optional[ProfileRef]
     updated_at: datetime
     created_at: datetime
@@ -82,3 +92,6 @@ class AttachmentPatch(Schema):
     kind: Optional[str] = None
     description: Optional[str] = Field(None, max_length=200)
     name: Optional[str] = Field(None, min_length=1, max_length=200)
+    volume: Optional[float] = Field(None, ge=0)
+    material: Optional[str] = Field(None, max_length=20)
+    density: Optional[float] = Field(None, gt=0, le=30)

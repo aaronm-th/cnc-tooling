@@ -115,7 +115,13 @@ export const apiService = {
     });
     return res.data;
   },
-  async updateAttachment(id: number, data: { kind?: AttachmentKind; description?: string; name?: string }): Promise<Attachment> {
+  async getAttachment(id: number): Promise<Attachment> {
+    return (await api.get(`/orders/attachments/${id}/`)).data;
+  },
+  async updateAttachment(
+    id: number,
+    data: { kind?: AttachmentKind; description?: string; name?: string; volume?: number; material?: string; density?: number },
+  ): Promise<Attachment> {
     return (await api.patch(`/orders/attachments/${id}/`, data)).data;
   },
   async deleteAttachment(id: number): Promise<void> {
