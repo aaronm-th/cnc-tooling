@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 3D-Ansicht für STEP/IGES mit Messwerkzeugen (Durchmesser/Radius, Abstand, Punkt–Punkt)
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, markRaw, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh';
@@ -405,7 +405,8 @@ function addMeasurement(m: Measurement) {
   }
   group.traverse((o) => (o.raycast = () => {}));
   content.add(group);
-  measurements.value.unshift({ id: nextId++, m, group });
+  // markRaw: sonst liefert die reaktive Liste einen Proxy, den content.remove() nicht wiederfindet
+  measurements.value.unshift({ id: nextId++, m, group: markRaw(group) });
   hint.value = '';
   requestRender();
 }
@@ -415,7 +416,12 @@ function removeMeasurement(id: number) {
   if (i < 0) return;
   const { group } = measurements.value[i];
   content.remove(group);
-  group.traverse((o) => { if (o instanceof THREE.Line || o instanceof THREE.Points) o.geometry.dispose(); });
+  group.traverse((o) => {
+    if (o instanceof THREE.Line || o instanceof THREE.Points) {
+      o.geometry.dispose();
+      (o.material as THREE.Material).dispose();
+    }
+  });
   measurements.value.splice(i, 1);
   requestRender();
 }
