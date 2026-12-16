@@ -131,6 +131,11 @@ const featureList = computed(() => {
         Polarkoordinaten-Interpolation (G12.1/G13.1, X als Durchmesser, C als virtuelle Achse in mm) und Zylinderinterpolation (G7.1 C&lt;Radius&gt;, C in Grad) werden gerechnet.
         Dafür gibt es die Ansichten <b>Stirnseite</b>, <b>Mantel</b> (abgewickelt) und <b>3D</b>. Welche Achse die C-Achse ist, kommt aus den Achsen der Maschine (Art „Rundachse Hauptspindel“).
         Gefräste Konturen erscheinen als Bahnen, der Abtrag bleibt beim Drehen eine Näherung im X/Z-Schnitt.</p>
+      <p><b>Fertigteil (3D-Modell):</b> Liegt am Auftrag ein STEP-/IGES-Modell, zeigt die Simulation es als grüne Kontur – so sieht man,
+        ob die Bahnen das Fertigteil treffen oder Aufmaß stehen bleibt. Beim Drehen ist es der Schnitt durch die Drehachse: Die Achse wird
+        aus dem Modell erkannt, Z0 liegt an der rechten Planfläche; für die zweite Seite „Teil umgedreht“ anhaken, in der Gegenspindel wird
+        es automatisch umgedreht. Beim Fräsen unter „Modell“ einstellen, welche Modellachse nach oben zeigt und wo am Modell der
+        Nullpunkt liegt (z. B. links vorne oben oder Mitte oben), dazu ein Versatz. Die Einstellung wird mit dem Programm gespeichert.</p>
       <p><b>Gegenspindel:</b> Ein M-Code mit der Wirkung „Gegenspindel wählen“ schaltet die Simulation auf das Werkstück in der Gegenspindel um („Hauptspindel wählen“ zurück).
         Die Achse mit der Art „Verfahrachse Gegenspindel“ bewegt das Gegenspindelfutter; ihr Wert gilt als Lage der Futter-Stirnseite in Z der Hauptspindel und wird in der Drehansicht mitgezeichnet.
         Die Teillänge kommt aus dem letzten Abstechschnitt. Im Viewer lässt sich zwischen Haupt- und Gegenspindel umschalten, beim Abspielen wechselt die Ansicht automatisch.

@@ -91,7 +91,8 @@ class ToolingMigrationTests(TransactionTestCase):
         drill = Tool.objects.get(number=3)
         self.assertTrue(drill.live)
         self.assertEqual(drill.catalog.diameter, 5)
-        from programs.models import Program
+        # Modell im Stand nach der Migration (spätere Felder gibt es in dieser Datenbank noch nicht)
+        Program = executor.loader.project_state(self.after).apps.get_model('programs', 'Program')
         tooling = Program.objects.get(id=p.id).tooling
         self.assertEqual([(s['number'], s['offset']) for s in tooling], [(1, 1), (3, 3), (7, 7)])
         self.assertEqual(tooling[1]['catalog_id'], drill.catalog_id)

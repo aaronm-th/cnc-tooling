@@ -46,6 +46,8 @@ def _apply_meta(program: Program, data) -> None:
     if data.position is not None:
         program.position = data.position
     program.stock = data.stock.dict()
+    if data.part is not None:
+        program.part = data.part.dict()
     program.notes = data.notes
     if data.tooling is not None:
         program.tooling = _tooling(data.tooling)
@@ -188,6 +190,8 @@ def copy_program(source: Program, order: Order, profile: Optional[Profile], *, n
         order=order, position=source.position if order.id != source.order_id else next_position(order),
         kind=source.kind, number=number, name=name[:150], machine=source.machine, status=status,
         stock=source.stock, code=source.code, sheet=source.sheet, notes=source.notes, tooling=source.tooling,
+        # anderer Auftrag (Wiederholauftrag): eigene Anhänge -> Modell wieder automatisch wählen
+        part=source.part if order.id == source.order_id else {**source.part, 'attachment_id': None},
         created_by=profile, updated_by=profile,
     )
     Revision.objects.create(program=copy, version=1, code=copy.code,

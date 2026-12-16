@@ -19,6 +19,9 @@ import RevisionsPanel from '../components/RevisionsPanel.vue';
 import SetupSheet from '../components/SetupSheet.vue';
 import Modal from '../components/Modal.vue';
 import ToolingEditor from '../components/ToolingEditor.vue';
+import PartMenu from '../components/PartMenu.vue';
+import { defaultPartSetup } from '../lib/step/placement';
+import { usePart } from '../lib/step/usePart';
 
 const props = defineProps<{ id: number }>();
 const router = useRouter();
@@ -28,7 +31,7 @@ const loadError = ref('');
 const code = ref('');
 const meta = reactive<ProgramMeta>({
   number: '', name: '', machine_id: null, status: 'draft',
-  stock: { shape: 'cylinder', d: 50, l: 80, w: 100, h: 60, t: 30, f: 0, x0: 0, y0: 0 }, notes: '', tooling: [],
+  stock: { shape: 'cylinder', d: 50, l: 80, w: 100, h: 60, t: 30, f: 0, x0: 0, y0: 0 }, part: defaultPartSetup(), notes: '', tooling: [],
 });
 const saved = ref({ code: '', meta: '' });
 const saving = ref(false);
@@ -56,7 +59,8 @@ function applyProgram(p: Program) {
   program.value = p;
   code.value = p.code;
   Object.assign(meta, {
-    number: p.number, name: p.name, machine_id: p.machine?.id ?? null, status: p.status, stock: { ...p.stock }, notes: p.notes,
+    number: p.number, name: p.name, machine_id: p.machine?.id ?? null, status: p.status, stock: { ...p.stock },
+    part: { ...defaultPartSetup(), ...p.part }, notes: p.notes,
     tooling: p.tooling.map((t) => ({ ...t })),
   });
   saved.value = { code: p.code, meta: JSON.stringify(meta) };
@@ -106,6 +110,10 @@ const options = computed<(InterpretOptions & { home: [number, number, number] })
   };
 });
 const { toolpath, busy } = useToolpath(code, options);
+
+// --- 3D-Modell des Auftrags als Fertigteil in der Simulation
+const partSetup = computed(() => meta.part);
+const part = usePart(computed(() => program.value?.order.attachments ?? []), partSetup, kind);
 const diagnostics = computed(() => toolpath.value?.diagnostics ?? []);
 const counts = computed(() => {
   const c = { error: 0, warning: 0, info: 0 };
@@ -400,9 +408,13 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
             <DrawingPane v-model:selected="selectedDrawing" :attachments="program.order.attachments" :order-id="program.order.id" :material="program.order.material_ref" dark />
           </div>
           <PathViewer
-            ref="viewer" :toolpath="toolpath" :stock="meta.stock" :tools="toolList" :cursor-line="cursorLine"
+            ref="viewer" :toolpath="toolpath" :stock="meta.stock" :tools="toolList" :cursor-line="cursorLine" :part="part.part.value"
             @play-line="playLine = $event" @pick="onPick"
           >
+            <PartMenu
+              v-if="meta.part" v-model:setup="meta.part" :kind="kind" :models="part.models.value" :attachment="part.attachment.value"
+              :geometry="part.geometry.value" :loading="part.loading.value" :error="part.error.value"
+            />
             <button class="viewer-action" title="Simulation bis zur Cursorzeile im Editor" @click="viewer?.runToLine(cursorLine)">
               <Target class="h-3.5 w-3.5" /> Bis Zeile {{ cursorLine + 1 }}
             </button>

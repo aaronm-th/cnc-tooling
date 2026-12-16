@@ -91,6 +91,25 @@ class ProgramApiTests(ApiTestCase):
         self.machine.delete()
         self.assertEqual(Program.objects.filter(machine__isnull=True).count(), 2)
 
+    def test_part_setup_saved_and_copied(self):
+        """Lage des 3D-Modells in der Simulation: gespeichert, beim Kopieren übernommen, im Wiederholauftrag automatisch"""
+        p = self.create()
+        self.assertEqual((p['part']['attachment_id'], p['part']['show'], p['part']['ref_z']), (None, True, 'max'))
+        part = {**p['part'], 'attachment_id': 5, 'flip': True, 'turn': 90, 'dz': -1.5}
+        payload = {**p, 'machine_id': self.machine.id, 'base_version': 1, 'profile_id': self.profile.id, 'part': part}
+        updated = self.call('put', f"/programs/{p['id']}/", payload)
+        self.assertEqual((updated['part']['flip'], updated['part']['turn'], updated['part']['dz']), (True, 90, -1.5))
+        # ohne part (z. B. ältere Oberfläche) bleibt die Einstellung
+        payload = {**payload, 'base_version': updated['version'], 'name': 'Welle 2'}
+        del payload['part']
+        self.assertTrue(self.call('put', f"/programs/{p['id']}/", payload)['part']['flip'])
+        self.call('put', f"/programs/{p['id']}/", {**payload, 'part': {**part, 'up': 'quer'}}, status=422)
+        copy = self.call('post', f"/programs/{p['id']}/duplicate/", {'profile_id': self.profile.id})
+        self.assertEqual(copy['part']['attachment_id'], 5)
+        repeated = self.call('post', f'/orders/{self.order.id}/repeat/', {})
+        program = self.call('get', f"/programs/{repeated['programs'][0]['id']}/")
+        self.assertEqual((program['part']['attachment_id'], program['part']['flip']), (None, True))
+
     def test_template_uses_order_data(self):
         self.machine.template = 'O{nummer} ({teil})\n({auftrag} {teilenummer} {material})'
         self.machine.save()

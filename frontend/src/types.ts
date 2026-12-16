@@ -1,5 +1,8 @@
 import type { Sheet } from './lib/mazatrol';
 import type { MachineAxis, MachineCode, MachineFeatures } from './lib/gcode/machine';
+import type { PartSetup } from './lib/step/placement';
+
+export type { PartSetup };
 
 export interface Profile {
   id: number;
@@ -195,6 +198,8 @@ export interface ProgramSummary {
 
 export interface Program extends ProgramSummary {
   stock: Stock;
+  /** Lage des 3D-Modells aus dem Auftrag in der Simulation */
+  part: PartSetup;
   code: string;
   sheet: Sheet;
   notes: string;
@@ -208,6 +213,8 @@ export interface ProgramMeta {
   machine_id: number | null;
   status: ProgramStatus;
   stock: Stock;
+  /** fehlt = nicht ändern */
+  part?: PartSetup;
   notes: string;
   /** fehlt = Rüstplan nicht ändern */
   tooling?: ToolSlot[];

@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Any, List, Optional
+from typing import Any, List, Literal, Optional
 
 from ninja import Field, Schema
 
@@ -14,6 +14,21 @@ class Stock(Schema):
     f: float = 0.0           # Planzugabe vor Z0 (Drehen)
     x0: float = 0.0          # Lage der Rohteilecke (Fräsen)
     y0: float = 0.0
+
+
+class PartSetup(Schema):
+    """Lage des 3D-Modells in der Simulation"""
+    attachment_id: Optional[int] = None  # None = erstes 3D-Modell des Auftrags
+    show: bool = True
+    flip: bool = False                   # Drehen: Teil umgedreht
+    up: Literal['+z', '-z', '+y', '-y', '+x', '-x'] = '+z'  # Fräsen: Modellachse nach oben
+    turn: float = Field(0, ge=-360, le=360)  # Drehung um Z bzw. um die Drehachse
+    ref_x: Literal['min', 'center', 'max'] = 'min'
+    ref_y: Literal['min', 'center', 'max'] = 'min'
+    ref_z: Literal['min', 'center', 'max'] = 'max'
+    dx: float = Field(0, ge=-10000, le=10000)
+    dy: float = Field(0, ge=-10000, le=10000)
+    dz: float = Field(0, ge=-10000, le=10000)
 
 
 class Sheet(Schema):
@@ -97,6 +112,7 @@ class ProgramMeta(Schema):
     status: str = 'draft'
     position: Optional[int] = None
     stock: Stock = Stock()
+    part: Optional[PartSetup] = None  # None = nicht ändern
     notes: str = ''
     tooling: Optional[List[ToolSlot]] = None  # None = Rüstplan nicht ändern
 
@@ -138,6 +154,7 @@ class ProgramSummaryOut(Schema):
 
 class ProgramOut(ProgramSummaryOut):
     stock: Stock
+    part: PartSetup
     code: str
     sheet: Sheet
     notes: str

@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Crosshair, Eye, EyeOff, Layers, Pause, Play, SkipBack, SkipForward, StepBack, StepForward } from 'lucide-vue-next';
 import { SEGF_MILL, SEGF_SUB, SEG_DWELL, SEG_RAPID, type ToolInfo, type Toolpath } from '../lib/gcode/types';
 import type { Stock } from '../types';
+import type { PartGeometry } from '../lib/step/placement';
 import { formatDuration } from '../utils';
 
 const props = defineProps<{
@@ -13,6 +14,8 @@ const props = defineProps<{
   tools: ToolInfo[];
   /** Zeile (0-basiert), auf der der Cursor im Editor steht */
   cursorLine: number;
+  /** Fertigteil aus dem 3D-Modell des Auftrags (Kanten, beim Drehen der Achsschnitt) */
+  part?: PartGeometry | null;
 }>();
 const emit = defineEmits<{
   (e: 'playLine', line: number): void;
@@ -107,6 +110,9 @@ let dirty = true;
 let raf = 0;
 let lastFrame = 0;
 
+// Fertigteil (3D-Modell) als Linien
+let partPath: Path2D | null = null;
+
 // ---------------------------------------------------------------- Projektion
 
 function project(x: number, y: number, z: number): [number, number] {
@@ -136,6 +142,7 @@ function rebuild() {
   chunks = [];
   if (!tp) {
     proj = new Float32Array(0);
+    buildPart();
     dirty = true;
     return;
   }
@@ -151,6 +158,7 @@ function rebuild() {
     if (!onSpindle(k)) proj[k * 4] = NaN;
   }
   buildId++;
+  buildPart();
   const tools = [...new Set(tp.tool)].sort((a, b) => a - b);
   toolColors = new Map(tools.map((t, i) => [t, PALETTE[i % PALETTE.length]]));
   for (let s = 0; s < n; s += CHUNK) {
@@ -158,6 +166,54 @@ function rebuild() {
     chunks.push({ start: s, end: e, ...buildPaths(s, e) });
   }
   dirty = true;
+}
+
+/** Fertigteil an der Gegenspindel: umgedreht, Z0 an der früheren Abstichseite */
+function partPoint(x: number, y: number, z: number): [number, number, number] {
+  if (spindle.value !== 'sub' || !props.part) return [x, y, z];
+  return [x, -y, props.part.box.min[2] - z];
+}
+
+/** Linien des Fertigteils für die aktuelle Ansicht: Drehansicht = Achsschnitt, sonst die CAD-Kanten */
+function buildPart() {
+  const g = props.part;
+  partPath = null;
+  if (!g) return;
+  const p = new Path2D();
+  if (view.value === 'XZ' && g.section) {
+    const S = g.section;
+    for (let i = 0; i < S.length; i += 4) {
+      const [, , za] = partPoint(S[i + 1], 0, S[i]);
+      const [, , zb] = partPoint(S[i + 3], 0, S[i + 2]);
+      p.moveTo(za, S[i + 1]);
+      p.lineTo(zb, S[i + 3]);
+    }
+  } else {
+    const E = g.edges;
+    const seam = Math.PI * mantleR();
+    for (let i = 0; i < E.length; i += 6) {
+      const a = project(...partPoint(E[i], E[i + 1], E[i + 2]));
+      const b = project(...partPoint(E[i + 3], E[i + 4], E[i + 5]));
+      if (view.value === 'MANTLE' && Math.abs(b[1] - a[1]) > seam) continue;
+      p.moveTo(a[0], a[1]);
+      p.lineTo(b[0], b[1]);
+    }
+  }
+  partPath = p;
+}
+
+function drawPart(c: CanvasRenderingContext2D, px: number) {
+  if (!partPath) return;
+  c.setLineDash([]);
+  c.lineJoin = 'round';
+  if (view.value === 'XZ') {
+    c.strokeStyle = '#34d399';
+    c.lineWidth = 1.8 * px;
+  } else {
+    c.strokeStyle = 'rgba(52,211,153,0.8)';
+    c.lineWidth = 1.2 * px;
+  }
+  c.stroke(partPath);
 }
 
 /** Vorschubsegment mit echter Länge (im Raum), das nur in der Projektion zum Punkt wird */
@@ -224,6 +280,12 @@ function fit() {
   }
   needsFit = false;
   const boxes = [stockBounds()];
+  if (props.part) {
+    const b = props.part.box;
+    const lo = partPoint(b.min[0], b.min[1], b.min[2]), hi = partPoint(b.max[0], b.max[1], b.max[2]);
+    boxes.push({ min: [Math.min(lo[0], hi[0]), Math.min(lo[1], hi[1]), Math.min(lo[2], hi[2])],
+                 max: [Math.max(lo[0], hi[0]), Math.max(lo[1], hi[1]), Math.max(lo[2], hi[2])] });
+  }
   const tp = props.toolpath;
   if (tp?.feedBounds) boxes.push(tp.feedBounds);
   else if (tp?.bounds) boxes.push(tp.bounds);
@@ -594,6 +656,7 @@ function draw() {
     }
   }
   drawStockOutline(c, px);
+  drawPart(c, px);
 
   if (tp && tp.count) {
     c.lineJoin = 'round';
@@ -1045,6 +1108,13 @@ watch(view, () => {
   requestFrame();
 });
 watch(() => props.stock, () => { invalidateMaterial(); requestFrame(); }, { deep: true });
+watch(() => props.part, (g, old) => {
+  buildPart();
+  // erstes Laden: Modell mit ins Bild nehmen
+  if (g && !old) fit();
+  dirty = true;
+  requestFrame();
+});
 watch(() => props.tools, () => { invalidateMaterial(); requestFrame(); }, { deep: true });
 watch(showMaterial, () => { invalidateMaterial(); requestFrame(); });
 watch([() => props.cursorLine, showRapid], () => {

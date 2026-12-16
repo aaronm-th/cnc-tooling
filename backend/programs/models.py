@@ -42,6 +42,8 @@ class Program(models.Model):
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=DRAFT)
     # Rohteil für die Simulation: shape = cylinder (d, l) oder box (w, h, t)
     stock = models.JSONField('Rohteil', default=default_stock)
+    # Lage des 3D-Modells aus dem Auftrag in der Simulation (siehe frontend/src/lib/step/placement.ts); {} = automatisch
+    part = models.JSONField('3D-Modell in der Simulation', default=dict, blank=True, db_default={})
     code = models.TextField('NC-Code', blank=True)
     # Mazatrol-Einrichteblatt: {'units': [...]} – siehe frontend/src/lib/mazatrol.ts
     sheet = models.JSONField('Einrichteblatt', default=default_sheet, blank=True)

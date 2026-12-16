@@ -38,6 +38,10 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
   Klick auf eine Bahn springt in den Code. Drehen als X/Z-Schnitt mit Materialabtrag, Fräsen von oben (Tiefe als Grauwert),
   von vorne/seitlich und in 3D. Fanuc-Drehzyklen G70–G76, G90/G92/G94 (System A) bzw. G77/G78/G79 (System B),
   Bohrzyklen G81–G89
+- **Fertigteil aus dem 3D-Modell in der Simulation**: Das STEP-Modell des Auftrags erscheint als grüne Kontur – beim Drehen
+  als Schnitt durch die Drehachse (Achse wird aus den Zylinderflächen erkannt, Z0 an der rechten Planfläche, „Teil umgedreht“
+  für die zweite Seite, Gegenspindel automatisch gespiegelt), sonst als CAD-Kanten. Beim Fräsen wählbar: welche Modellachse
+  oben ist, Drehung um Z und Nullpunkt (Ecke/Mitte, oben/unten) plus Versatz. Die Einstellung wird am Programm gespeichert
 - **Laufzeit-Schätzung** (gesamt, je Werkzeug), Verfahrwege, Bearbeitungsbereich
 - **Versionen**: jede Speicherung mit Codeänderung wird aufgehoben, Vergleich (Diff) mit dem aktuellen Stand, zurückholen;
   Schutz vor gegenseitigem Überschreiben, wenn zwei Leute gleichzeitig dasselbe Programm bearbeiten
