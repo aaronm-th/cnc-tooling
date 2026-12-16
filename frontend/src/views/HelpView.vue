@@ -63,6 +63,7 @@ const featureList = computed(() => {
           <b>Abstand</b> – zwei Flächen, Kanten, Bohrungen oder Ecken nacheinander anklicken (Fläche–Fläche, Kante–Kante, Achsabstand,
           Kreismitte–Kante, Achse–Fläche, Bohrungstiefe, Winkel);
           <b>Punkt–Punkt</b> – zwei Eckpunkte oder Punkte auf Kanten mit ΔX/ΔY/ΔZ.
+          Das Achsenkreuz unten rechts zeigt, wohin X, Y und Z in der aktuellen Ansicht zeigen (X rot, Y grün, Z blau) – danach richten sich ΔX/ΔY/ΔZ.
           Kanten werden blau hervorgehoben, sobald die Maus in ihrer Nähe ist – sie haben Vorrang vor der Fläche dahinter. Gemessen wird an den echten CAD-Flächen, nicht am Dreiecksnetz – die Werte sind exakt.
           Dazu Standardansichten, „Durchsichtig“ für innenliegende Bohrungen und ein Schnitt in X/Y/Z mit Schieberegler. Esc bricht eine Messung ab.
           Die Vorschau neben dem Auftrag lässt sich mit dem X schließen und über „Vorschau einblenden“ oder das Auge am Anhang wieder öffnen.</li>

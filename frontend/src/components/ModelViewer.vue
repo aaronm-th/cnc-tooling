@@ -55,6 +55,13 @@ const model = shallowRef<Model | null>(null);
 interface Shown { id: number; m: Measurement; group: THREE.Group }
 const measurements = ref<Shown[]>([]);
 const labels = ref<{ id: number; x: number; y: number; text: string; visible: boolean }[]>([]);
+// Achsenkreuz unten rechts: Richtung von X/Y/Z in der aktuellen Ansicht (hinten liegende Achsen zuerst zeichnen)
+const GIZMO_AXES = [
+  { name: 'X', dir: new THREE.Vector3(1, 0, 0), color: '#ef4444' },
+  { name: 'Y', dir: new THREE.Vector3(0, 1, 0), color: '#22c55e' },
+  { name: 'Z', dir: new THREE.Vector3(0, 0, 1), color: '#3b82f6' },
+];
+const gizmo = ref<{ name: string; color: string; x: number; y: number; lx: number; ly: number; depth: number }[]>([]);
 let nextId = 1;
 
 // --- three.js (bewusst nicht reaktiv)
@@ -100,6 +107,7 @@ function requestRender() {
     if (!renderer) return;
     renderer.render(scene, camera);
     updateLabels();
+    updateGizmo();
   });
 }
 
@@ -525,6 +533,15 @@ function clearMeasurements() {
   for (const x of [...measurements.value]) removeMeasurement(x.id);
 }
 
+function updateGizmo() {
+  const L = 28;
+  gizmo.value = GIZMO_AXES.map((a) => {
+    const v = a.dir.clone().transformDirection(camera.matrixWorldInverse);
+    const k = (L + 9) / L;
+    return { name: a.name, color: a.color, x: v.x * L, y: -v.y * L, lx: v.x * L * k, ly: -v.y * L * k, depth: v.z };
+  }).sort((p, q) => p.depth - q.depth);
+}
+
 function updateLabels() {
   const el = renderer?.domElement;
   if (!el) return;
@@ -678,7 +695,17 @@ const fmtDim = (v: number) => fmt(v, 2);
         </div>
         <div class="opacity-70">{{ stats }}</div>
       </div>
-      <!-- Achsenkreuz-Legende -->
+      <!-- Achsenkreuz: zeigt, wohin X/Y/Z (und damit ΔX/ΔY/ΔZ) in der aktuellen Ansicht zeigen -->
+      <svg class="absolute bottom-6 right-3 pointer-events-none" width="96" height="96" viewBox="-48 -48 96 96" aria-label="Koordinatensystem">
+        <circle r="5" :fill="dark ? '#334155' : '#ffffff'" :stroke="dark ? '#64748b' : '#94a3b8'" stroke-width="1" />
+        <g v-for="a in gizmo" :key="a.name" :opacity="a.depth < -0.3 ? 0.45 : 1">
+          <line x1="0" y1="0" :x2="a.x" :y2="a.y" :stroke="a.color" stroke-width="3" stroke-linecap="round" />
+          <circle :cx="a.lx" :cy="a.ly" r="7" :fill="a.color" />
+          <text
+            :x="a.lx" :y="a.ly" dy="0.35em" text-anchor="middle" font-size="9" font-weight="700" fill="#fff"
+          >{{ a.name }}</text>
+        </g>
+      </svg>
       <div class="absolute bottom-2 right-2 text-[10px] opacity-60 pointer-events-none hidden sm:block">Doppelklick: Drehpunkt · Esc: Messen beenden</div>
     </template>
   </div>
