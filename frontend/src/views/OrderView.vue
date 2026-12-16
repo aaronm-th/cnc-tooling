@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRouter } from 'vue-router';
 import {
-  ArrowDown, ArrowLeft, ArrowUp, Copy, Download, Eye, FileCode2, FileSpreadsheet, FileUp, Paperclip, Plus, Repeat2,
+  ArrowDown, ArrowLeft, ArrowUp, Copy, Download, Eye, FileCode2, FileSpreadsheet, FileUp, PanelRightOpen, Paperclip, Plus, Repeat2,
   Save, Trash2, Upload, Wrench,
 } from 'lucide-vue-next';
 import { apiService, errorMessage } from '../services/api';
@@ -51,6 +51,9 @@ const fileInput = ref<HTMLInputElement | null>(null);
 const ncInput = ref<HTMLInputElement | null>(null);
 const newProgram = ref<null | { kind: ProgramKind; code?: string; number?: string; name?: string }>(null);
 const selectedDrawing = ref<number | null>(null);
+// Vorschau rechts (Zeichnung/Modell) – zuklappbar, die Wahl gilt auch für die nächsten Aufträge
+const previewOpen = ref(localStorage.getItem('cnc_order_preview') !== '0');
+watch(previewOpen, (v) => localStorage.setItem('cnc_order_preview', v ? '1' : '0'));
 const wide = ref(window.matchMedia('(min-width: 1280px)').matches);
 
 function applyOrder(o: Order, keepForm = false) {
@@ -224,7 +227,10 @@ async function removeAttachment(a: Attachment) {
 }
 
 function showAttachment(a: Attachment) {
-  if (wide.value && previewType(a)) selectedDrawing.value = a.id;
+  if (wide.value && previewType(a)) {
+    selectedDrawing.value = a.id;
+    previewOpen.value = true;
+  }
   else if (previewType(a) === 'model') router.push({ name: 'model', params: { id: a.id }, query: { name: a.name } });
   else window.open(apiService.attachmentUrl(a.id), '_blank');
 }
@@ -406,6 +412,10 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
             <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-slate-100">
               <h2 class="font-bold mr-auto flex items-center gap-1.5"><Paperclip class="h-4 w-4 text-slate-400" /> Zeichnungen &amp; Anhänge</h2>
               <input ref="fileInput" type="file" multiple class="hidden" @change="upload(Array.from(($event.target as HTMLInputElement).files ?? [])); ($event.target as HTMLInputElement).value = ''" />
+              <button
+                v-if="wide && !previewOpen && order.attachments.some((a) => previewType(a))" class="btn-ghost !py-1.5 !text-xs"
+                title="Zeichnung bzw. Modell rechts neben dem Auftrag anzeigen" @click="previewOpen = true"
+              ><PanelRightOpen class="h-4 w-4" /> Vorschau einblenden</button>
               <button class="btn-secondary !py-1.5 !text-xs" :disabled="uploadProgress !== null" @click="fileInput?.click()"><Upload class="h-4 w-4" /> Datei hochladen</button>
             </div>
             <div v-if="uploadProgress !== null" class="px-4 py-2 text-xs text-slate-600">
@@ -415,7 +425,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
             <ul v-if="sortedAttachments.length" class="divide-y divide-slate-100">
               <li
                 v-for="a in sortedAttachments" :key="a.id" class="flex items-center gap-3 px-4 py-2 text-sm"
-                :class="wide && selectedDrawing === a.id ? 'bg-sky-50' : ''"
+                :class="wide && previewOpen && selectedDrawing === a.id ? 'bg-sky-50' : ''"
               >
                 <button class="shrink-0 h-10 w-10 rounded border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center text-[10px] font-bold text-slate-500 uppercase cursor-pointer" :title="previewType(a) ? 'Anzeigen' : 'Öffnen'" @click="showAttachment(a)">
                   <img v-if="previewType(a) === 'image'" :src="apiService.attachmentUrl(a.id)" alt="" loading="lazy" decoding="async" class="h-full w-full object-cover" />
@@ -482,8 +492,8 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
       </div>
 
       <!-- Zeichnungsvorschau (breite Bildschirme) -->
-      <aside v-if="wide && order.attachments.some((a) => previewType(a))" class="w-[44%] max-w-4xl shrink-0 border-l border-slate-200">
-        <DrawingPane v-model:selected="selectedDrawing" :attachments="order.attachments" />
+      <aside v-if="wide && previewOpen && order.attachments.some((a) => previewType(a))" class="w-[44%] max-w-4xl shrink-0 border-l border-slate-200">
+        <DrawingPane v-model:selected="selectedDrawing" :attachments="order.attachments" closable @close="previewOpen = false" />
       </aside>
     </div>
 

@@ -473,11 +473,26 @@ function sphereOrOther(pts: Vec3[], nrm: Vec3[], tol: number, area: number): Fac
   return { type: 'other', area };
 }
 
+/** Kante des CAD-Modells: Grenze zwischen zwei B-Rep-Flächen. first/count: Bereich in den Liniensegmenten */
+export type EdgeShape =
+  | { type: 'line'; a: Vec3; b: Vec3; dir: Vec3; length: number }
+  | { type: 'circle'; center: Vec3; axis: Vec3; radius: number; span: number; closed: boolean; length: number }
+  | { type: 'other'; length: number };
+export type EdgeInfo = EdgeShape & { first: number; count: number };
+
+export interface Edges {
+  /** Liniensegmente (je 6 Werte), nach Kanten sortiert */
+  positions: Float32Array;
+  list: EdgeInfo[];
+  /** Eckpunkte (Enden der Kanten) zum Fangen, je 3 Werte */
+  corners: Float32Array;
+}
+
 /**
- * Kanten des B-Rep (Grenzen zwischen Flächen) als Liniensegmente. Innere Dreieckskanten und Nähte einer Fläche
- * (z. B. die Naht eines Zylinders) werden weggelassen – so sieht das Modell aus wie im CAD-System.
+ * Kanten zwischen den B-Rep-Flächen (ohne Nähte und ohne Dreiecksdiagonalen), zu ganzen Kanten zusammengefasst
+ * und erkannt: Gerade, Kreis/Bogen oder sonstige Kurve. Die Punkte liegen exakt auf der CAD-Kante.
  */
-export function featureEdges(mesh: MeshData): Float32Array {
+export function featureEdges(mesh: MeshData): Edges {
   const P = mesh.positions, I = mesh.index;
   const q = 1e-3; // gleiche Lage bis 1 µm = gleicher Punkt
   const ids = new Map<string, number>();
@@ -494,8 +509,8 @@ export function featureEdges(mesh: MeshData): Float32Array {
     canon[i] = id;
   }
   const n = coords.length / 3;
-  // Wert: Fläche+1 (einmal gesehen), -1 (zwei verschiedene Flächen -> Kante), -2 (innen/Naht)
-  const edges = new Map<number, number>();
+  // je Segment: erste Fläche und zweite Fläche (-1: nur einmal gesehen, -2: innen/Naht)
+  const seg = new Map<number, [number, number]>();
   const faceCount = mesh.faces.length / 2;
   for (let f = 0; f < faceCount; f++) {
     for (let t = mesh.faces[f * 2]; t <= mesh.faces[f * 2 + 1]; t++) {
@@ -503,19 +518,123 @@ export function featureEdges(mesh: MeshData): Float32Array {
         const a = canon[I[t * 3 + k]], b = canon[I[t * 3 + ((k + 1) % 3)]];
         if (a === b) continue;
         const key = a < b ? a * n + b : b * n + a;
-        const seen = edges.get(key);
-        if (seen === undefined) edges.set(key, f + 1);
-        else if (seen > 0) edges.set(key, seen === f + 1 ? -2 : -1);
+        const seen = seg.get(key);
+        if (seen === undefined) seg.set(key, [f, -1]);
+        else if (seen[1] === -1) seen[1] = seen[0] === f ? -2 : f;
       }
     }
   }
-  const out: number[] = [];
-  for (const [key, val] of edges) {
-    if (val === -2) continue;
-    const a = Math.floor(key / n), b = key - a * n;
-    out.push(coords[a * 3], coords[a * 3 + 1], coords[a * 3 + 2], coords[b * 3], coords[b * 3 + 1], coords[b * 3 + 2]);
+  // nach Flächenpaar gruppieren, dann zusammenhängende Stücke = eine Kante
+  const groups = new Map<number, number[]>();
+  for (const [key, [f1, f2]] of seg) {
+    if (f2 === -2) continue;
+    const g = f2 < 0 ? f1 * (faceCount + 1) + faceCount : Math.min(f1, f2) * (faceCount + 1) + Math.max(f1, f2);
+    let list = groups.get(g);
+    if (!list) groups.set(g, (list = []));
+    list.push(key);
   }
-  return Float32Array.from(out);
+  const out: number[] = [];
+  const list: EdgeInfo[] = [];
+  const cornerIds = new Set<number>();
+  const parent = new Map<number, number>();
+  const find = (x: number): number => {
+    let r = x;
+    while (parent.get(r) !== r) r = parent.get(r)!;
+    while (x !== r) { const nx = parent.get(x)!; parent.set(x, r); x = nx; }
+    return r;
+  };
+  for (const keys of groups.values()) {
+    parent.clear();
+    for (const key of keys) {
+      const a = Math.floor(key / n), b = key - a * n;
+      if (!parent.has(a)) parent.set(a, a);
+      if (!parent.has(b)) parent.set(b, b);
+      parent.set(find(a), find(b));
+    }
+    const parts = new Map<number, number[]>();
+    for (const key of keys) {
+      const r = find(Math.floor(key / n));
+      let l = parts.get(r);
+      if (!l) parts.set(r, (l = []));
+      l.push(key);
+    }
+    for (const part of parts.values()) {
+      const first = out.length / 6;
+      const degree = new Map<number, number>();
+      for (const key of part) {
+        const a = Math.floor(key / n), b = key - a * n;
+        degree.set(a, (degree.get(a) ?? 0) + 1);
+        degree.set(b, (degree.get(b) ?? 0) + 1);
+        out.push(coords[a * 3], coords[a * 3 + 1], coords[a * 3 + 2], coords[b * 3], coords[b * 3 + 1], coords[b * 3 + 2]);
+      }
+      const pts = [...degree.keys()].map((v) => [coords[v * 3], coords[v * 3 + 1], coords[v * 3 + 2]] as Vec3);
+      const closed = [...degree.values()].every((d) => d === 2);
+      for (const [v, d] of degree) if (d === 1) cornerIds.add(v);
+      let length = 0;
+      for (let i = first * 6; i < out.length; i += 6) length += Math.hypot(out[i] - out[i + 3], out[i + 1] - out[i + 4], out[i + 2] - out[i + 5]);
+      list.push({ first, count: part.length, ...classifyEdge(pts, closed, length) });
+    }
+  }
+  const corners = Float32Array.from([...cornerIds].flatMap((v) => [coords[v * 3], coords[v * 3 + 1], coords[v * 3 + 2]]));
+  return { positions: Float32Array.from(out), list, corners };
+}
+
+function classifyEdge(pts: Vec3[], closed: boolean, length: number): EdgeShape {
+  const cov = covariance(pts);
+  let extent = 0;
+  for (const p of pts) extent = Math.max(extent, len(sub(p, cov.mean)));
+  const tol = 2e-4 + extent * 2e-5; // Float32-Genauigkeit der Punkte
+  // Gerade
+  const dir = cov.vectors[2];
+  let off = 0, tMin = Infinity, tMax = -Infinity;
+  for (const p of pts) {
+    const d = sub(p, cov.mean), t = dot(d, dir);
+    off = Math.max(off, len(sub(d, scale(dir, t))));
+    tMin = Math.min(tMin, t); tMax = Math.max(tMax, t);
+  }
+  if (!closed && off < tol) {
+    const a = add(cov.mean, scale(dir, tMin)), b = add(cov.mean, scale(dir, tMax));
+    return { type: 'line', a, b, dir, length: tMax - tMin };
+  }
+  // Kreis / Bogen: eben und gleicher Abstand zum Mittelpunkt
+  if (pts.length >= 3) {
+    const axis = cov.vectors[0];
+    let flat = 0;
+    for (const p of pts) flat = Math.max(flat, Math.abs(dot(sub(p, cov.mean), axis)));
+    if (flat < tol) {
+      const [u, v] = basis(axis);
+      const c2 = fitCircle(pts.map((p) => { const d = sub(p, cov.mean); return [dot(d, u), dot(d, v)] as [number, number]; }));
+      if (c2) {
+        const center = add(cov.mean, add(scale(u, c2.cx), scale(v, c2.cy)));
+        let dev = 0;
+        const angles: number[] = [];
+        for (const p of pts) {
+          const d = sub(p, center);
+          dev = Math.max(dev, Math.abs(len(d) - c2.r));
+          angles.push(Math.atan2(dot(d, v), dot(d, u)));
+        }
+        if (dev < tol + c2.r * 1e-5) {
+          angles.sort((x, y) => x - y);
+          let gap = angles[0] + 2 * Math.PI - angles[angles.length - 1];
+          for (let i = 1; i < angles.length; i++) gap = Math.max(gap, angles[i] - angles[i - 1]);
+          const span = closed ? 360 : ((2 * Math.PI - gap) * 180) / Math.PI;
+          return { type: 'circle', center, axis, radius: c2.r, span, closed, length: closed ? 2 * Math.PI * c2.r : (span / 180) * Math.PI * c2.r };
+        }
+      }
+    }
+  }
+  return { type: 'other', length };
+}
+
+/** Kante zu einem Liniensegment (binäre Suche in den Kantenbereichen) */
+export function edgeOfSegment(list: EdgeInfo[], segment: number): number {
+  let lo = 0, hi = list.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (list[mid].first <= segment) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
 }
 
 /** Alle Flächen auswerten (im Worker, damit Messen später ohne Rechenzeit geht) */
@@ -554,6 +673,8 @@ export interface Pick {
   face: FaceInfo | null;
   /** auf eine Ecke gefangen */
   vertex: boolean;
+  /** angeklickte Kante (hat Vorrang vor der Fläche) */
+  edge?: EdgeShape | null;
 }
 
 export interface Measurement {
@@ -578,9 +699,10 @@ const onAxis = (p: Vec3, c: Vec3, a: Vec3): Vec3 => add(c, scale(a, dot(sub(p, c
 
 /** Ø / Radius / Kegel einer angeklickten Fläche */
 export function measureDiameter(pick: Pick): Measurement | string {
+  if (pick.edge) return measureEdge(pick.edge, pick.point);
   const f = pick.face;
   if (!f || f.type === 'plane' || f.type === 'other') {
-    return 'Keine runde Fläche – bitte auf eine Bohrung, Welle, Fase oder Rundung klicken.';
+    return 'Keine runde Fläche oder Kante – bitte auf eine Bohrung, Welle, Fase, Rundung oder Kante klicken.';
   }
   if (f.type === 'sphere') {
     const radial = norm(sub(pick.point, f.center));
@@ -628,6 +750,126 @@ export function measureDiameter(pick: Pick): Measurement | string {
   };
 }
 
+/** Kante im Ø-Werkzeug: Kreis → Ø/R, Gerade → Länge */
+export function measureEdge(e: EdgeShape, point: Vec3): Measurement {
+  if (e.type === 'circle') {
+    const radial = norm(sub(point, e.center));
+    const full = e.closed || e.span >= 359;
+    return {
+      title: full ? 'Durchmesser (Kante)' : 'Radius (Kante)',
+      value: full ? `Ø ${mm(2 * e.radius)}` : `R ${mm(e.radius)}`,
+      details: full
+        ? [`Radius ${mm(e.radius)}`, `Umfang ${mm(e.length)}`]
+        : [`Ø ${mm(2 * e.radius)}`, `Bogen über ${fmt(e.span, 1)}°`, `Bogenlänge ${mm(e.length)}`],
+      a: full ? add(e.center, scale(radial, -e.radius)) : e.center,
+      b: add(e.center, scale(radial, e.radius)),
+      circle: { center: e.center, axis: e.axis, radius: e.radius },
+    };
+  }
+  if (e.type === 'line') {
+    const d = sub(e.b, e.a);
+    return {
+      title: 'Kantenlänge', value: mm(e.length),
+      details: [`ΔX ${mm(Math.abs(d[0]))}`, `ΔY ${mm(Math.abs(d[1]))}`, `ΔZ ${mm(Math.abs(d[2]))}`],
+      a: e.a, b: e.b,
+    };
+  }
+  return { title: 'Kantenlänge (Kurve)', value: mm(e.length), details: ['entlang der Kante gemessen'], a: point, b: point };
+}
+
+/** Kreiskante als „Zylinder“ ohne Länge – damit gelten Achsabstand & Co. auch für Kanten */
+const circleAsAxis = (e: Extract<EdgeShape, { type: 'circle' }>): AxialFace =>
+  ({ type: 'cylinder', axis: e.axis, center: e.center, radius: e.radius, length: 0, inner: false, span: e.span });
+
+/** Fußpunkt von p auf der Geraden durch a mit Richtung d */
+const footOnLine = (p: Vec3, a: Vec3, d: Vec3): Vec3 => add(a, scale(d, dot(sub(p, a), d)));
+
+/** Messungen, bei denen eine Kante beteiligt ist (e = Kante, o = das andere Element) */
+function measureWithEdge(ep: Pick, o: Pick): Measurement | null {
+  const e = ep.edge!;
+  const oe = o.vertex ? null : o.edge ?? null;
+  const of = o.vertex || o.edge ? null : o.face;
+  const direct = `Punkt–Punkt ${mm(len(sub(o.point, ep.point)))}`;
+  const isPoint = !oe && !of || oe?.type === 'other';
+  if (e.type === 'circle') {
+    const dia = `Ø ${mm(2 * e.radius)}`;
+    if (oe?.type === 'circle') {
+      const c = Math.abs(dot(e.axis, oe.axis));
+      if (c > PAR) {
+        const along = dot(sub(oe.center, e.center), e.axis);
+        const b = sub(oe.center, scale(e.axis, along));
+        const d = len(sub(b, e.center));
+        if (d < 1e-3) {
+          return {
+            title: 'Abstand Kreis–Kreis (koaxial)', value: mm(Math.abs(along)),
+            details: [`${dia} und Ø ${mm(2 * oe.radius)}`, `radial ${mm(Math.abs(e.radius - oe.radius))}`],
+            a: e.center, b: oe.center,
+          };
+        }
+        const details = [`Kante–Kante innen ${mm(d - e.radius - oe.radius)}`, `außen ${mm(d + e.radius + oe.radius)}`, `${dia} / Ø ${mm(2 * oe.radius)}`];
+        if (Math.abs(along) > 1e-3) details.push(`Versatz entlang der Achse ${mm(Math.abs(along))}`);
+        return { title: 'Achsabstand', value: mm(d), details, a: e.center, b };
+      }
+      return { title: 'Winkel Achse–Achse', value: deg((Math.acos(Math.min(1, c)) * 180) / Math.PI), details: [direct], a: e.center, b: oe.center };
+    }
+    if (of?.type === 'plane' && Math.abs(dot(e.axis, of.normal)) > PAR) {
+      const d = dot(sub(e.center, of.point), of.normal);
+      return { title: 'Abstand Kreis–Fläche', value: mm(Math.abs(d)), details: [dia], a: e.center, b: sub(e.center, scale(of.normal, d)) };
+    }
+    if (oe?.type === 'line') {
+      const foot = footOnLine(e.center, oe.a, oe.dir);
+      return { title: 'Abstand Kreismitte–Kante', value: mm(len(sub(foot, e.center))), details: [dia], a: e.center, b: foot };
+    }
+    if (isPoint) {
+      const d = sub(o.point, e.center);
+      return {
+        title: 'Abstand Kreismitte–Punkt', value: mm(len(d)),
+        details: [dia, `ΔX ${mm(Math.abs(d[0]))}`, `ΔY ${mm(Math.abs(d[1]))}`, `ΔZ ${mm(Math.abs(d[2]))}`],
+        a: e.center, b: o.point,
+      };
+    }
+    return null; // Achse–Fläche, Achse–Bohrung: wie ein Zylinder weiter unten
+  }
+  if (e.type === 'line') {
+    if (oe?.type === 'line') {
+      const c = Math.abs(dot(e.dir, oe.dir));
+      if (c > PAR) {
+        const b = footOnLine(ep.point, oe.a, oe.dir);
+        return { title: 'Abstand Kante–Kante', value: mm(len(sub(b, ep.point))), details: ['Kanten parallel', direct], a: ep.point, b };
+      }
+      // Winkel, bei windschiefen Kanten zusätzlich der kürzeste Abstand
+      const angle = (Math.acos(Math.min(1, c)) * 180) / Math.PI;
+      const nrm = norm(cross(e.dir, oe.dir));
+      const skew = Math.abs(dot(sub(oe.a, e.a), nrm));
+      const details = [`Ergänzungswinkel ${deg(180 - angle)}`];
+      if (skew > 1e-3) details.push(`kürzester Abstand ${mm(skew)}`);
+      return { title: 'Winkel Kante–Kante', value: deg(angle), details, a: ep.point, b: o.point };
+    }
+    if (of?.type === 'plane') {
+      const s2 = Math.abs(dot(e.dir, of.normal));
+      if (s2 < PERP) {
+        const d = dot(sub(ep.point, of.point), of.normal);
+        return { title: 'Abstand Kante–Fläche', value: mm(Math.abs(d)), details: ['Kante parallel zur Fläche', direct], a: ep.point, b: sub(ep.point, scale(of.normal, d)) };
+      }
+      const angle = (Math.asin(Math.min(1, s2)) * 180) / Math.PI;
+      return { title: 'Winkel Kante–Fläche', value: deg(angle), details: [`zur Flächennormalen ${deg(90 - angle)}`], a: ep.point, b: o.point };
+    }
+    const axial = isAxial(of) ? of : oe?.type === 'circle' ? circleAsAxis(oe) : null;
+    if (axial && Math.abs(dot(e.dir, axial.axis)) > PAR) {
+      const a = onAxis(ep.point, axial.center, axial.axis);
+      const d = len(sub(ep.point, a));
+      const details = [radiusNote(axial)];
+      if (axial.type === 'cylinder') details.unshift(`Kante nah ${mm(Math.abs(d - axial.radius))}`, `Kante fern ${mm(d + axial.radius)}`);
+      return { title: 'Abstand Achse–Kante', value: mm(d), details, a, b: ep.point };
+    }
+    if (isPoint) {
+      const foot = footOnLine(o.point, e.a, e.dir);
+      return { title: 'Abstand Punkt–Kante', value: mm(len(sub(o.point, foot))), details: [direct], a: o.point, b: foot };
+    }
+  }
+  return null;
+}
+
 const radiusNote = (f: AxialFace) => (f.type === 'cylinder' ? `Ø ${mm(2 * f.radius)}` : f.type === 'cone' ? `Kegel Ø ${mm(f.dMin)}…${mm(f.dMax)}` : `R ${mm(f.minor)}`);
 
 function pointToPoint(p: Pick, q: Pick): Measurement {
@@ -646,6 +888,19 @@ function pointToPoint(p: Pick, q: Pick): Measurement {
  */
 export function measurePair(p: Pick, q: Pick, pointsOnly = false): Measurement {
   if (pointsOnly) return pointToPoint(p, q);
+  if (p.edge || q.edge) {
+    // Kreiskanten zuerst, dann Geraden
+    const rank = (x: Pick) => (x.vertex || !x.edge ? 9 : x.edge.type === 'circle' ? 0 : x.edge.type === 'line' ? 1 : 9);
+    const [e, o] = rank(p) <= rank(q) ? [p, q] : [q, p];
+    if (!e.vertex && e.edge) {
+      const r = measureWithEdge(e, o);
+      if (r) return r;
+    }
+    // sonst: Kreiskante wie eine Bohrung behandeln, andere Kanten wie einen Punkt
+    const asFace = (x: Pick): Pick => (x.edge ? { ...x, edge: null, face: x.edge.type === 'circle' ? circleAsAxis(x.edge) : null } : x);
+    p = asFace(p);
+    q = asFace(q);
+  }
   const fp = p.vertex ? null : p.face, fq = q.vertex ? null : q.face;
   const direct = `Punkt–Punkt ${mm(len(sub(q.point, p.point)))}`;
 

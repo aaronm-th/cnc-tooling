@@ -21,7 +21,7 @@ self.onmessage = async (ev: MessageEvent<{ id: number; format: ModelFormat; buff
     const edges = meshes.map(featureEdges);
     const transfer = [
       ...meshes.flatMap((m) => [m.positions.buffer, m.normals.buffer, m.index.buffer, m.faces.buffer]),
-      ...edges.map((e) => e.buffer),
+      ...edges.flatMap((e) => [e.positions.buffer, e.corners.buffer]),
     ];
     (self as unknown as Worker).postMessage({ id, model: { meshes, faces, box, edges } }, transfer);
   } catch (e) {

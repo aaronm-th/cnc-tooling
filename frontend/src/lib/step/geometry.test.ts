@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import {
-  analyzeFace, bounds, eigenSym3, featureEdges, fitCircle, measureDiameter, measurePair, type FaceInfo, type MeshData, type Pick, type Vec3,
+  add, analyzeFace, bounds, edgeOfSegment, eigenSym3, featureEdges, fitCircle, measureDiameter, measurePair, scale,
+  type EdgeInfo, type EdgeShape, type FaceInfo, type MeshData, type Pick, type Vec3,
 } from './geometry.ts';
 import { TRIANGULATION, formatOf, toMeshData } from './parse.ts';
 
@@ -130,11 +131,15 @@ test('Kugelzapfen: Kugel R15 und Zylinder Ø30', async () => {
 test('Kanten: Würfelkanten ohne Diagonalen und ohne Zylindernaht', async () => {
   const [block] = await load('block.step');
   const e = featureEdges(block);
-  // jede Kante liegt auf der Grenze zweier Flächen: keine Diagonale über eine Ebene
-  const segs = e.length / 6;
-  assert.ok(segs > 20);
+  assert.equal(e.list.length, 52); // 48 Geraden (Außenkanten, Fasen, Tasche) + 4 Bohrungskanten
+  assert.equal(e.list.filter((x) => x.type === 'line').length, 48);
+  // jedes Segment gehört zu genau einer Kante
+  assert.equal(e.list.reduce((n, x) => n + x.count, 0), e.positions.length / 6);
+  assert.equal(edgeOfSegment(e.list, e.list[7].first + e.list[7].count - 1), 7);
+  // Ecken: senkrechte Außen- und Taschenkanten sind gefast → je 8 Ecken oben und unten, außen und in der Tasche
+  assert.equal(e.corners.length / 3, 32);
   const [m] = await load('kugel.step');
-  const edges = featureEdges(m);
+  const edges = featureEdges(m).positions;
   // Zylinder-Naht (Linie parallel zur Achse) darf nicht dabei sein
   for (let i = 0; i < edges.length; i += 6) {
     const dz = Math.abs(edges[i + 2] - edges[i + 5]);
@@ -142,3 +147,90 @@ test('Kanten: Würfelkanten ohne Diagonalen und ohne Zylindernaht', async () => 
     assert.ok(!(dz > 1 && dxy < 1e-6), 'Naht gefunden');
   }
 });
+
+const edgePick = (edge: EdgeShape, point?: Vec3): Pick => ({
+  face: null, vertex: false, edge,
+  point: point ?? (edge.type === 'line' ? edge.a : edge.type === 'circle' ? add(edge.center, scale(basisU(edge.axis), edge.radius)) : [0, 0, 0]),
+});
+const basisU = (a: Vec3): Vec3 => (Math.abs(a[0]) < 0.9 ? [0, -a[2], a[1]] : [a[2], 0, -a[0]]).map((v, _, arr) => v / Math.hypot(...arr)) as Vec3;
+
+test('Kanten anklicken: Kreise der Flanschwelle', async () => {
+  const [m] = await load('flanschwelle.step');
+  const list = featureEdges(m).list;
+  const circles = list.filter((x) => x.type === 'circle') as Extract<EdgeInfo, { type: 'circle' }>[];
+  assert.equal(circles.length, 16);
+  assert.ok(circles.every((c) => c.closed));
+  const holesTop = circles.filter((c) => near(c.radius, 4.5) && near(c.center[2], 20));
+  assert.equal(holesTop.length, 4);
+  const d = measureDiameter(edgePick(holesTop[0]));
+  assert.ok(typeof d !== 'string' && d.value === 'Ø 9,000 mm' && d.title === 'Durchmesser (Kante)');
+  // Lochabstand über die Kanten: benachbart 42,426, gegenüber 60
+  const spacing = holesTop.slice(1).map((h) => num(measurePair(edgePick(holesTop[0]), edgePick(h)).value)).sort((a, b) => a - b);
+  assert.deepEqual(spacing.map((v) => v.toFixed(3)), ['42.426', '42.426', '60.000']);
+  // Bohrung oben und unten: koaxial, 80 tief
+  const bore = circles.filter((c) => near(c.radius, 10));
+  const deep = measurePair(edgePick(bore[0]), edgePick(bore[1]));
+  assert.equal(deep.title, 'Abstand Kreis–Kreis (koaxial)');
+  assert.equal(deep.value, '80,000 mm');
+  // Bohrungskante zur Unterseite
+  const bottom = allFaces(m).find((f) => f.type === 'plane' && near(f.point[2], 0))!;
+  const kf = measurePair(edgePick(holesTop[0]), pick(bottom));
+  assert.equal(kf.title, 'Abstand Kreis–Fläche');
+  assert.equal(kf.value, '20,000 mm');
+  // Kreiskante zu Bohrungsfläche: wie Achsabstand
+  const holeFace = allFaces(m).find((f) => f.type === 'cylinder' && near(f.radius, 4.5) && near(f.center[0], -holesTop[0].center[0]) && near(f.center[1], -holesTop[0].center[1]))!;
+  assert.equal(measurePair(edgePick(holesTop[0]), pick(holeFace, holeFace.type === 'cylinder' ? holeFace.center : undefined)).value, '60,000 mm');
+  // Fasenkante oben Ø37
+  const chamfer = circles.find((c) => near(c.center[2], 80) && near(c.radius, 18.5))!;
+  const cd = measureDiameter(edgePick(chamfer));
+  assert.ok(typeof cd !== 'string' && cd.value === 'Ø 37,000 mm');
+});
+
+test('Kanten anklicken: Geraden und Bögen', async () => {
+  const [block] = await load('block.step');
+  const list = featureEdges(block).list;
+  const lines = list.filter((x) => x.type === 'line') as Extract<EdgeInfo, { type: 'line' }>[];
+  const find = (f: (l: Extract<EdgeInfo, { type: 'line' }>) => boolean) => lines.find(f)!;
+  // Außenkante vorne oben (y=0, z=30) und hinten oben (y=60, z=30)
+  const front = find((l) => near(l.a[1], 0) && near(l.b[1], 0) && near(l.a[2], 30) && near(l.b[2], 30));
+  const back = find((l) => near(l.a[1], 60) && near(l.b[1], 60) && near(l.a[2], 30) && near(l.b[2], 30));
+  const len1 = measureDiameter(edgePick(front));
+  assert.ok(typeof len1 !== 'string' && len1.title === 'Kantenlänge' && len1.value === '98,000 mm');
+  const kk = measurePair(edgePick(front), edgePick(back));
+  assert.equal(kk.title, 'Abstand Kante–Kante');
+  assert.equal(kk.value, '60,000 mm');
+  // Bohrungsmitte zur vorderen Kante: y=45
+  const hole = list.find((x) => x.type === 'circle' && near(x.center[0], 15) && near(x.center[2], 30))!;
+  const mk = measurePair(edgePick(front), edgePick(hole));
+  assert.equal(mk.title, 'Abstand Kreismitte–Kante');
+  assert.equal(mk.value, '45,000 mm');
+  // Kante zur Unterseite: 30
+  const bottom = allFaces(block).find((f) => f.type === 'plane' && near(f.normal[2] ** 2, 1) && near(f.point[2], 0))!;
+  const kf = measurePair(edgePick(front), pick(bottom));
+  assert.equal(kf.title, 'Abstand Kante–Fläche');
+  assert.equal(kf.value, '30,000 mm');
+  // senkrechte Kante gegen waagrechte: 90°
+  const vertical = find((l) => near(Math.abs(l.dir[2]), 1) && near(l.length, 30));
+  assert.equal(measurePair(edgePick(front), edgePick(vertical)).value, '90,00°');
+  // Fasenkante gegen Außenkante: 45°
+  const chamfer = find((l) => near(l.length, Math.SQRT2) && near(l.a[2], 30) && near(l.b[2], 30));
+  assert.equal(measurePair(edgePick(chamfer), edgePick(front)).value, '45,00°');
+  // Ecke auf Kante: Abstand Punkt–Kante
+  const pk = measurePair({ point: [0, 59, 0], face: null, vertex: true }, edgePick(front));
+  assert.equal(pk.title, 'Abstand Punkt–Kante');
+  assert.equal(pk.value, mmStr(Math.hypot(59, 30)));
+
+  // Eckplatte: Bögen R6 über 90°
+  const [plate] = await load('eckplatte.step');
+  const arcs = featureEdges(plate).list.filter((x) => x.type === 'circle') as Extract<EdgeInfo, { type: 'circle' }>[];
+  assert.equal(arcs.length, 8);
+  assert.ok(arcs.every((a) => !a.closed && near(a.span, 90, 0.01) && near(a.radius, 6)));
+  const r = measureDiameter(edgePick(arcs[0]));
+  assert.ok(typeof r !== 'string' && r.title === 'Radius (Kante)' && r.value === 'R 6,000 mm');
+  assert.ok(typeof r !== 'string' && r.details.includes('Bogenlänge 9,425 mm'));
+  // Mittelpunkte zweier Ecken auf derselben Seite: 80 - 2·6 = 68
+  const top = arcs.filter((a) => near(a.center[2], 10) && near(a.center[1], 6));
+  assert.equal(measurePair(edgePick(top[0]), edgePick(top[1])).value, '68,000 mm');
+});
+
+const mmStr = (v: number) => `${v.toFixed(3).replace('.', ',')} mm`;

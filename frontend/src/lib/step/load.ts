@@ -1,13 +1,13 @@
 // Modell laden: Datei holen, im Worker triangulieren, Ergebnis kurz zwischenspeichern
-import type { Box, FaceInfo, MeshData } from './geometry.ts';
+import type { Box, Edges, FaceInfo, MeshData } from './geometry.ts';
 
 export interface Model {
   meshes: MeshData[];
   /** Auswertung je B-Rep-Fläche, gleiche Reihenfolge wie meshes[i].faces */
   faces: FaceInfo[][];
   box: Box;
-  /** Kanten je Teil als Liniensegmente (x1 y1 z1 x2 y2 z2 …) */
-  edges: Float32Array[];
+  /** Kanten je Teil: Liniensegmente (x1 y1 z1 x2 y2 z2 …) und erkannte CAD-Kanten */
+  edges: Edges[];
 }
 import type { ModelFormat } from './parse.ts';
 

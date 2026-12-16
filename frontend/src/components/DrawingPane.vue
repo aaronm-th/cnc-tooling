@@ -2,7 +2,7 @@
 // Zeichnung/Foto/3D-Modell aus dem Auftrag anzeigen (PDF über den Browser-Viewer, Bilder direkt, STEP im 3D-Viewer)
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { Download, ExternalLink, ZoomIn, ZoomOut } from 'lucide-vue-next';
+import { Download, ExternalLink, X, ZoomIn, ZoomOut } from 'lucide-vue-next';
 import { apiService } from '../services/api';
 import type { Attachment } from '../types';
 import { ATTACHMENT_KINDS, previewType } from '../utils';
@@ -11,7 +11,8 @@ import { ATTACHMENT_KINDS, previewType } from '../utils';
 const ModelViewer = defineAsyncComponent(() => import('./ModelViewer.vue'));
 const router = useRouter();
 
-const props = defineProps<{ attachments: Attachment[]; orderId?: number; dark?: boolean }>();
+const props = defineProps<{ attachments: Attachment[]; orderId?: number; dark?: boolean; closable?: boolean }>();
+const emit = defineEmits<{ (e: 'close'): void }>();
 const selected = defineModel<number | null>('selected', { default: null });
 
 // Zeichnungen zuerst, dann Fotos, dann der Rest, der sich anzeigen lässt
@@ -56,6 +57,7 @@ function openWindow() {
           <ExternalLink class="h-4 w-4" />
         </button>
         <a class="pane-btn" :class="{ dark }" :href="apiService.attachmentUrl(current.id, true)" title="Herunterladen"><Download class="h-4 w-4" /></a>
+        <button v-if="closable" class="pane-btn" :class="{ dark }" title="Vorschau schließen" @click="emit('close')"><X class="h-4 w-4" /></button>
       </div>
     </div>
 

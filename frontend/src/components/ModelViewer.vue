@@ -3,12 +3,15 @@
 import { computed, markRaw, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh';
 import {
   Box as BoxIcon, Circle, Crosshair, Eye, Layers, Move3d, Ruler, Scissors, Trash2, X,
 } from 'lucide-vue-next';
 import {
-  faceOfTriangle, fmt, measureDiameter, measurePair, type FaceInfo, type Measurement, type Pick, type Vec3,
+  edgeOfSegment, faceOfTriangle, fmt, measureDiameter, measurePair, type EdgeInfo, type FaceInfo, type Measurement, type Pick, type Vec3,
 } from '../lib/step/geometry';
 import { loadModel, type Model } from '../lib/step/load';
 import { formatOf } from '../lib/step/parse';
@@ -22,9 +25,9 @@ const props = defineProps<{ url: string; name: string; dark?: boolean }>();
 type Tool = 'orbit' | 'diameter' | 'distance' | 'points';
 const TOOLS: { id: Tool; label: string; title: string; icon: unknown }[] = [
   { id: 'orbit', label: 'Ansehen', title: 'Drehen (linke Maustaste), Verschieben (rechte/mittlere), Zoom (Rad). Doppelklick setzt den Drehpunkt.', icon: Move3d },
-  { id: 'diameter', label: 'Ø / Radius', title: 'Auf eine Bohrung, Welle, Fase oder Rundung klicken', icon: Circle },
-  { id: 'distance', label: 'Abstand', title: 'Zwei Flächen, Bohrungen oder Ecken anklicken: Abstand parallel, Achsabstand, Achse zu Fläche oder Winkel', icon: Ruler },
-  { id: 'points', label: 'Punkt–Punkt', title: 'Zwei Punkte anklicken (fängt Ecken): direkter Abstand mit ΔX/ΔY/ΔZ', icon: Crosshair },
+  { id: 'diameter', label: 'Ø / Radius', title: 'Bohrung, Welle, Fase, Rundung oder Kreiskante anklicken (gerade Kante: Länge)', icon: Circle },
+  { id: 'distance', label: 'Abstand', title: 'Zwei Flächen, Kanten, Bohrungen oder Ecken anklicken: Abstand, Achsabstand oder Winkel', icon: Ruler },
+  { id: 'points', label: 'Punkt–Punkt', title: 'Zwei Punkte anklicken (fängt Ecken und Kanten): direkter Abstand mit ΔX/ΔY/ΔZ', icon: Crosshair },
 ];
 const VIEWS: { id: string; label: string; dir: Vec3 }[] = [
   { id: 'iso', label: 'Iso', dir: [1, -1.2, 0.9] },
@@ -66,6 +69,8 @@ let highlight: THREE.Mesh | null = null;
 let marker: THREE.Points | null = null;
 let pending: Pick | null = null;
 let pendingMarker: THREE.Points | null = null;
+let pendingEdge: LineSegments2 | null = null;
+let edgeHighlight: LineSegments2 | null = null;
 let size = 100;
 const clipPlane = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0);
 const raycaster = new THREE.Raycaster();
@@ -80,6 +85,9 @@ const baseMaterial = new THREE.MeshStandardMaterial({
 // Rückseiten sichtbar dunkler: so erkennt man im Schnitt die angeschnittenen Wände
 const backMaterial = new THREE.MeshBasicMaterial({ color: 0x64748b, side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
 const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x1e293b });
+// Kanten unter der Maus / ausgewählte Kante: breite Linie (WebGL-Linien sind sonst nur 1 px)
+const edgeHlMaterial = new LineMaterial({ color: 0x0ea5e9, linewidth: 4, depthTest: false });
+const edgePickMaterial = new LineMaterial({ color: MEASURE_COLOR, linewidth: 4, depthTest: false });
 const hlMaterial = new THREE.MeshBasicMaterial({
   color: 0x0ea5e9, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide,
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
@@ -133,7 +141,7 @@ function buildModel(m: Model) {
     content.add(mesh, back);
     meshes.push(mesh);
     const eg = new THREE.BufferGeometry();
-    eg.setAttribute('position', new THREE.BufferAttribute(m.edges[i], 3));
+    eg.setAttribute('position', new THREE.BufferAttribute(m.edges[i].positions, 3));
     const lines = new THREE.LineSegments(eg, edgeMaterial);
     lines.raycast = () => {};
     content.add(lines);
@@ -191,6 +199,8 @@ function resize() {
   const w = el.clientWidth, h = el.clientHeight;
   if (!w || !h) return;
   renderer.setSize(w, h, false);
+  edgeHlMaterial.resolution.set(w, h);
+  edgePickMaterial.resolution.set(w, h);
   const aspect = w / h;
   const half = size * 0.85;
   camera.left = -half * aspect;
@@ -230,30 +240,104 @@ function hitAt(ev: PointerEvent | MouseEvent): { point: THREE.Vector3; mesh: num
   return { point: hit.point.clone(), mesh: mi, face: faceOfTriangle(model.value!.meshes[mi].faces, hit.faceIndex) };
 }
 
-/** Auf eine Ecke fangen, wenn sie auf dem Bildschirm nahe am Mauszeiger liegt */
-function snapVertex(ev: PointerEvent | MouseEvent, hit: { point: THREE.Vector3; mesh: number; face: number }): THREE.Vector3 | null {
-  const md = model.value!.meshes[hit.mesh];
+/** Bildschirmlage eines Modellpunkts (Pixel relativ zur Zeichenfläche) */
+const viewProj = new THREE.Matrix4();
+function projector(): (x: number, y: number, z: number) => [number, number] {
   const r = renderer!.domElement.getBoundingClientRect();
-  const first = md.faces[hit.face * 2], last = md.faces[hit.face * 2 + 1];
-  const edges = model.value!.edges[hit.mesh];
-  let best: THREE.Vector3 | null = null;
-  let bestD = 12; // px
-  const v = new THREE.Vector3();
-  const test = (x: number, y: number, z: number) => {
-    v.set(x, y, z);
-    if (v.distanceTo(hit.point) > size * 0.2) return;
-    const p = v.clone().project(camera);
-    const sx = ((p.x + 1) / 2) * r.width + r.left, sy = ((1 - p.y) / 2) * r.height + r.top;
-    const d = Math.hypot(sx - ev.clientX, sy - ev.clientY);
-    if (d < bestD) { bestD = d; best = v.clone(); }
+  camera.updateMatrixWorld();
+  viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  const e = viewProj.elements, W = r.width, H = r.height;
+  return (x, y, z) => {
+    const w = e[3] * x + e[7] * y + e[11] * z + e[15];
+    return [(((e[0] * x + e[4] * y + e[8] * z + e[12]) / w + 1) / 2) * W, ((1 - (e[1] * x + e[5] * y + e[9] * z + e[13]) / w) / 2) * H];
   };
-  // Eckpunkte: Enden der Kanten in der Nähe (Kantenpunkte liegen exakt auf dem Modell)
-  for (let i = 0; i < edges.length; i += 3) test(edges[i], edges[i + 1], edges[i + 2]);
-  if (!best && last - first < 5000) {
-    const P = md.positions, I = md.index;
-    for (let t = first; t <= last; t++) for (let k = 0; k < 3; k++) { const j = I[t * 3 + k] * 3; test(P[j], P[j + 1], P[j + 2]); }
+}
+
+/** Ist der Punkt (auf der Oberfläche) zu sehen – nicht verdeckt und nicht weggeschnitten? */
+const rayNdc = new THREE.Vector2();
+function visible(p: THREE.Vector3): boolean {
+  if (section.value && clipPlane.distanceToPoint(p) < -1e-6) return false;
+  if (xray.value) return true;
+  const ndc = p.clone().project(camera);
+  rayNdc.set(ndc.x, ndc.y);
+  raycaster.setFromCamera(rayNdc, camera);
+  raycaster.firstHitOnly = !section.value;
+  const hit = raycaster.intersectObjects(meshes, false).find((h) => !section.value || clipPlane.distanceToPoint(h.point) >= -1e-6);
+  if (!hit) return true;
+  const along = p.clone().sub(raycaster.ray.origin).dot(raycaster.ray.direction);
+  return hit.distance > along - size * 2e-3;
+}
+
+/** Auf eine Ecke (Ende einer Kante) fangen, wenn sie auf dem Bildschirm nahe am Mauszeiger liegt */
+function snapCorner(ev: PointerEvent | MouseEvent): THREE.Vector3 | null {
+  const m = model.value;
+  if (!m || !renderer) return null;
+  const r = renderer.domElement.getBoundingClientRect();
+  const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  const proj = projector();
+  const found: { d: number; p: THREE.Vector3 }[] = [];
+  for (const e of m.edges) {
+    const C = e.corners;
+    for (let i = 0; i < C.length; i += 3) {
+      const [sx, sy] = proj(C[i], C[i + 1], C[i + 2]);
+      const d = Math.hypot(sx - mx, sy - my);
+      if (d < 12) found.push({ d, p: new THREE.Vector3(C[i], C[i + 1], C[i + 2]) });
+    }
   }
-  return best;
+  found.sort((x, y) => x.d - y.d);
+  return found.slice(0, 6).find((f) => visible(f.p))?.p ?? null;
+}
+
+interface EdgeHit { mesh: number; edge: number; point: THREE.Vector3 }
+/** Kante nahe am Mauszeiger (auf dem Bildschirm), mit dem nächsten Punkt auf der Kante */
+function edgeAt(ev: PointerEvent | MouseEvent): EdgeHit | null {
+  const m = model.value;
+  if (!m || !renderer) return null;
+  const r = renderer.domElement.getBoundingClientRect();
+  const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  const proj = projector();
+  const found: { d: number; mesh: number; seg: number; t: number }[] = [];
+  for (let mi = 0; mi < m.edges.length; mi++) {
+    const P = m.edges[mi].positions;
+    for (let i = 0; i < P.length; i += 6) {
+      const [ax, ay] = proj(P[i], P[i + 1], P[i + 2]);
+      const [bx, by] = proj(P[i + 3], P[i + 4], P[i + 5]);
+      const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+      const t = l2 > 0 ? Math.min(1, Math.max(0, ((mx - ax) * dx + (my - ay) * dy) / l2)) : 0;
+      const d = Math.hypot(ax + t * dx - mx, ay + t * dy - my);
+      if (d < 7) found.push({ d, mesh: mi, seg: i / 6, t });
+    }
+  }
+  found.sort((x, y) => x.d - y.d);
+  for (const f of found.slice(0, 8)) {
+    const P = m.edges[f.mesh].positions, i = f.seg * 6;
+    // Kamera ist orthografisch: auf dem Bildschirm linear = im Raum linear
+    const p = new THREE.Vector3(P[i], P[i + 1], P[i + 2]).lerp(new THREE.Vector3(P[i + 3], P[i + 4], P[i + 5]), f.t);
+    if (visible(p)) return { mesh: f.mesh, edge: edgeOfSegment(m.edges[f.mesh].list, f.seg), point: p };
+  }
+  return null;
+}
+
+function edgeInfo(h: EdgeHit): EdgeInfo {
+  return model.value!.edges[h.mesh].list[h.edge];
+}
+
+function fatEdge(h: EdgeHit, material: LineMaterial): LineSegments2 {
+  const e = edgeInfo(h);
+  const g = new LineSegmentsGeometry().setPositions(model.value!.edges[h.mesh].positions.subarray(e.first * 6, (e.first + e.count) * 6));
+  const line = new LineSegments2(g, material);
+  line.renderOrder = 15;
+  line.raycast = () => {};
+  line.userData.key = `${h.mesh}:${h.edge}`;
+  return line;
+}
+
+function setEdgeHighlight(h: EdgeHit | null) {
+  const key = h ? `${h.mesh}:${h.edge}` : '';
+  if ((edgeHighlight?.userData.key ?? '') === key) return;
+  if (edgeHighlight) { content.remove(edgeHighlight); edgeHighlight.geometry.dispose(); edgeHighlight = null; }
+  if (h) { edgeHighlight = fatEdge(h, edgeHlMaterial); content.add(edgeHighlight); }
+  requestRender();
 }
 
 function faceInfo(mesh: number, face: number): FaceInfo | null {
@@ -305,15 +389,21 @@ function onPointerMove(ev: PointerEvent) {
   if (!moveQueued) requestAnimationFrame(() => {
     const e = moveQueued!;
     moveQueued = null;
-    const hit = hitAt(e);
-    if (!hit) { clearHighlight(); setMarker(null); return; }
+    if (!model.value) return;
+    // Vorrang: Ecke, dann Kante, dann Fläche
+    const corner = tool.value !== 'diameter' ? snapCorner(e) : null;
+    const edge = corner ? null : edgeAt(e);
+    const hit = corner || edge ? null : hitAt(e);
     if (tool.value === 'points') {
       clearHighlight();
-      setMarker(snapVertex(e, hit) ?? hit.point);
-    } else {
-      setHighlight(hit.mesh, hit.face);
-      setMarker(tool.value === 'distance' ? snapVertex(e, hit) : null);
+      setEdgeHighlight(edge);
+      setMarker(corner ?? edge?.point ?? hit?.point ?? null);
+      return;
     }
+    setMarker(corner);
+    setEdgeHighlight(edge);
+    if (hit) setHighlight(hit.mesh, hit.face);
+    else clearHighlight();
   });
   moveQueued = ev;
 }
@@ -325,13 +415,15 @@ function onPointerUp(ev: PointerEvent) {
   const moved = Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y);
   downAt = null;
   if (moved > 4 || tool.value === 'orbit') return;
-  const hit = hitAt(ev);
-  if (!hit) return;
-  const snapped = tool.value !== 'diameter' ? snapVertex(ev, hit) : null;
+  const corner = tool.value !== 'diameter' ? snapCorner(ev) : null;
+  const edge = corner ? null : edgeAt(ev);
+  const hit = corner || edge ? null : hitAt(ev);
+  if (!corner && !edge && !hit) return;
   const pick: Pick = {
-    point: (snapped ?? hit.point).toArray() as Vec3,
-    face: tool.value === 'points' ? null : faceInfo(hit.mesh, hit.face),
-    vertex: !!snapped,
+    point: (corner ?? edge?.point ?? hit!.point).toArray() as Vec3,
+    face: tool.value === 'points' || !hit ? null : faceInfo(hit.mesh, hit.face),
+    vertex: !!corner,
+    edge: tool.value === 'points' || !edge ? null : edgeInfo(edge),
   };
   if (tool.value === 'diameter') {
     const r = measureDiameter(pick);
@@ -343,6 +435,7 @@ function onPointerUp(ev: PointerEvent) {
     pending = pick;
     pendingMarker = pointMarker(new THREE.Vector3(...pick.point));
     content.add(pendingMarker);
+    if (pick.edge && edge) { pendingEdge = fatEdge(edge, edgePickMaterial); content.add(pendingEdge); }
     hint.value = 'Zweite Stelle anklicken (Esc bricht ab)';
     requestRender();
     return;
@@ -364,6 +457,7 @@ function onDoubleClick(ev: MouseEvent) {
 function cancelPending() {
   pending = null;
   if (pendingMarker) { content.remove(pendingMarker); pendingMarker.geometry.dispose(); pendingMarker = null; }
+  if (pendingEdge) { content.remove(pendingEdge); pendingEdge.geometry.dispose(); pendingEdge = null; }
   hint.value = '';
   requestRender();
 }
@@ -378,6 +472,7 @@ function onKey(ev: KeyboardEvent) {
 watch(tool, () => {
   cancelPending();
   clearHighlight();
+  setEdgeHighlight(null);
   setMarker(null);
   hint.value = tool.value === 'orbit' ? '' : TOOLS.find((t) => t.id === tool.value)!.title;
   if (renderer) renderer.domElement.style.cursor = tool.value === 'orbit' ? '' : 'crosshair';
@@ -480,6 +575,7 @@ function disposeModel() {
   clearMeasurements();
   cancelPending();
   clearHighlight();
+  setEdgeHighlight(null);
   setMarker(null);
   for (const m of meshes) { m.geometry.disposeBoundsTree?.(); m.geometry.dispose(); if (m.material !== baseMaterial) (m.material as THREE.Material).dispose(); }
   for (const l of edgeLines) l.geometry.dispose();
@@ -515,7 +611,7 @@ const fmtDim = (v: number) => fmt(v, 2);
     <canvas
       ref="canvas" class="absolute inset-0 w-full h-full block outline-none touch-none"
       @pointermove="onPointerMove" @pointerdown="onPointerDown" @pointerup="onPointerUp" @dblclick="onDoubleClick"
-      @pointerleave="clearHighlight(); setMarker(null)" @contextmenu.prevent
+      @pointerleave="clearHighlight(); setEdgeHighlight(null); setMarker(null)" @contextmenu.prevent
     ></canvas>
 
     <!-- Maßzahlen -->

@@ -13,9 +13,10 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 - **Zeichnungen & Anhänge** je Auftrag: PDF-Zeichnungen, 3D-Modelle, Fotos der Aufspannung, Mazatrol-Sicherungen … per Drag & Drop
   (bis 100 MB je Datei). Die Zeichnung wird neben dem Auftrag, im G-Code-Editor (statt der Simulation) und neben dem
   Mazatrol-Blatt angezeigt; „In eigenem Fenster öffnen“ für den zweiten Bildschirm
-- **3D-Ansicht für STEP/IGES** mit Mess-Werkzeugleiste: Ø/Radius (Bohrung, Welle, Kegelwinkel, Rundungsradius),
-  Abstand Fläche–Fläche, Achsabstand, Achse–Fläche, Bohrungstiefe, Winkel und Punkt–Punkt (ΔX/ΔY/ΔZ); Schnitt, Durchsicht,
-  Standardansichten. Gemessen wird an den erkannten CAD-Flächen (Ebene, Zylinder, Kegel, Torus, Kugel), nicht am Dreiecksnetz
+- **3D-Ansicht für STEP/IGES** mit Mess-Werkzeugleiste: Ø/Radius (Bohrung, Welle, Kegelwinkel, Rundungsradius, Kreiskante,
+  Kantenlänge), Abstand Fläche–Fläche, Kante–Kante, Achsabstand, Kreismitte–Kante, Achse–Fläche, Bohrungstiefe, Winkel und
+  Punkt–Punkt (ΔX/ΔY/ΔZ); Flächen, Kanten und Ecken anklickbar; Schnitt, Durchsicht, Standardansichten. Gemessen wird an den
+  erkannten CAD-Flächen (Ebene, Zylinder, Kegel, Torus, Kugel) und -Kanten (Gerade, Kreis, Bogen), nicht am Dreiecksnetz
 - **Programme als Arbeitsgänge** im Auftrag (OP10, OP20 … sortierbar): Nummer (O…), Maschine, Rohteil, Notizen für den Werker,
   Status *Entwurf → Zur Prüfung → Freigegeben → Archiviert*
 - **Mazatrol-Einrichteblatt**: Einheiten wie an der Steuerung (Drehen: MATERIAL, BAR, CPY, CORNER, FACING, THREAD, T.GROOVE,
