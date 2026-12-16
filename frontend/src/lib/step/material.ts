@@ -1,62 +1,39 @@
-// Werkstoffe mit Dichte für die Gewichtsberechnung aus dem 3D-Modell
-export interface Material { id: string; label: string; density: number /* g/cm³ */ }
+// Werkstoffliste: Gruppen, Suche und Gewicht aus Volumen × Dichte
+import type { Material, MaterialGroup } from '../../types';
 
-export const MATERIALS: Material[] = [
-  { id: 'stahl', label: 'Stahl', density: 7.85 },
-  { id: 'edelstahl', label: 'Edelstahl', density: 7.95 },
-  { id: 'gjl', label: 'Grauguss (GJL)', density: 7.2 },
-  { id: 'gjs', label: 'Sphäroguss (GJS)', density: 7.1 },
-  { id: 'alu', label: 'Aluminium', density: 2.7 },
-  { id: 'messing', label: 'Messing', density: 8.5 },
-  { id: 'bronze', label: 'Bronze', density: 8.8 },
-  { id: 'kupfer', label: 'Kupfer', density: 8.96 },
-  { id: 'titan', label: 'Titan', density: 4.51 },
-  { id: 'pom', label: 'POM', density: 1.41 },
-  { id: 'pa', label: 'PA (Polyamid)', density: 1.14 },
-  { id: 'peek', label: 'PEEK', density: 1.31 },
-  { id: 'ptfe', label: 'PTFE', density: 2.17 },
+export const MATERIAL_GROUPS: { id: MaterialGroup; label: string }[] = [
+  { id: 'steel', label: 'Stahl' },
+  { id: 'tool_steel', label: 'Werkzeugstahl' },
+  { id: 'stainless', label: 'Edelstahl' },
+  { id: 'cast', label: 'Guss' },
+  { id: 'aluminium', label: 'Aluminium' },
+  { id: 'copper', label: 'Kupfer, Messing, Bronze' },
+  { id: 'titanium', label: 'Titan' },
+  { id: 'plastic', label: 'Kunststoff' },
+  { id: 'other', label: 'Sonstige' },
 ];
 
-// Reihenfolge zählt: spezielle Werkstoffe vor dem allgemeinen „Stahl“
-const PATTERNS: [string, RegExp][] = [
-  ['edelstahl', /edelstahl|nirosta|inox|v[24]a|1\.4\d{3}|aisi\s*3\d\d|x\d+crni/i],
-  ['gjs', /gjs|sphäro|sphaero|ggg/i],
-  ['gjl', /gjl|grauguss|\bgg\s?-?\d/i],
-  ['titan', /titan|ti\s?6\s?al|3\.7\d{3}/i],
-  ['messing', /messing|cuzn|\bms\s?\d|2\.0[34]\d{2}/i],
-  ['bronze', /bronze|cusn|cual|\brg\s?\d/i],
-  ['kupfer', /kupfer|\bcu\b|e-?cu|cu-?etp|cu-?ofe/i],
-  ['alu', /alu|\bal\b|en\s?aw|almg|alzn|alsi|alcu|3\.\d{4}|\b[2567]0[0-9]{2}\b/i],
-  ['pom', /\bpom\b|delrin|hostaform/i],
-  ['peek', /peek/i],
-  ['ptfe', /ptfe|teflon/i],
-  ['pa', /\bpa\s?\d|polyamid|nylon/i],
-  ['stahl', /stahl|\bst\s?\d|\bs\d{3}|\bc\d{2}|ck\s?\d|crmo|mncr|nicr|smn|1\.[0-3]\d{3}|\d\dcr/i],
-];
+export const groupLabel = (id: string) => MATERIAL_GROUPS.find((g) => g.id === id)?.label ?? id;
 
-/** Werkstoff aus dem Freitext des Auftrags erraten (z. B. „1.4301“, „AlMgSi1“, „C45“) – sonst Stahl */
-export function guessMaterial(text: string | null | undefined): string {
-  const t = (text ?? '').trim();
-  if (!t) return 'stahl';
-  return PATTERNS.find(([, re]) => re.test(t))?.[0] ?? 'stahl';
+const norm = (s: string) => s.toLowerCase().replace(/[\s\-_.,/]+/g, '');
+
+/** Werkstoffe zum Suchtext: genaue Treffer (Nummer, Kurzname, alte Bezeichnung) zuerst, dann Anfang, dann irgendwo */
+export function searchMaterials<T extends Pick<Material, 'number' | 'name' | 'aliases'>>(list: T[], query: string): T[] {
+  const q = norm(query);
+  if (!q) return list;
+  const scored: [number, T][] = [];
+  for (const m of list) {
+    const keys = [m.number, m.name, ...m.aliases.split(',')].map(norm).filter(Boolean);
+    const score = keys.includes(q) ? 0 : keys.some((k) => k.startsWith(q)) ? 1
+      : keys.some((k) => k.includes(q)) || norm(`${m.number}${m.name}`).includes(q) ? 2 : -1;
+    if (score >= 0) scored.push([score, m]);
+  }
+  return scored.sort((a, b) => a[0] - b[0]).map(([, m]) => m);
 }
 
-/** Dichte (g/cm³) für ein Modell: gewählter Werkstoff, eigene Dichte oder aus dem Werkstoff des Auftrags geraten */
-export function densityOf(material: string, density: number | null, orderMaterial: string | null | undefined): number {
-  if (material === 'custom' && density) return density;
-  const id = MATERIALS.some((m) => m.id === material) ? material : guessMaterial(orderMaterial);
-  return MATERIALS.find((m) => m.id === id)!.density;
-}
+export const formatDensity = (d: number) => `${d.toLocaleString('de-DE', { maximumFractionDigits: 3 })} g/cm³`;
 
-/** Werkstoff-Bezeichnung für Tooltips */
-export function materialLabel(material: string, density: number | null, orderMaterial: string | null | undefined): string {
-  if (material === 'custom' && density) return `eigene Dichte ${density.toLocaleString('de-DE')} g/cm³`;
-  const id = MATERIALS.some((m) => m.id === material) ? material : guessMaterial(orderMaterial);
-  const m = MATERIALS.find((x) => x.id === id)!;
-  return `${m.label} ${m.density.toLocaleString('de-DE')} g/cm³`;
-}
-
-/** Gewicht in g aus Volumen in mm³ */
+/** Gewicht in g aus Volumen in mm³ und Dichte in g/cm³ */
 export const weightGrams = (volume: number, density: number) => (volume / 1000) * density;
 
 export function formatWeight(grams: number): string {

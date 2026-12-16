@@ -17,10 +17,13 @@ from programs.models import Program
 from programs.schemas import AttachmentOut
 
 from . import service
-from .models import Attachment, Order
-from .schemas import AttachmentPatch, OrderIn, OrderOut, OrderSummaryOut, ReorderIn, RepeatIn
+from .materials import GROUPS, STANDARD, find_material
+from .models import Attachment, Material, Order
+from .schemas import (AttachmentPatch, MaterialIn, MaterialOut, OrderIn, OrderOut, OrderSummaryOut, ReorderIn,
+                      RepeatIn)
 
 router = Router(tags=["Aufträge"])
+materials_router = Router(tags=["Werkstoffe"])
 
 STATUSES = {k for k, _ in Order.STATUS_CHOICES}
 ATTACHMENT_KINDS = {k for k, _ in Attachment.KIND_CHOICES}
@@ -40,6 +43,13 @@ def _apply(order: Order, data: OrderIn) -> None:
     order.part_number = data.part_number.strip()
     order.drawing_index = data.drawing_index.strip()
     order.material = data.material.strip()
+    # Gewählter Eintrag aus der Werkstoffliste – sonst über den Text zuordnen („C45“, „1.4301“, „V2A“ …)
+    ref = Material.objects.filter(id=data.material_id).first() if data.material_id else None
+    if ref is None:
+        ref = find_material(order.material, Material.objects.all())
+    elif not order.material:
+        order.material = ref.label
+    order.material_ref = ref
     order.quantity = data.quantity
     order.weight_from_model = data.weight_from_model
     order.weight = data.weight
@@ -49,7 +59,7 @@ def _apply(order: Order, data: OrderIn) -> None:
 
 
 def _detail_qs():
-    return Order.objects.select_related('created_by', 'updated_by').prefetch_related(
+    return Order.objects.select_related('created_by', 'updated_by', 'material_ref').prefetch_related(
         Prefetch('programs', queryset=Program.objects.select_related('machine', 'updated_by').defer('sheet')),
         Prefetch('attachments', queryset=Attachment.objects.select_related('uploaded_by')),
     )
@@ -60,10 +70,10 @@ def list_orders(request, q: str = '', status: str = '', machine_id: Optional[int
     programs = Program.objects.select_related('machine').only(
         'id', 'order_id', 'kind', 'number', 'name', 'status', 'position',
         'machine__id', 'machine__name', 'machine__kind', 'machine__color')
-    qs = (Order.objects.select_related('updated_by')
+    qs = (Order.objects.select_related('updated_by', 'material_ref')
           .prefetch_related(Prefetch('programs', queryset=programs),
                             Prefetch('attachments', queryset=Attachment.objects.filter(volume__gt=0).only(
-                                'id', 'order_id', 'name', 'volume', 'material', 'density'), to_attr='measured_models'))
+                                'id', 'order_id', 'name', 'volume'), to_attr='measured_models'))
           .annotate(attachment_count=Count('attachments', distinct=True),
                     drawing_count=Count('attachments', filter=Q(attachments__kind=Attachment.DRAWING), distinct=True)))
     term = q.strip()
@@ -151,6 +161,7 @@ def repeat_order(request, order_id: int, data: RepeatIn):
     order = Order.objects.create(
         number=service.next_order_number(), title=source.title, customer=source.customer,
         part_number=source.part_number, drawing_index=source.drawing_index, material=source.material,
+        material_ref=source.material_ref,
         weight_from_model=source.weight_from_model, weight=source.weight, notes=source.notes, status=Order.OPEN, created_by=profile, updated_by=profile,
     )
     for program in source.programs.select_related('machine'):
@@ -161,7 +172,7 @@ def repeat_order(request, order_id: int, data: RepeatIn):
         # gleiche Datei, kein zweites Mal speichern – gelöscht wird sie erst, wenn kein Anhang sie mehr nutzt
         Attachment.objects.create(order=order, file=a.file.name, name=a.name, kind=a.kind,
                                   description=a.description, size=a.size, content_type=a.content_type,
-                                  uploaded_by=a.uploaded_by, volume=a.volume, material=a.material, density=a.density)
+                                  uploaded_by=a.uploaded_by, volume=a.volume)
     return _detail_qs().get(id=order.id)
 
 
@@ -204,10 +215,6 @@ def update_attachment(request, attachment_id: int, data: AttachmentPatch):
         attachment.name = data.name.strip()
     if data.volume is not None:
         attachment.volume = data.volume
-    if data.material is not None:
-        attachment.material = data.material.strip()
-    if data.density is not None:
-        attachment.density = data.density
     attachment.save()
     return attachment
 
@@ -240,3 +247,54 @@ def attachment_file(request, attachment_id: int, download: bool = False):
     response['X-Frame-Options'] = 'SAMEORIGIN'
     response['Cache-Control'] = 'private, max-age=3600'
     return response
+
+
+# --- Werkstoffe --------------------------------------------------------------
+
+def _material_out(m: Material) -> Material:
+    m.order_count = m.orders.count()
+    return m
+
+
+@materials_router.get("/", response=List[MaterialOut])
+def list_materials(request):
+    return Material.objects.annotate(order_count=Count('orders'))
+
+
+def _save_material(m: Material, data: MaterialIn) -> Material:
+    if data.group not in GROUPS:
+        raise HttpError(400, f'Unbekannte Werkstoffgruppe: {data.group}')
+    number, name = data.number.strip(), data.name.strip()
+    if Material.objects.exclude(id=m.id).filter(number__iexact=number, name__iexact=name).exists():
+        raise HttpError(400, f'„{f"{number} {name}".strip()}“ steht schon in der Werkstoffliste.')
+    m.group, m.number, m.name, m.density = data.group, number, name, data.density
+    m.aliases = ', '.join(a.strip() for a in data.aliases.split(',') if a.strip())
+    m.save()
+    return _material_out(m)
+
+
+@materials_router.post("/", response=MaterialOut)
+def create_material(request, data: MaterialIn):
+    return _save_material(Material(), data)
+
+
+@materials_router.put("/{int:material_id}/", response=MaterialOut)
+def update_material(request, material_id: int, data: MaterialIn):
+    return _save_material(get_object_or_404(Material, id=material_id), data)
+
+
+@materials_router.delete("/{int:material_id}/")
+def delete_material(request, material_id: int):
+    # Aufträge behalten den Werkstoff als Text, verlieren aber die Dichte
+    get_object_or_404(Material, id=material_id).delete()
+    return {"success": True}
+
+
+@materials_router.post("/restore/", response=List[MaterialOut])
+def restore_materials(request):
+    """Gelöschte Standardwerkstoffe wieder anlegen (geänderte bleiben, wie sie sind)."""
+    have = {(m.number.lower(), m.name.lower()) for m in Material.objects.all()}
+    Material.objects.bulk_create([
+        Material(group=g, number=n, name=name, aliases=aliases, density=d, builtin=True)
+        for g, n, name, aliases, d in STANDARD if (n.lower(), name.lower()) not in have])
+    return list_materials(request)

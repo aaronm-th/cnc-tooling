@@ -15,17 +15,17 @@ import {
 } from '../lib/step/geometry';
 import { loadModel, type Model } from '../lib/step/load';
 import { formatOf } from '../lib/step/parse';
-import { MATERIALS, densityOf, formatWeight, guessMaterial, weightGrams } from '../lib/step/material';
+import { formatDensity, formatWeight, weightGrams } from '../lib/step/material';
 import { apiService } from '../services/api';
-import type { Attachment } from '../types';
+import type { Attachment, MaterialRef } from '../types';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
-// material: Werkstoff aus dem Auftrag (Freitext) – daraus wird die Dichte fürs Gewicht vorgeschlagen
-// attachment: der Anhang dazu – Volumen und Werkstoffwahl werden dort gespeichert (für das Gewicht in der Auftragsliste)
-const props = defineProps<{ url: string; name: string; dark?: boolean; material?: string; attachment?: Attachment | null }>();
+// material: Werkstoff des Auftrags aus der Werkstoffliste – dessen Dichte ergibt das Gewicht (eingestellt wird er im Auftrag)
+// attachment: der Anhang dazu – das Volumen wird dort gespeichert (für das Gewicht in der Auftragsliste)
+const props = defineProps<{ url: string; name: string; dark?: boolean; material?: MaterialRef | null; attachment?: Attachment | null }>();
 const emit = defineEmits<{ (e: 'updated', a: Attachment): void }>();
 
 type Tool = 'orbit' | 'diameter' | 'distance' | 'points';
@@ -564,23 +564,6 @@ const dims = computed(() => {
   return [0, 1, 2].map((k) => b.max[k] - b.min[k]);
 });
 // --- Volumen & Gewicht
-// gewählter Werkstoff wird am Anhang gespeichert; ohne Wahl aus dem Werkstoff des Auftrags raten
-const savedMat = props.attachment?.material ?? '';
-const materialId = ref(savedMat === 'custom' || MATERIALS.some((m) => m.id === savedMat) ? savedMat : guessMaterial(props.material));
-const customDensity = ref(props.attachment?.density ?? 7.85);
-let saveTimer = 0;
-watch([materialId, customDensity], ([id, d]) => {
-  const a = props.attachment;
-  if (!a || (id === 'custom' && !(d > 0))) return;
-  clearTimeout(saveTimer);
-  // kurz warten: beim Tippen der Dichte nicht jeden Tastendruck speichern
-  saveTimer = window.setTimeout(async () => {
-    try {
-      emit('updated', await apiService.updateAttachment(a.id, id === 'custom' ? { material: 'custom', density: d } : { material: id }));
-    } catch { /* Anzeige stimmt trotzdem, nur die Liste kennt die Wahl nicht */ }
-  }, 600);
-});
-const density = computed(() => densityOf(materialId.value, customDensity.value, props.material));
 /** Volumen am Anhang speichern, wenn es dort noch fehlt oder abweicht */
 async function saveVolume(m: Model) {
   const a = props.attachment;
@@ -596,7 +579,7 @@ const massText = computed(() => {
   if (!m) return null;
   const area = `${fmtNum(m.area / 100, 2)} cm²`;
   if (m.volume == null) return { volume: null, area, weight: '' };
-  return { volume: `${fmtNum(m.volume / 1000, 2)} cm³`, area, weight: formatWeight(weightGrams(m.volume, density.value || 0)) };
+  return { volume: `${fmtNum(m.volume / 1000, 2)} cm³`, area, weight: props.material ? formatWeight(weightGrams(m.volume, props.material.density)) : '' };
 });
 
 const stats = computed(() => {
@@ -741,22 +724,11 @@ const fmtDim = (v: number) => fmt(v, 2);
             V {{ massText.volume }} · Oberfl. {{ massText.area }}
           </div>
           <div v-else class="text-amber-600" title="Das Modell ist kein geschlossener Körper (z. B. reines Flächenmodell)">Kein geschlossener Körper – Volumen nicht bestimmbar</div>
-          <div v-if="massText.volume" class="flex items-center gap-1">
-            <select
-              v-model="materialId" class="rounded border px-1 py-0 text-[11px] cursor-pointer"
-              :class="dark ? 'bg-slate-800 border-slate-600 text-slate-200' : 'bg-white border-slate-300'" title="Werkstoff für das Gewicht"
-            >
-              <option v-for="m in MATERIALS" :key="m.id" :value="m.id">{{ m.label }} ({{ fmt(m.density, 2) }} g/cm³)</option>
-              <option value="custom">Eigene Dichte …</option>
-            </select>
-            <template v-if="materialId === 'custom'">
-              <input
-                v-model.number="customDensity" type="number" min="0.1" max="25" step="0.01" class="w-14 rounded border px-1 py-0 text-[11px]"
-                :class="dark ? 'bg-slate-800 border-slate-600 text-slate-200' : 'bg-white border-slate-300'"
-              /><span>g/cm³</span>
-            </template>
-            <span class="font-mono font-bold ml-1" title="Gewicht = Volumen × Dichte">≈ {{ massText.weight }}</span>
+          <div v-if="massText.volume && material" class="flex items-baseline gap-1" title="Gewicht = Volumen × Dichte des Werkstoffs im Auftrag">
+            <span>{{ material.label }} · {{ formatDensity(material.density) }}</span>
+            <span class="font-mono font-bold ml-1">≈ {{ massText.weight }}</span>
           </div>
+          <div v-else-if="massText.volume" class="text-amber-600">Gewicht: im Auftrag einen Werkstoff aus der Werkstoffliste wählen</div>
         </template>
         <div class="opacity-70">{{ stats }}</div>
       </div>

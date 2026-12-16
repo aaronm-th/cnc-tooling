@@ -4,6 +4,35 @@ from django.db import models
 
 from profiles.models import Profile
 
+from .materials import GROUPS, label
+
+
+class Material(models.Model):
+    """Werkstoff mit Dichte – Standardliste (builtin) plus eigene Einträge der Werkstatt."""
+
+    GROUP_CHOICES = list(GROUPS.items())
+
+    group = models.CharField('Gruppe', max_length=20, choices=GROUP_CHOICES, default='other')
+    number = models.CharField('Werkstoffnummer', max_length=30, blank=True)
+    name = models.CharField('Kurzname', max_length=60)
+    aliases = models.CharField('Weitere Bezeichnungen', max_length=200, blank=True)
+    density = models.FloatField('Dichte (g/cm³)')
+    builtin = models.BooleanField('Standardwerkstoff', default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['group', 'number', 'name']
+        verbose_name = 'Werkstoff'
+        verbose_name_plural = 'Werkstoffe'
+
+    def __str__(self):
+        return self.label
+
+    @property
+    def label(self) -> str:
+        return label(self.number, self.name)
+
 
 class Order(models.Model):
     """Ein Fertigungsauftrag: Teil, Zeichnung(en) und alle Programme/Einrichteblätter dazu."""
@@ -25,7 +54,10 @@ class Order(models.Model):
     customer_order = models.CharField('Bestellnr. Kunde', max_length=100, blank=True)
     part_number = models.CharField('Zeichnungsnr.', max_length=100, blank=True)
     drawing_index = models.CharField('Zeichnungsindex', max_length=20, blank=True)
+    # Werkstoff als Text (Vorlagen, Einrichteblatt) und – wenn bekannt – der Eintrag aus der Werkstoffliste (Dichte)
     material = models.CharField('Werkstoff', max_length=100, blank=True)
+    material_ref = models.ForeignKey(Material, on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name='orders', verbose_name='Werkstoff (Liste)')
     quantity = models.PositiveIntegerField('Stückzahl', null=True, blank=True)
     # Gewicht je Stück: aus dem 3D-Modell berechnet oder von Hand (z. B. aus der Zeichnung) eingetragen
     weight_from_model = models.BooleanField('Gewicht aus 3D-Modell', default=True, db_default=True)
@@ -78,10 +110,8 @@ class Attachment(models.Model):
     uploaded_by = models.ForeignKey(Profile, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
     # 3D-Modelle: Volumen (mm³) rechnet der Browser beim ersten Öffnen aus (0 = kein geschlossener Körper).
-    # material: im Viewer gewählter Werkstoff ('' = aus dem Werkstoff des Auftrags, 'custom' = eigene Dichte in g/cm³)
+    # Das Gewicht ergibt sich aus der Dichte des Werkstoffs im Auftrag.
     volume = models.FloatField(null=True, blank=True)
-    material = models.CharField(max_length=20, blank=True)
-    density = models.FloatField(null=True, blank=True)
 
     class Meta:
         ordering = ['kind', 'name']

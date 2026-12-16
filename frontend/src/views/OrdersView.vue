@@ -8,7 +8,7 @@ import type { OrderStatus, OrderSummary } from '../types';
 import { ORDER_STATUS, dueState, formatDate, formatDay, programNumber, programRoute } from '../utils';
 import NewOrderDialog from '../components/NewOrderDialog.vue';
 import ProfileBadge from '../components/ProfileBadge.vue';
-import { densityOf, formatWeight, materialLabel, weightGrams } from '../lib/step/material';
+import { formatDensity, formatWeight, weightGrams } from '../lib/step/material';
 
 const router = useRouter();
 const orders = ref<OrderSummary[]>([]);
@@ -31,12 +31,16 @@ function orderWeight(o: OrderSummary): { text: string; total: string; title: str
     return { text: formatWeight(g), total, title: `Gewicht je Stück, von Hand eingetragen${total ? `\n${total}` : ''}` };
   }
   if (!o.models.length) return null;
-  const rows = o.models.map((m) => ({ m, g: weightGrams(m.volume, densityOf(m.material, m.density, o.material)) }));
+  const mat = o.material_ref;
+  if (!mat) return { text: '–', total: '', title: 'Für das Gewicht aus dem 3D-Modell im Auftrag einen Werkstoff aus der Werkstoffliste wählen' };
+  const rows = o.models.map((m) => ({ m, g: weightGrams(m.volume, mat.density) }));
   const [first] = rows;
   const total = o.quantity && o.quantity > 1 ? `${o.quantity} Stk. = ${formatWeight(first.g * o.quantity)}` : '';
-  const title = rows.map((r) => `${r.m.name}: ${formatWeight(r.g)} (${materialLabel(r.m.material, r.m.density, o.material)})`).join('\n')
-    + (total ? `\n${total}` : '');
-  return { text: formatWeight(first.g) + (rows.length > 1 ? ` +${rows.length - 1}` : ''), total, title: `Gewicht je Stück aus dem 3D-Modell\n${title}` };
+  const title = rows.map((r) => `${r.m.name}: ${formatWeight(r.g)}`).join('\n') + (total ? `\n${total}` : '');
+  return {
+    text: formatWeight(first.g) + (rows.length > 1 ? ` +${rows.length - 1}` : ''), total,
+    title: `Gewicht je Stück aus dem 3D-Modell (${mat.label}, ${formatDensity(mat.density)})\n${title}`,
+  };
 }
 
 let timer: number | undefined;

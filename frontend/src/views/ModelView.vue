@@ -5,19 +5,20 @@ import { useRoute } from 'vue-router';
 import { ArrowLeft, Download } from 'lucide-vue-next';
 import ModelViewer from '../components/ModelViewer.vue';
 import { apiService } from '../services/api';
-import type { Attachment } from '../types';
+import type { Attachment, MaterialRef } from '../types';
 
 const props = defineProps<{ id: number }>();
 const route = useRoute();
 const name = computed(() => String(route.query.name ?? 'modell.step'));
-const material = computed(() => (route.query.material ? String(route.query.material) : ''));
-// Anhang laden: gespeicherte Werkstoffwahl und Volumen
+// Anhang (Volumen) und Werkstoff des Auftrags (Dichte fürs Gewicht) laden
 const attachment = ref<Attachment | null>(null);
+const material = ref<MaterialRef | null>(null);
 const ready = ref(false);
 onMounted(async () => {
   document.title = `${name.value} – CNC-Werkstatt`;
   try {
     attachment.value = await apiService.getAttachment(props.id);
+    material.value = (await apiService.getOrder(attachment.value.order_id)).material_ref;
   } catch { /* Ansicht geht auch ohne */ }
   ready.value = true;
 });

@@ -12,6 +12,7 @@ export const router = createRouter({
     { path: '/maschinen', name: 'machines', component: () => import('./views/MachinesView.vue') },
     { path: '/modell/:id', name: 'model', component: () => import('./views/ModelView.vue'), props: (r) => ({ id: Number(r.params.id) }) },
     { path: '/werkzeuge', name: 'tools', component: () => import('./views/ToolsView.vue') },
+    { path: '/werkstoffe', name: 'materials', component: () => import('./views/MaterialsView.vue') },
     { path: '/hilfe', name: 'help', component: () => import('./views/HelpView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

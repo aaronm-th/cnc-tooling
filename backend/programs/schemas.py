@@ -47,8 +47,16 @@ class AttachmentOut(Schema):
     uploaded_by: Optional[ProfileRef]
     created_at: datetime
     volume: Optional[float]
-    material: str
-    density: Optional[float]
+
+
+class MaterialRef(Schema):
+    """Werkstoff aus der Werkstoffliste – die Dichte braucht der 3D-Viewer fürs Gewicht"""
+    id: int
+    group: str
+    number: str
+    name: str
+    label: str
+    density: float
 
 
 class OrderRef(Schema):
@@ -61,6 +69,7 @@ class OrderRef(Schema):
     part_number: str
     drawing_index: str
     material: str
+    material_ref: Optional[MaterialRef]
     quantity: Optional[int]
     due_date: Optional[date]
     status: str

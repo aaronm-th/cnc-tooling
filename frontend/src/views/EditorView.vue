@@ -397,7 +397,7 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
             <button class="px-2.5 py-1 rounded-md cursor-pointer" :class="rightView === 'drawing' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'" :title="hasDrawing ? 'Zeichnung aus dem Auftrag anzeigen' : 'Im Auftrag ist noch keine Zeichnung hinterlegt'" @click="rightView = 'drawing'">Zeichnung</button>
           </div>
           <div v-if="rightView === 'drawing'" class="absolute inset-0 z-10 pt-11 bg-slate-800">
-            <DrawingPane v-model:selected="selectedDrawing" :attachments="program.order.attachments" :order-id="program.order.id" :material="program.order.material" dark />
+            <DrawingPane v-model:selected="selectedDrawing" :attachments="program.order.attachments" :order-id="program.order.id" :material="program.order.material_ref" dark />
           </div>
           <PathViewer
             ref="viewer" :toolpath="toolpath" :stock="meta.stock" :tools="toolList" :cursor-line="cursorLine"

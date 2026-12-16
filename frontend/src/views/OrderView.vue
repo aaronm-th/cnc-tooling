@@ -6,14 +6,15 @@ import {
   Save, Trash2, Upload, Wrench,
 } from 'lucide-vue-next';
 import { apiService, errorMessage } from '../services/api';
-import { loadMachines, session } from '../stores/session';
+import { loadMachines, loadMaterials, session } from '../stores/session';
 import type { Attachment, AttachmentKind, Order, OrderData, Program, ProgramKind, ProgramSummary } from '../types';
 import {
   ATTACHMENT_KINDS, ORDER_STATUS, STATUS, dueState, formatDate, formatDateTime, formatSize, guessProgramInfo, isNcFile,
   TOOL_KINDS, previewType, programNumber, programRoute, readTextFile,
 } from '../utils';
 import DrawingPane from '../components/DrawingPane.vue';
-import { densityOf, formatWeight, materialLabel, weightGrams } from '../lib/step/material';
+import { formatDensity, formatWeight, weightGrams } from '../lib/step/material';
+import MaterialInput from '../components/MaterialInput.vue';
 import { measureMissingVolumes } from '../lib/step/volumes';
 import NewProgramDialog from '../components/NewProgramDialog.vue';
 import ProfileBadge from '../components/ProfileBadge.vue';
@@ -41,7 +42,7 @@ const toolTotals = computed(() => {
 });
 const loadError = ref('');
 const form = reactive<OrderData>({
-  number: '', title: '', customer: '', customer_order: '', part_number: '', drawing_index: '', material: '',
+  number: '', title: '', customer: '', customer_order: '', part_number: '', drawing_index: '', material: '', material_id: null,
   quantity: null, weight_from_model: true, weight: null, due_date: null, status: 'open', notes: '',
 });
 const savedForm = ref('');
@@ -63,23 +64,31 @@ watch(() => order.value?.attachments.map((a) => a.id).join(','), () => {
   if (order.value) measureMissingVolumes(order.value.attachments);
 });
 
-/** Gewicht eines 3D-Modells mit dem aktuell eingetragenen Werkstoff */
+/** Werkstoff aus der Werkstoffliste, wie er gerade im Formular steht (Dichte fürs Gewicht) */
+const material = computed(() => {
+  if (!form.material_id) return null;
+  return session.materials.find((m) => m.id === form.material_id)
+    ?? (order.value?.material_ref?.id === form.material_id ? order.value.material_ref : null);
+});
+
+/** Gewicht eines 3D-Modells mit dem Werkstoff des Auftrags */
 function modelWeight(a: Attachment): { text: string; title: string } | null {
-  if (!a.volume) return null;
-  const g = weightGrams(a.volume, densityOf(a.material, a.density, form.material));
+  if (!a.volume || !material.value) return null;
+  const g = weightGrams(a.volume, material.value.density);
   const qty = form.quantity && form.quantity > 1 ? ` · ${form.quantity} Stk. = ${formatWeight(g * form.quantity)}` : '';
   return {
     text: `≈ ${formatWeight(g)}`,
-    title: `Gewicht aus dem 3D-Modell: ${(a.volume / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} cm³ × ${materialLabel(a.material, a.density, form.material)}${qty}`,
+    title: `Gewicht aus dem 3D-Modell: ${(a.volume / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} cm³ × ${material.value.label} ${formatDensity(material.value.density)}${qty}`,
   };
 }
 
 /** Gewicht je Stück aus dem (ersten) 3D-Modell – für das Feld „Gewicht je Stück“ */
 const modelWeightText = computed(() => {
   const a = order.value?.attachments.find((x) => x.volume);
-  if (!a) return '';
-  return `≈ ${formatWeight(weightGrams(a.volume!, densityOf(a.material, a.density, form.material)))}`;
+  if (!a || !material.value) return '';
+  return `≈ ${formatWeight(weightGrams(a.volume!, material.value.density))}`;
 });
+const hasModelVolume = computed(() => order.value?.attachments.some((x) => x.volume) ?? false);
 const modelPending = computed(() => order.value?.attachments.some((x) => x.volume == null && previewType(x) === 'model') ?? false);
 
 function applyOrder(o: Order, keepForm = false) {
@@ -87,7 +96,7 @@ function applyOrder(o: Order, keepForm = false) {
   if (!keepForm) {
     Object.assign(form, {
       number: o.number, title: o.title, customer: o.customer, customer_order: o.customer_order, part_number: o.part_number,
-      drawing_index: o.drawing_index, material: o.material, quantity: o.quantity,
+      drawing_index: o.drawing_index, material: o.material, material_id: o.material_ref?.id ?? null, quantity: o.quantity,
       weight_from_model: o.weight_from_model, weight: o.weight, due_date: o.due_date, status: o.status, notes: o.notes,
     });
     savedForm.value = JSON.stringify(form);
@@ -98,6 +107,7 @@ function applyOrder(o: Order, keepForm = false) {
 async function load() {
   try {
     loadMachines().catch(() => {});
+    loadMaterials().catch(() => {});
     applyOrder(await apiService.getOrder(props.id));
   } catch (e) {
     loadError.value = errorMessage(e);
@@ -258,7 +268,7 @@ function showAttachment(a: Attachment) {
     selectedDrawing.value = a.id;
     previewOpen.value = true;
   }
-  else if (previewType(a) === 'model') router.push({ name: 'model', params: { id: a.id }, query: { name: a.name, material: order.value?.material || undefined } });
+  else if (previewType(a) === 'model') router.push({ name: 'model', params: { id: a.id }, query: { name: a.name } });
   else window.open(apiService.attachmentUrl(a.id), '_blank');
 }
 
@@ -496,14 +506,14 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
               <label><span class="label">Index</span><input v-model="form.drawing_index" class="input" maxlength="20" /></label>
               <label><span class="label">Kunde</span><input v-model="form.customer" class="input" maxlength="100" /></label>
               <label><span class="label">Bestellnr. Kunde</span><input v-model="form.customer_order" class="input" maxlength="100" /></label>
-              <label><span class="label">Werkstoff</span><input v-model="form.material" class="input" maxlength="100" /></label>
+              <div><label for="order-material" class="label">Werkstoff</label><MaterialInput id="order-material" v-model="form.material" v-model:material-id="form.material_id" /></div>
               <label><span class="label">Stückzahl</span><input v-model.number="form.quantity" type="number" min="0" class="input" @change="form.quantity = typeof form.quantity === 'number' ? form.quantity : null" /></label>
               <div>
                 <label for="order-weight" class="label">Gewicht je Stück</label>
                 <div class="relative">
                   <input
                     v-if="form.weight_from_model" id="order-weight" :value="modelWeightText" disabled class="input !bg-slate-50 !text-slate-600"
-                    :placeholder="modelPending ? 'wird berechnet …' : 'kein 3D-Modell'" title="Aus dem 3D-Modell und dem Werkstoff berechnet"
+                    :placeholder="modelPending ? 'wird berechnet …' : !hasModelVolume ? 'kein 3D-Modell' : 'Werkstoff wählen'" title="Volumen aus dem 3D-Modell × Dichte des Werkstoffs"
                   />
                   <template v-else>
                     <input
@@ -543,7 +553,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
 
       <!-- Zeichnungsvorschau (breite Bildschirme) -->
       <aside v-if="wide && previewOpen && order.attachments.some((a) => previewType(a))" class="w-[44%] max-w-4xl shrink-0 border-l border-slate-200">
-        <DrawingPane v-model:selected="selectedDrawing" :attachments="order.attachments" :material="form.material" closable @close="previewOpen = false" />
+        <DrawingPane v-model:selected="selectedDrawing" :attachments="order.attachments" :material="material" closable @close="previewOpen = false" />
       </aside>
     </div>
 

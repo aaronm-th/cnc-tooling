@@ -72,19 +72,17 @@ class OrderApiTests(ApiTestCase):
         self.assertFalse(stored.storage.exists(stored.name))
 
     def test_model_volume_and_weight_data(self):
-        """Volumen und Werkstoffwahl eines 3D-Modells werden gespeichert und in der Auftragsliste mitgeliefert."""
+        """Das Volumen eines 3D-Modells wird gespeichert und in der Auftragsliste mitgeliefert."""
         order = self.create_order(material='1.4301')
         [model] = self.upload(order['id'], 'Welle.step', b'ISO-10303-21;')
         self.assertIsNone(model['volume'])
         self.assertEqual(self.call('get', '/orders/')[0]['models'], [])
         patched = self.call('patch', f'/orders/attachments/{model["id"]}/', {'volume': 145355.9})
         self.assertEqual(patched['volume'], 145355.9)
-        self.assertEqual(patched['material'], '')
-        patched = self.call('patch', f'/orders/attachments/{model["id"]}/', {'material': 'custom', 'density': 7.2})
-        self.assertEqual((patched['material'], patched['density'], patched['volume']), ('custom', 7.2, 145355.9))
-        self.assertEqual(self.call('get', f'/orders/attachments/{model["id"]}/')['density'], 7.2)
+        self.assertEqual(self.call('get', f'/orders/attachments/{model["id"]}/')['volume'], 145355.9)
         [listed] = self.call('get', '/orders/')
-        self.assertEqual(listed['models'], [{'id': model['id'], 'name': 'Welle.step', 'volume': 145355.9, 'material': 'custom', 'density': 7.2}])
+        self.assertEqual(listed['models'], [{'id': model['id'], 'name': 'Welle.step', 'volume': 145355.9}])
+        self.assertEqual(listed['material_ref']['density'], 7.9)
         # kein geschlossener Körper (Volumen 0) erscheint nicht in der Liste
         self.call('patch', f'/orders/attachments/{model["id"]}/', {'volume': 0})
         self.assertEqual(self.call('get', '/orders/')[0]['models'], [])
@@ -92,7 +90,42 @@ class OrderApiTests(ApiTestCase):
         self.call('patch', f'/orders/attachments/{model["id"]}/', {'volume': 1000})
         repeated = self.call('post', f'/orders/{order["id"]}/repeat/', {})
         self.assertEqual(repeated['attachments'][0]['volume'], 1000)
-        self.assertEqual(repeated['attachments'][0]['material'], 'custom')
+        self.assertEqual(repeated['material_ref']['label'], '1.4301 X5CrNi18-10')
+
+    def test_material_list(self):
+        """Standard-Werkstoffliste, eigene Werkstoffe und Zuordnung im Auftrag"""
+        listed = self.call('get', '/materials/')
+        self.assertGreater(len(listed), 60)
+        self.assertEqual({m['group'] for m in listed} - {'other'},
+                         {'steel', 'tool_steel', 'stainless', 'cast', 'aluminium', 'copper', 'titanium', 'plastic'})
+        self.assertTrue(all(m['builtin'] for m in listed))
+        # Zuordnung über Werkstoffnummer, Kurzname oder alte Bezeichnung
+        for text, label in [('C45', '1.0503 C45'), ('V2A', '1.4301 X5CrNi18-10'), ('AlMgSi1', '3.2315 EN AW-6082'),
+                            ('GGG40', 'EN-JS1030 EN-GJS-400-15'), ('Ms58', '2.0401 CuZn39Pb3'),
+                            ('POM-C schwarz', 'POM-C'), ('42CrMo4+QT', '1.7225 42CrMo4'), ('1.7225 vergütet', '1.7225 42CrMo4'),
+                            ('Holz', None)]:
+            order = self.create_order(material=text)
+            self.assertEqual(order['material_ref'] and order['material_ref']['label'], label, text)
+        # eigener Werkstoff
+        own = self.call('post', '/materials/', {'group': 'plastic', 'name': ' PA12 ', 'aliases': 'Polyamid 12, ,',
+                                                'density': 1.01})
+        self.assertEqual((own['label'], own['aliases'], own['builtin']), ('PA12', 'Polyamid 12', False))
+        self.call('post', '/materials/', {'group': 'plastic', 'name': 'pa12', 'density': 1}, status=400)
+        self.call('post', '/materials/', {'group': 'quatsch', 'name': 'X', 'density': 1}, status=400)
+        self.call('post', '/materials/', {'name': 'X', 'density': 0}, status=422)
+        # ausgewählt per id – der Text wird aus der Liste übernommen, wenn leer
+        order = self.create_order(material_id=own['id'])
+        self.assertEqual((order['material'], order['material_ref']['density']), ('PA12', 1.01))
+        self.assertEqual(self.call('get', '/materials/')[-1]['order_count'], 1)
+        own = self.call('put', f"/materials/{own['id']}/", {'group': 'plastic', 'name': 'PA12', 'density': 1.02})
+        self.assertEqual(self.call('get', f"/orders/{order['id']}/")['material_ref']['density'], 1.02)
+        self.call('delete', f"/materials/{own['id']}/")
+        order = self.call('get', f"/orders/{order['id']}/")
+        self.assertEqual((order['material'], order['material_ref']), ('PA12', None))
+        # gelöschte Standardwerkstoffe wiederherstellen
+        c45 = next(m for m in listed if m['name'] == 'C45')
+        self.call('delete', f"/materials/{c45['id']}/")
+        self.assertEqual(len(self.call('post', '/materials/restore/', {})), len(listed))
 
     def test_manual_weight(self):
         """Gewicht von Hand (aus der Zeichnung) statt aus dem 3D-Modell"""

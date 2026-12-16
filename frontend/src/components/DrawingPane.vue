@@ -4,14 +4,14 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { Download, ExternalLink, X, ZoomIn, ZoomOut } from 'lucide-vue-next';
 import { apiService } from '../services/api';
-import type { Attachment } from '../types';
+import type { Attachment, MaterialRef } from '../types';
 import { ATTACHMENT_KINDS, previewType } from '../utils';
 
 // three.js & OpenCascade erst laden, wenn wirklich ein Modell angezeigt wird
 const ModelViewer = defineAsyncComponent(() => import('./ModelViewer.vue'));
 const router = useRouter();
 
-const props = defineProps<{ attachments: Attachment[]; orderId?: number; dark?: boolean; closable?: boolean; material?: string }>();
+const props = defineProps<{ attachments: Attachment[]; orderId?: number; dark?: boolean; closable?: boolean; material?: MaterialRef | null }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 const selected = defineModel<number | null>('selected', { default: null });
 
@@ -33,7 +33,7 @@ function openWindow() {
   // Eigenes, wiederverwendetes Fenster – praktisch für den zweiten Bildschirm
   const a = current.value;
   const url = previewType(a) === 'model'
-    ? router.resolve({ name: 'model', params: { id: a.id }, query: { name: a.name, material: props.material || undefined } }).href
+    ? router.resolve({ name: 'model', params: { id: a.id }, query: { name: a.name } }).href
     : apiService.attachmentUrl(a.id);
   window.open(url, 'cnc-zeichnung');
 }

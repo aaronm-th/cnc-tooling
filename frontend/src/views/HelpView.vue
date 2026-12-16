@@ -54,6 +54,9 @@ const featureList = computed(() => {
           (Werkzeuge, die meist eingerüstet bleiben).</li>
         <li><b>Werkzeugbestand</b> unter „Werkzeuge“: alle Werkzeuge der Werkstatt, unabhängig von der Maschine. Er kann auch nach und nach
           aus den Rüstplänen wachsen („In den Bestand aufnehmen“).</li>
+        <li><b>Werkstoffe</b>: rund 80 gängige Stähle, Werkzeug- und Edelstähle, Guss, Aluminium, Kupfer/Messing/Bronze, Titan und Kunststoffe
+          mit Dichte sind schon angelegt. Eigene Werkstoffe (z. B. Handelsnamen) lassen sich ergänzen; unter „Weitere Bezeichnungen“
+          eingetragene Namen (V2A, GG25, Ms58 …) findet die Suche im Auftrag ebenfalls.</li>
         <li><b>Auftrag anlegen</b>: Teil, Zeichnungsnummer, Kunde, Stückzahl, Termin – und die <b>technische Zeichnung</b> hochladen
           (einfach die PDF auf die Auftragsliste oder in den Auftrag ziehen).</li>
         <li><b>3D-Modelle ansehen und messen:</b> STEP-/IGES-Dateien (<code>.step .stp .iges .igs .brep</code>) am Auftrag öffnen sich in der 3D-Ansicht.
@@ -63,10 +66,11 @@ const featureList = computed(() => {
           <b>Abstand</b> – zwei Flächen, Kanten, Bohrungen oder Ecken nacheinander anklicken (Fläche–Fläche, Kante–Kante, Achsabstand,
           Kreismitte–Kante, Achse–Fläche, Bohrungstiefe, Winkel);
           <b>Punkt–Punkt</b> – zwei Eckpunkte oder Punkte auf Kanten mit ΔX/ΔY/ΔZ.
-          Unten links stehen Abmessungen, <b>Volumen, Oberfläche und Gewicht</b>: Der Werkstoff wird aus dem Feld „Werkstoff“ des Auftrags
-          vorgeschlagen (z. B. 1.4301 → Edelstahl, AlMgSi1 → Aluminium, C45 → Stahl) und lässt sich dort umstellen oder mit eigener Dichte angeben.
-          Die Abweichung zum exakten CAD-Volumen liegt unter 0,2 %. Das Gewicht steht auch am Anhang im Auftrag und in der Auftragsliste
-          (je Stück und mit der Stückzahl); die Werkstoffwahl im Viewer wird am Modell gespeichert. Das Volumen wird beim ersten Öffnen
+          Unten links stehen Abmessungen, <b>Volumen, Oberfläche und Gewicht</b>. Das Gewicht rechnet mit der Dichte des Werkstoffs,
+          der im Auftrag gewählt ist: Im Feld „Werkstoff“ Nummer oder Namen tippen (1.4301, V2A, AlMgSi1, POM …) und den Vorschlag
+          aus der Werkstoffliste übernehmen. Steht dort ein Werkstoff, der nicht in der Liste ist, gibt es kein Gewicht – dann den
+          Werkstoff unter „Werkstoffe“ anlegen. Die Abweichung zum exakten CAD-Volumen liegt unter 0,2 %. Das Gewicht steht auch am
+          Anhang im Auftrag und in der Auftragsliste (je Stück und mit der Stückzahl). Das Volumen wird beim ersten Öffnen
           des Auftrags im Hintergrund berechnet. Steht das Gewicht schon in der Zeichnung, in den Auftragsdaten den Haken
           „Gewicht aus 3D-Modell übernehmen“ entfernen und das Gewicht je Stück von Hand eintragen.
           Das Achsenkreuz unten rechts zeigt, wohin X, Y und Z in der aktuellen Ansicht zeigen (X rot, Y grün, Z blau) – danach richten sich ΔX/ΔY/ΔZ.

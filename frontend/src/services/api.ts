@@ -1,7 +1,7 @@
 import axios from 'axios';
 import type { Sheet } from '../lib/mazatrol';
 import type {
-  Attachment, AttachmentKind, CatalogTool, CatalogToolData, ToolingSource, Machine, MachineData, Order, OrderData, OrderStatus, OrderSummary, Profile, Program,
+  Attachment, AttachmentKind, CatalogTool, CatalogToolData, Material, MaterialData, ToolingSource, Machine, MachineData, Order, OrderData, OrderStatus, OrderSummary, Profile, Program,
   ProgramKind, ProgramMeta, Revision, RevisionSummary, Tool, ToolData,
 } from '../types';
 
@@ -64,6 +64,22 @@ export const apiService = {
   async deleteCatalogTool(id: number): Promise<void> {
     await api.delete(`/tools/${id}/`);
   },
+  // --- Werkstoffe ---
+  async getMaterials(): Promise<Material[]> {
+    return (await api.get('/materials/')).data;
+  },
+  async createMaterial(data: MaterialData): Promise<Material> {
+    return (await api.post('/materials/', data)).data;
+  },
+  async updateMaterial(id: number, data: MaterialData): Promise<Material> {
+    return (await api.put(`/materials/${id}/`, data)).data;
+  },
+  async deleteMaterial(id: number): Promise<void> {
+    await api.delete(`/materials/${id}/`);
+  },
+  async restoreMaterials(): Promise<Material[]> {
+    return (await api.post('/materials/restore/', {})).data;
+  },
   async toolingSources(params: { q?: string; machine_id?: number | null; exclude?: number } = {}): Promise<ToolingSource[]> {
     const p: Record<string, string | number> = {};
     if (params.q) p.q = params.q;
@@ -120,7 +136,7 @@ export const apiService = {
   },
   async updateAttachment(
     id: number,
-    data: { kind?: AttachmentKind; description?: string; name?: string; volume?: number; material?: string; density?: number },
+    data: { kind?: AttachmentKind; description?: string; name?: string; volume?: number },
   ): Promise<Attachment> {
     return (await api.patch(`/orders/attachments/${id}/`, data)).data;
   },

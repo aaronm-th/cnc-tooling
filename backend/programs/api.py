@@ -81,7 +81,7 @@ def _touch_order(order_id: int, profile: Optional[Profile]) -> None:
 
 
 def _detail_qs():
-    return Program.objects.select_related('machine', 'created_by', 'updated_by', 'order').prefetch_related(
+    return Program.objects.select_related('machine', 'created_by', 'updated_by', 'order', 'order__material_ref').prefetch_related(
         Prefetch('order__attachments', queryset=Attachment.objects.select_related('uploaded_by')))
 
 

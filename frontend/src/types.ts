@@ -136,10 +136,28 @@ export interface Attachment {
   created_at: string;
   /** 3D-Modell: Volumen in mm³ (null = noch nicht berechnet, 0 = kein geschlossener Körper) */
   volume: number | null;
-  /** im Viewer gewählter Werkstoff ('' = aus dem Auftrag, 'custom' = eigene Dichte) */
-  material: string;
-  density: number | null;
 }
+
+export type MaterialGroup = 'steel' | 'tool_steel' | 'stainless' | 'cast' | 'aluminium' | 'copper' | 'titanium' | 'plastic' | 'other';
+
+/** Werkstoff aus der Werkstoffliste (Dichte in g/cm³ fürs Gewicht aus dem 3D-Modell) */
+export interface MaterialRef {
+  id: number;
+  group: MaterialGroup;
+  number: string;
+  name: string;
+  /** „1.4301 X5CrNi18-10“ */
+  label: string;
+  density: number;
+}
+
+export interface Material extends MaterialRef {
+  aliases: string;
+  builtin: boolean;
+  order_count: number;
+}
+
+export type MaterialData = Pick<Material, 'group' | 'number' | 'name' | 'aliases' | 'density'>;
 
 export interface OrderRef {
   id: number;
@@ -150,6 +168,7 @@ export interface OrderRef {
   part_number: string;
   drawing_index: string;
   material: string;
+  material_ref: MaterialRef | null;
   quantity: number | null;
   due_date: string | null;
   status: OrderStatus;
@@ -201,7 +220,10 @@ export interface OrderData {
   customer_order: string;
   part_number: string;
   drawing_index: string;
+  /** Werkstoff als Text (Vorlagen, Rüstblatt) … */
   material: string;
+  /** … und der gewählte Eintrag der Werkstoffliste (null = Server ordnet über den Text zu) */
+  material_id?: number | null;
   quantity: number | null;
   /** true: Gewicht aus dem 3D-Modell; false: von Hand eingetragen (weight, kg je Stück) */
   weight_from_model: boolean;
@@ -219,6 +241,7 @@ export interface OrderSummary {
   part_number: string;
   drawing_index: string;
   material: string;
+  material_ref: MaterialRef | null;
   quantity: number | null;
   weight_from_model: boolean;
   weight: number | null;
@@ -228,7 +251,7 @@ export interface OrderSummary {
   drawing_count: number;
   programs: { id: number; kind: ProgramKind; number: string; name: string; status: ProgramStatus; machine: MachineRef | null }[];
   /** 3D-Modelle mit berechnetem Volumen */
-  models: { id: number; name: string; volume: number; material: string; density: number | null }[];
+  models: { id: number; name: string; volume: number }[];
   updated_by: Profile | null;
   updated_at: string;
   created_at: string;
@@ -236,6 +259,7 @@ export interface OrderSummary {
 
 export interface Order extends OrderData {
   id: number;
+  material_ref: MaterialRef | null;
   programs: ProgramSummary[];
   attachments: Attachment[];
   created_by: Profile | null;

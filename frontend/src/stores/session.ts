@@ -1,6 +1,6 @@
 import { computed, reactive } from 'vue';
 import { apiService } from '../services/api';
-import type { CatalogTool, Machine, Profile } from '../types';
+import type { CatalogTool, Machine, Material, Profile } from '../types';
 
 const STORAGE_KEY = 'cnc_active_profile_id';
 
@@ -14,6 +14,8 @@ export const session = reactive({
   machinesLoaded: false,
   catalog: [] as CatalogTool[],
   catalogLoaded: false,
+  materials: [] as Material[],
+  materialsLoaded: false,
 });
 
 export const currentProfile = computed(() => session.profiles.find((p) => p.id === session.profileId) ?? null);
@@ -56,4 +58,12 @@ export async function loadCatalog(force = false) {
   session.catalog = await apiService.getCatalog();
   session.catalogLoaded = true;
   return session.catalog;
+}
+
+/** Werkstoffliste (Dichte fürs Gewicht aus dem 3D-Modell) */
+export async function loadMaterials(force = false) {
+  if (session.materialsLoaded && !force) return session.materials;
+  session.materials = await apiService.getMaterials();
+  session.materialsLoaded = true;
+  return session.materials;
 }

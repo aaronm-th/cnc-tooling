@@ -3,7 +3,7 @@ from typing import List, Optional
 
 from ninja import Field, Schema
 
-from programs.schemas import AttachmentOut, MachineRef, ProfileRef, ProgramSummaryOut
+from programs.schemas import AttachmentOut, MachineRef, MaterialRef, ProfileRef, ProgramSummaryOut
 
 
 class OrderIn(Schema):
@@ -14,6 +14,7 @@ class OrderIn(Schema):
     part_number: str = Field('', max_length=100)
     drawing_index: str = Field('', max_length=20)
     material: str = Field('', max_length=100)
+    material_id: Optional[int] = None
     quantity: Optional[int] = Field(None, ge=0)
     weight_from_model: bool = True
     weight: Optional[float] = Field(None, ge=0, le=1e6)
@@ -37,8 +38,26 @@ class ModelVolume(Schema):
     id: int
     name: str
     volume: float
-    material: str
-    density: Optional[float]
+
+
+class MaterialIn(Schema):
+    group: str = 'other'
+    number: str = Field('', max_length=30)
+    name: str = Field(..., min_length=1, max_length=60)
+    aliases: str = Field('', max_length=200)
+    density: float = Field(..., gt=0, le=25)
+
+
+class MaterialOut(Schema):
+    id: int
+    group: str
+    number: str
+    name: str
+    label: str
+    aliases: str
+    density: float
+    builtin: bool
+    order_count: int = 0
 
 
 class OrderSummaryOut(Schema):
@@ -49,6 +68,7 @@ class OrderSummaryOut(Schema):
     part_number: str
     drawing_index: str
     material: str
+    material_ref: Optional[MaterialRef]
     quantity: Optional[int]
     weight_from_model: bool
     weight: Optional[float]
@@ -72,6 +92,7 @@ class OrderOut(Schema):
     part_number: str
     drawing_index: str
     material: str
+    material_ref: Optional[MaterialRef]
     quantity: Optional[int]
     weight_from_model: bool
     weight: Optional[float]
@@ -99,5 +120,3 @@ class AttachmentPatch(Schema):
     description: Optional[str] = Field(None, max_length=200)
     name: Optional[str] = Field(None, min_length=1, max_length=200)
     volume: Optional[float] = Field(None, ge=0)
-    material: Optional[str] = Field(None, max_length=20)
-    density: Optional[float] = Field(None, gt=0, le=30)

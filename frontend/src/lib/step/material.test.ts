@@ -1,18 +1,33 @@
-// Ausführen: npm test – Werkstoff aus dem Freitext des Auftrags erkennen
+// Ausführen: npm test – Werkstoffsuche und Gewicht
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MATERIALS, guessMaterial } from './material.ts';
+import { formatWeight, searchMaterials, weightGrams } from './material.ts';
 
-test('Werkstoff erraten', () => {
-  const cases: [string, string][] = [
-    ['', 'stahl'], ['C45', 'stahl'], ['42CrMo4', 'stahl'], ['S235JR', 'stahl'], ['1.0503', 'stahl'], ['16MnCr5', 'stahl'], ['11SMnPb30', 'stahl'],
-    ['1.4301', 'edelstahl'], ['Edelstahl V2A', 'edelstahl'], ['X5CrNi18-10', 'edelstahl'], ['1.4571', 'edelstahl'],
-    ['AlMgSi1', 'alu'], ['EN AW-6082', 'alu'], ['Alu 7075', 'alu'], ['3.3547', 'alu'],
-    ['CuZn39Pb3', 'messing'], ['Messing', 'messing'], ['2.0401', 'messing'],
-    ['CuSn8', 'bronze'], ['E-Cu', 'kupfer'], ['Ti6Al4V', 'titan'], ['3.7165', 'titan'],
-    ['EN-GJL-250', 'gjl'], ['GJS-400', 'gjs'], ['POM-C schwarz', 'pom'], ['PA6', 'pa'], ['PEEK', 'peek'], ['PTFE', 'ptfe'],
-    ['irgendwas', 'stahl'],
-  ];
-  for (const [text, id] of cases) assert.equal(guessMaterial(text), id, text);
-  assert.ok(MATERIALS.every((m) => m.density > 0));
+const LIST = [
+  { number: '1.0503', name: 'C45', aliases: '' },
+  { number: '1.1191', name: 'C45E', aliases: 'Ck45' },
+  { number: '1.4301', name: 'X5CrNi18-10', aliases: 'V2A, AISI 304' },
+  { number: '1.4571', name: 'X6CrNiMoTi17-12-2', aliases: 'V4A, AISI 316Ti' },
+  { number: '3.2315', name: 'EN AW-6082', aliases: 'AlSi1MgMn, AlMgSi1' },
+  { number: '', name: 'POM-C', aliases: 'POM, Copolymer' },
+];
+
+test('Werkstoff suchen', () => {
+  const names = (q: string) => searchMaterials(LIST, q).map((m) => m.name);
+  assert.equal(names('').length, LIST.length);
+  assert.deepEqual(names('C45'), ['C45', 'C45E']);
+  assert.deepEqual(names('v2a'), ['X5CrNi18-10']);
+  assert.deepEqual(names('1.43'), ['X5CrNi18-10']);
+  assert.deepEqual(names('aisi'), ['X5CrNi18-10', 'X6CrNiMoTi17-12-2']);
+  assert.deepEqual(names('6082'), ['EN AW-6082']);
+  assert.deepEqual(names('almgsi1'), ['EN AW-6082']);
+  assert.deepEqual(names('pom'), ['POM-C']);
+  assert.deepEqual(names('holz'), []);
+});
+
+test('Gewicht', () => {
+  assert.equal(formatWeight(weightGrams(145355.9, 7.9)), '1,148 kg');
+  assert.equal(formatWeight(weightGrams(21205.75, 1.41)), '29,9 g');
+  assert.equal(formatWeight(weightGrams(1273268.8, 7.85)), '9,995 kg');
+  assert.equal(formatWeight(250000), '250,0 kg');
 });

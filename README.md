@@ -17,10 +17,12 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
   Kantenlänge), Abstand Fläche–Fläche, Kante–Kante, Achsabstand, Kreismitte–Kante, Achse–Fläche, Bohrungstiefe, Winkel und
   Punkt–Punkt (ΔX/ΔY/ΔZ); Flächen, Kanten und Ecken anklickbar; Schnitt, Durchsicht, Standardansichten. Gemessen wird an den
   erkannten CAD-Flächen (Ebene, Zylinder, Kegel, Torus, Kugel) und -Kanten (Gerade, Kreis, Bogen), nicht am Dreiecksnetz
-- **Volumen, Oberfläche und Gewicht** des Modells; der Werkstoff wird aus dem Auftrag erkannt (1.4301, AlMgSi1, C45, CuZn39Pb3 …),
-  andere Werkstoffe oder eine eigene Dichte sind wählbar; das Gewicht steht auch am Anhang und in der Auftragsliste (je Stück
+- **Volumen, Oberfläche und Gewicht** des Modells mit der Dichte des Werkstoffs aus dem Auftrag; das Gewicht steht auch am Anhang und in der Auftragsliste (je Stück
   und × Stückzahl). Das Volumen rechnet der Browser beim ersten Öffnen des Auftrags aus und speichert es am Anhang; alternativ
   Gewicht je Stück von Hand (z. B. aus der Zeichnung) – Haken „Gewicht aus 3D-Modell übernehmen“ in den Auftragsdaten
+- **Werkstoffliste** mit Dichte: rund 80 gängige Stähle, Werkzeug- und Edelstähle, Guss, Aluminium, Kupfer/Messing/Bronze,
+  Titan und Kunststoffe sind vorbelegt, eigene lassen sich ergänzen. Im Auftrag wird der Werkstoff mit Suche (Nummer, Kurzname,
+  alte Bezeichnung wie V2A, GG25, Ms58) gewählt; vorhandene Aufträge werden beim Update über ihren Werkstoff-Text zugeordnet
 - **Programme als Arbeitsgänge** im Auftrag (OP10, OP20 … sortierbar): Nummer (O…), Maschine, Rohteil, Notizen für den Werker,
   Status *Entwurf → Zur Prüfung → Freigegeben → Archiviert*
 - **Mazatrol-Einrichteblatt**: Einheiten wie an der Steuerung (Drehen: MATERIAL, BAR, CPY, CORNER, FACING, THREAD, T.GROOVE,

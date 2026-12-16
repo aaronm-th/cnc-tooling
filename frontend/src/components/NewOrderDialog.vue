@@ -5,6 +5,7 @@ import { apiService, errorMessage } from '../services/api';
 import { session } from '../stores/session';
 import type { Order, OrderData } from '../types';
 import { defaultStock, formatSize, guessProgramInfo, isNcFile, readTextFile } from '../utils';
+import MaterialInput from './MaterialInput.vue';
 import Modal from './Modal.vue';
 
 const props = defineProps<{ files?: File[] }>();
@@ -21,7 +22,7 @@ function guessTitle(): string {
 
 const form = reactive<OrderData>({
   number: '', title: guessTitle(), customer: '', customer_order: '', part_number: '', drawing_index: '',
-  material: '', quantity: null, weight_from_model: true, weight: null, due_date: null, status: 'open', notes: '',
+  material: '', material_id: null, quantity: null, weight_from_model: true, weight: null, due_date: null, status: 'open', notes: '',
 });
 const lastMachine = parseInt(localStorage.getItem('cnc_last_machine') ?? '', 10);
 const machineId = ref<number | null>((session.machines.find((m) => m.id === lastMachine) ?? session.machines[0])?.id ?? null);
@@ -100,10 +101,10 @@ async function create() {
         <span class="label">Bestellnr. Kunde</span>
         <input v-model="form.customer_order" class="input" maxlength="100" />
       </label>
-      <label>
-        <span class="label">Werkstoff</span>
-        <input v-model="form.material" class="input" maxlength="100" placeholder="z. B. C45, 1.4301, AlMgSi" />
-      </label>
+      <div>
+        <label for="new-order-material" class="label">Werkstoff</label>
+        <MaterialInput id="new-order-material" v-model="form.material" v-model:material-id="form.material_id" />
+      </div>
       <div class="grid grid-cols-2 gap-2">
         <label>
           <span class="label">Stückzahl</span>
