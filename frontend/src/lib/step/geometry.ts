@@ -486,6 +486,8 @@ export interface Edges {
   list: EdgeInfo[];
   /** Eckpunkte (Enden der Kanten) zum Fangen, je 3 Werte */
   corners: Float32Array;
+  /** Anzahl offener Kantensegmente (nur an einer Fläche) – 0 bei einem geschlossenen Volumenkörper */
+  open: number;
 }
 
 /**
@@ -526,8 +528,10 @@ export function featureEdges(mesh: MeshData): Edges {
   }
   // nach Flächenpaar gruppieren, dann zusammenhängende Stücke = eine Kante
   const groups = new Map<number, number[]>();
+  let open = 0;
   for (const [key, [f1, f2]] of seg) {
     if (f2 === -2) continue;
+    if (f2 === -1) open++;
     const g = f2 < 0 ? f1 * (faceCount + 1) + faceCount : Math.min(f1, f2) * (faceCount + 1) + Math.max(f1, f2);
     let list = groups.get(g);
     if (!list) groups.set(g, (list = []));
@@ -576,7 +580,7 @@ export function featureEdges(mesh: MeshData): Edges {
     }
   }
   const corners = Float32Array.from([...cornerIds].flatMap((v) => [coords[v * 3], coords[v * 3 + 1], coords[v * 3 + 2]]));
-  return { positions: Float32Array.from(out), list, corners };
+  return { positions: Float32Array.from(out), list, corners, open };
 }
 
 function classifyEdge(pts: Vec3[], closed: boolean, length: number): EdgeShape {
@@ -635,6 +639,26 @@ export function edgeOfSegment(list: EdgeInfo[], segment: number): number {
     else hi = mid - 1;
   }
   return lo;
+}
+
+/**
+ * Volumen (mm³) und Oberfläche (mm²) aus dem Dreiecksnetz (Gaußscher Satz). Die Ecken liegen exakt auf der CAD-Fläche,
+ * die Sehnen weichen bei der gewählten Auflösung um etwa 0,1–0,2 % vom echten Volumen ab – für das Gewicht genau genug.
+ */
+export function massProps(mesh: MeshData, origin: Vec3 = [0, 0, 0]): { volume: number; area: number } {
+  const P = mesh.positions, I = mesh.index;
+  const [ox, oy, oz] = origin;
+  let v = 0, area = 0;
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+    const ax = P[a] - ox, ay = P[a + 1] - oy, az = P[a + 2] - oz;
+    const bx = P[b] - ox, by = P[b + 1] - oy, bz = P[b + 2] - oz;
+    const cx = P[c] - ox, cy = P[c + 1] - oy, cz = P[c + 2] - oz;
+    v += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
+    const ux = bx - ax, uy = by - ay, uz = bz - az, wx = cx - ax, wy = cy - ay, wz = cz - az;
+    area += Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) / 2;
+  }
+  return { volume: Math.abs(v / 6), area };
 }
 
 /** Alle Flächen auswerten (im Worker, damit Messen später ohne Rechenzeit geht) */

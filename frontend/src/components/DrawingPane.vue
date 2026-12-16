@@ -11,7 +11,7 @@ import { ATTACHMENT_KINDS, previewType } from '../utils';
 const ModelViewer = defineAsyncComponent(() => import('./ModelViewer.vue'));
 const router = useRouter();
 
-const props = defineProps<{ attachments: Attachment[]; orderId?: number; dark?: boolean; closable?: boolean }>();
+const props = defineProps<{ attachments: Attachment[]; orderId?: number; dark?: boolean; closable?: boolean; material?: string }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 const selected = defineModel<number | null>('selected', { default: null });
 
@@ -33,7 +33,7 @@ function openWindow() {
   // Eigenes, wiederverwendetes Fenster – praktisch für den zweiten Bildschirm
   const a = current.value;
   const url = previewType(a) === 'model'
-    ? router.resolve({ name: 'model', params: { id: a.id }, query: { name: a.name } }).href
+    ? router.resolve({ name: 'model', params: { id: a.id }, query: { name: a.name, material: props.material || undefined } }).href
     : apiService.attachmentUrl(a.id);
   window.open(url, 'cnc-zeichnung');
 }
@@ -64,7 +64,7 @@ function openWindow() {
     <div class="flex-1 min-h-0 relative">
       <template v-if="current">
         <ModelViewer
-          v-if="previewType(current) === 'model'" :key="'m' + current.id" :url="apiService.attachmentUrl(current.id)" :name="current.name"
+          v-if="previewType(current) === 'model'" :key="'m' + current.id" :url="apiService.attachmentUrl(current.id)" :name="current.name" :material="material"
           :dark="dark" class="absolute inset-0"
         />
         <iframe

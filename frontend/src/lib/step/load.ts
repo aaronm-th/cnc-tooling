@@ -8,6 +8,10 @@ export interface Model {
   box: Box;
   /** Kanten je Teil: Liniensegmente (x1 y1 z1 x2 y2 z2 …) und erkannte CAD-Kanten */
   edges: Edges[];
+  /** Volumen in mm³ (null: Modell nicht geschlossen, z. B. reines Flächenmodell) */
+  volume: number | null;
+  /** Oberfläche in mm² */
+  area: number;
 }
 import type { ModelFormat } from './parse.ts';
 

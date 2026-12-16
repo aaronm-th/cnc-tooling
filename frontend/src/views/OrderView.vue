@@ -231,7 +231,7 @@ function showAttachment(a: Attachment) {
     selectedDrawing.value = a.id;
     previewOpen.value = true;
   }
-  else if (previewType(a) === 'model') router.push({ name: 'model', params: { id: a.id }, query: { name: a.name } });
+  else if (previewType(a) === 'model') router.push({ name: 'model', params: { id: a.id }, query: { name: a.name, material: order.value?.material || undefined } });
   else window.open(apiService.attachmentUrl(a.id), '_blank');
 }
 
@@ -493,7 +493,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
 
       <!-- Zeichnungsvorschau (breite Bildschirme) -->
       <aside v-if="wide && previewOpen && order.attachments.some((a) => previewType(a))" class="w-[44%] max-w-4xl shrink-0 border-l border-slate-200">
-        <DrawingPane v-model:selected="selectedDrawing" :attachments="order.attachments" closable @close="previewOpen = false" />
+        <DrawingPane v-model:selected="selectedDrawing" :attachments="order.attachments" :material="order.material" closable @close="previewOpen = false" />
       </aside>
     </div>
 

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import {
-  add, analyzeFace, bounds, edgeOfSegment, eigenSym3, featureEdges, fitCircle, measureDiameter, measurePair, scale,
+  add, analyzeFace, bounds, edgeOfSegment, eigenSym3, featureEdges, fitCircle, massProps, measureDiameter, measurePair, scale,
   type EdgeInfo, type EdgeShape, type FaceInfo, type MeshData, type Pick, type Vec3,
 } from './geometry.ts';
 import { TRIANGULATION, formatOf, toMeshData } from './parse.ts';
@@ -234,3 +234,18 @@ test('Kanten anklicken: Geraden und Bögen', async () => {
 });
 
 const mmStr = (v: number) => `${v.toFixed(3).replace('.', ',')} mm`;
+
+test('Volumen und Oberfläche: Abweichung zum exakten CAD-Volumen unter 0,25 %', async () => {
+  // Sollwerte: exakte Volumen aus OpenCascade (BRepGProp) für die Testteile
+  const exact: Record<string, number> = { 'flanschwelle.step': 145355.898, 'block.step': 167247.611, 'kugel.step': 21205.750, 'eckplatte.step': 39690.973 };
+  for (const [name, v] of Object.entries(exact)) {
+    const [m] = await load(name);
+    assert.equal(featureEdges(m).open, 0, `${name} geschlossen`);
+    const { volume } = massProps(m, [50, 30, 15]);
+    assert.ok(Math.abs(volume / v - 1) < 0.0025, `${name}: ${volume} statt ${v}`);
+  }
+  // Eckplatte 80×50×10 mit R6-Ecken: Oberfläche exakt 2·(4000 − 4·(36 − 9π)) + 10·(2·68 + 2·38 + 12π)
+  const [plate] = await load('eckplatte.step');
+  const area = 2 * (4000 - 4 * (36 - 9 * Math.PI)) + 10 * (2 * 68 + 2 * 38 + 12 * Math.PI);
+  assert.ok(Math.abs(massProps(plate).area / area - 1) < 0.0025);
+});

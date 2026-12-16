@@ -15,12 +15,14 @@ import {
 } from '../lib/step/geometry';
 import { loadModel, type Model } from '../lib/step/load';
 import { formatOf } from '../lib/step/parse';
+import { MATERIALS, guessMaterial } from '../lib/step/material';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
-const props = defineProps<{ url: string; name: string; dark?: boolean }>();
+// material: Werkstoff aus dem Auftrag (Freitext) – daraus wird die Dichte fürs Gewicht vorgeschlagen
+const props = defineProps<{ url: string; name: string; dark?: boolean; material?: string }>();
 
 type Tool = 'orbit' | 'diameter' | 'distance' | 'points';
 const TOOLS: { id: Tool; label: string; title: string; icon: unknown }[] = [
@@ -557,6 +559,28 @@ const dims = computed(() => {
   if (!b) return null;
   return [0, 1, 2].map((k) => b.max[k] - b.min[k]);
 });
+// --- Volumen & Gewicht
+// gewählter Werkstoff je Modell merken; ohne Wahl aus dem Werkstoff des Auftrags raten
+const matKey = computed(() => `cnc_model_material:${props.url}`);
+const saved = localStorage.getItem(matKey.value) ?? '';
+const materialId = ref(saved.startsWith('custom:') ? 'custom' : MATERIALS.some((m) => m.id === saved) ? saved : guessMaterial(props.material));
+const customDensity = ref(saved.startsWith('custom:') ? parseFloat(saved.slice(7)) || 7.85 : 7.85);
+watch([materialId, customDensity], ([id, d]) => localStorage.setItem(matKey.value, id === 'custom' ? `custom:${d}` : id));
+const density = computed(() => (materialId.value === 'custom' ? customDensity.value : MATERIALS.find((m) => m.id === materialId.value)!.density));
+const fmtNum = (v: number, digits: number) => v.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const massText = computed(() => {
+  const m = model.value;
+  if (!m) return null;
+  const area = `${fmtNum(m.area / 100, 2)} cm²`;
+  if (m.volume == null) return { volume: null, area, weight: '' };
+  const grams = (m.volume / 1000) * (density.value || 0);
+  return {
+    volume: `${fmtNum(m.volume / 1000, 2)} cm³`,
+    area,
+    weight: grams < 1000 ? `${fmtNum(grams, 1)} g` : `${fmtNum(grams / 1000, 3)} kg`,
+  };
+});
+
 const stats = computed(() => {
   const m = model.value;
   if (!m) return '';
@@ -689,10 +713,32 @@ const fmtDim = (v: number) => fmt(v, 2);
       </div>
 
       <!-- Abmessungen -->
-      <div class="absolute bottom-2 left-2 text-[11px] leading-tight px-2 py-1 rounded pointer-events-none" :class="dark ? 'bg-slate-900/80' : 'bg-white/85'">
+      <div class="absolute bottom-2 left-2 text-[11px] leading-tight px-2 py-1 rounded space-y-0.5" :class="dark ? 'bg-slate-900/80' : 'bg-white/85'">
         <div v-if="dims" class="font-mono font-semibold" title="Achsparallele Abmessungen des Modells">
           X {{ fmtDim(dims[0]) }} × Y {{ fmtDim(dims[1]) }} × Z {{ fmtDim(dims[2]) }} mm
         </div>
+        <template v-if="massText">
+          <div v-if="massText.volume" class="font-mono" title="Aus dem 3D-Modell berechnet (Abweichung unter 0,2 %)">
+            V {{ massText.volume }} · Oberfl. {{ massText.area }}
+          </div>
+          <div v-else class="text-amber-600" title="Das Modell ist kein geschlossener Körper (z. B. reines Flächenmodell)">Kein geschlossener Körper – Volumen nicht bestimmbar</div>
+          <div v-if="massText.volume" class="flex items-center gap-1">
+            <select
+              v-model="materialId" class="rounded border px-1 py-0 text-[11px] cursor-pointer"
+              :class="dark ? 'bg-slate-800 border-slate-600 text-slate-200' : 'bg-white border-slate-300'" title="Werkstoff für das Gewicht"
+            >
+              <option v-for="m in MATERIALS" :key="m.id" :value="m.id">{{ m.label }} ({{ fmt(m.density, 2) }} g/cm³)</option>
+              <option value="custom">Eigene Dichte …</option>
+            </select>
+            <template v-if="materialId === 'custom'">
+              <input
+                v-model.number="customDensity" type="number" min="0.1" max="25" step="0.01" class="w-14 rounded border px-1 py-0 text-[11px]"
+                :class="dark ? 'bg-slate-800 border-slate-600 text-slate-200' : 'bg-white border-slate-300'"
+              /><span>g/cm³</span>
+            </template>
+            <span class="font-mono font-bold ml-1" title="Gewicht = Volumen × Dichte">≈ {{ massText.weight }}</span>
+          </div>
+        </template>
         <div class="opacity-70">{{ stats }}</div>
       </div>
       <!-- Achsenkreuz: zeigt, wohin X/Y/Z (und damit ΔX/ΔY/ΔZ) in der aktuellen Ansicht zeigen -->

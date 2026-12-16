@@ -9,6 +9,7 @@ import { apiService } from '../services/api';
 const props = defineProps<{ id: number }>();
 const route = useRoute();
 const name = computed(() => String(route.query.name ?? 'modell.step'));
+const material = computed(() => (route.query.material ? String(route.query.material) : ''));
 onMounted(() => (document.title = `${name.value} – CNC-Werkstatt`));
 onBeforeUnmount(() => (document.title = 'CNC-Werkstatt'));
 </script>
@@ -21,7 +22,7 @@ onBeforeUnmount(() => (document.title = 'CNC-Werkstatt'));
       <a :href="apiService.attachmentUrl(props.id, true)" class="btn-ghost !py-1 !text-xs"><Download class="h-4 w-4" /> Herunterladen</a>
     </div>
     <div class="flex-1 min-h-0 relative">
-      <ModelViewer :url="apiService.attachmentUrl(props.id)" :name="name" class="absolute inset-0" />
+      <ModelViewer :url="apiService.attachmentUrl(props.id)" :name="name" :material="material" class="absolute inset-0" />
     </div>
   </div>
 </template>

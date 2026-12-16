@@ -362,7 +362,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen ver
 
       <!-- Zeichnung daneben -->
       <aside v-if="showDrawing" class="hidden lg:block w-[42%] max-w-3xl shrink-0 border-l border-slate-200">
-        <DrawingPane v-model:selected="selectedDrawing" :attachments="program.order.attachments" :order-id="program.order.id" />
+        <DrawingPane v-model:selected="selectedDrawing" :attachments="program.order.attachments" :order-id="program.order.id" :material="program.order.material" />
       </aside>
     </div>
 
