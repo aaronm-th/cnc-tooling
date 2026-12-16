@@ -34,7 +34,13 @@ services:
     volumes:
       - static_volume:/usr/share/nginx/html/staticfiles:ro
       # nginx liefert Anhänge direkt aus (Django prüft nur und antwortet mit X-Accel-Redirect)
-      - media_data:/media:ro
+      # nocopy: sonst füllt Docker ein neues Volume mit dem /media-Ordner des nginx-Images (gehört root)
+      - type: volume
+        source: media_data
+        target: /media
+        read_only: true
+        volume:
+          nocopy: true
 
 volumes:
   static_volume:

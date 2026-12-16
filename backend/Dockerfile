@@ -27,7 +27,7 @@ RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser \
     && mkdir -p /app/staticfiles /app/data /app/media \
     && chown -R appuser:appgroup /app
 
-USER appuser
+# Kein USER hier: entrypoint.sh korrigiert als root die Rechte der Volumes und wechselt dann zu appuser
 
 EXPOSE 8000
 
