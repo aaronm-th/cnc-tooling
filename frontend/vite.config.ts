@@ -15,10 +15,12 @@ export default defineConfig({
   },
   worker: { format: 'es' },
   build: {
+    // three.js (3D-Ansicht) ist ein großer Chunk, wird aber nur beim Öffnen eines Modells geladen
+    chunkSizeWarningLimit: 700,
     rollupOptions: {
       output: {
         // CodeMirror in eigenen Chunk: wird gecacht und nur im Editor geladen
-        manualChunks: (id) => (id.includes('@codemirror') || id.includes('@lezer') ? 'codemirror' : undefined),
+        manualChunks: (id) => (id.includes('@codemirror') || id.includes('@lezer') ? 'codemirror' : id.includes('node_modules/three') ? 'three' : undefined),
       },
     },
   },

@@ -78,9 +78,10 @@ export function dueState(iso: string | null, status: OrderStatus): '' | 'overdue
 }
 
 /** Kann der Browser die Datei direkt anzeigen? */
-export function previewType(a: { extension: string; content_type: string }): 'pdf' | 'image' | null {
+export function previewType(a: { extension: string; content_type: string }): 'pdf' | 'image' | 'model' | null {
   if (a.extension === '.pdf' || a.content_type === 'application/pdf') return 'pdf';
   if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg'].includes(a.extension)) return 'image';
+  if (['.step', '.stp', '.iges', '.igs', '.brep'].includes(a.extension.toLowerCase())) return 'model';
   return null;
 }
 

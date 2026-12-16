@@ -1,10 +1,15 @@
 <script setup lang="ts">
-// Zeichnung/Foto aus dem Auftrag anzeigen (PDF über den Browser-Viewer, Bilder direkt)
-import { computed, ref, watch } from 'vue';
+// Zeichnung/Foto/3D-Modell aus dem Auftrag anzeigen (PDF über den Browser-Viewer, Bilder direkt, STEP im 3D-Viewer)
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { Download, ExternalLink, ZoomIn, ZoomOut } from 'lucide-vue-next';
 import { apiService } from '../services/api';
 import type { Attachment } from '../types';
 import { ATTACHMENT_KINDS, previewType } from '../utils';
+
+// three.js & OpenCascade erst laden, wenn wirklich ein Modell angezeigt wird
+const ModelViewer = defineAsyncComponent(() => import('./ModelViewer.vue'));
+const router = useRouter();
 
 const props = defineProps<{ attachments: Attachment[]; orderId?: number; dark?: boolean }>();
 const selected = defineModel<number | null>('selected', { default: null });
@@ -25,7 +30,11 @@ watch(() => current.value?.id, () => (zoom.value = false));
 function openWindow() {
   if (!current.value) return;
   // Eigenes, wiederverwendetes Fenster – praktisch für den zweiten Bildschirm
-  window.open(apiService.attachmentUrl(current.value.id), 'cnc-zeichnung');
+  const a = current.value;
+  const url = previewType(a) === 'model'
+    ? router.resolve({ name: 'model', params: { id: a.id }, query: { name: a.name } }).href
+    : apiService.attachmentUrl(a.id);
+  window.open(url, 'cnc-zeichnung');
 }
 </script>
 
@@ -52,8 +61,12 @@ function openWindow() {
 
     <div class="flex-1 min-h-0 relative">
       <template v-if="current">
+        <ModelViewer
+          v-if="previewType(current) === 'model'" :key="'m' + current.id" :url="apiService.attachmentUrl(current.id)" :name="current.name"
+          :dark="dark" class="absolute inset-0"
+        />
         <iframe
-          v-if="previewType(current) === 'pdf'" :key="current.id" :src="apiService.attachmentUrl(current.id) + '#view=FitH'"
+          v-else-if="previewType(current) === 'pdf'" :key="current.id" :src="apiService.attachmentUrl(current.id) + '#view=FitH'"
           class="absolute inset-0 w-full h-full border-0 bg-white" :title="current.name"
         ></iframe>
         <div v-else class="absolute inset-0 overflow-auto" :class="zoom ? '' : 'flex items-center justify-center p-2'">

@@ -225,6 +225,7 @@ async function removeAttachment(a: Attachment) {
 
 function showAttachment(a: Attachment) {
   if (wide.value && previewType(a)) selectedDrawing.value = a.id;
+  else if (previewType(a) === 'model') router.push({ name: 'model', params: { id: a.id }, query: { name: a.name } });
   else window.open(apiService.attachmentUrl(a.id), '_blank');
 }
 

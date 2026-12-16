@@ -56,6 +56,12 @@ const featureList = computed(() => {
           aus den Rüstplänen wachsen („In den Bestand aufnehmen“).</li>
         <li><b>Auftrag anlegen</b>: Teil, Zeichnungsnummer, Kunde, Stückzahl, Termin – und die <b>technische Zeichnung</b> hochladen
           (einfach die PDF auf die Auftragsliste oder in den Auftrag ziehen).</li>
+        <li><b>3D-Modelle ansehen und messen:</b> STEP-/IGES-Dateien (<code>.step .stp .iges .igs .brep</code>) am Auftrag öffnen sich in der 3D-Ansicht.
+          Drehen mit der linken, Verschieben mit der rechten Maustaste, Mausrad zoomt; Doppelklick setzt den Drehpunkt.
+          Werkzeuge: <b>Ø / Radius</b> – auf eine Bohrung, Welle, Fase oder Rundung klicken (Kegel liefert den Winkel, Rundungen den Radius);
+          <b>Abstand</b> – zwei Flächen, Bohrungen oder Kanten nacheinander anklicken (Fläche–Fläche, Achsabstand, Achse–Fläche, Bohrungstiefe, Winkel);
+          <b>Punkt–Punkt</b> – zwei Eckpunkte mit ΔX/ΔY/ΔZ. Gemessen wird an den echten CAD-Flächen, nicht am Dreiecksnetz – die Werte sind exakt.
+          Dazu Standardansichten, „Durchsichtig“ für innenliegende Bohrungen und ein Schnitt in X/Y/Z mit Schieberegler. Esc bricht eine Messung ab.</li>
         <li><b>Programme im Auftrag anlegen</b> – je Arbeitsgang (OP10, OP20 …) ein NC-Programm oder ein Mazatrol-Einrichteblatt.
           Vorhandene NC-Dateien lassen sich in den Auftrag ziehen.</li>
         <li><b>Im Büro schreiben:</b> Bausteine einfügen, Code anpassen. Fehler und Auffälligkeiten erscheinen sofort im Reiter „Prüfung“ und als Markierung im Editor.

@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "vue-tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/lib/gcode/*.test.ts src/lib/*.test.ts"
+    "test": "node --experimental-strip-types --test src/lib/gcode/*.test.ts src/lib/step/*.test.ts src/lib/*.test.ts"
   },
   "dependencies": {
     "@codemirror/commands": "^6.8.0",
@@ -21,11 +21,15 @@
     "@tailwindcss/vite": "^4.1.14",
     "axios": "^1.18.1",
     "lucide-vue-next": "^1.0.0",
+    "occt-import-js": "^0.0.23",
+    "three": "^0.187.0",
+    "three-mesh-bvh": "^0.10.1",
     "vue": "^3.5.40",
     "vue-router": "^4.5.0"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-vue": "^6.0.8",
     "tailwindcss": "^4.1.14",
     "typescript": "~5.8.2",

@@ -13,6 +13,9 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 - **Zeichnungen & Anhänge** je Auftrag: PDF-Zeichnungen, 3D-Modelle, Fotos der Aufspannung, Mazatrol-Sicherungen … per Drag & Drop
   (bis 100 MB je Datei). Die Zeichnung wird neben dem Auftrag, im G-Code-Editor (statt der Simulation) und neben dem
   Mazatrol-Blatt angezeigt; „In eigenem Fenster öffnen“ für den zweiten Bildschirm
+- **3D-Ansicht für STEP/IGES** mit Mess-Werkzeugleiste: Ø/Radius (Bohrung, Welle, Kegelwinkel, Rundungsradius),
+  Abstand Fläche–Fläche, Achsabstand, Achse–Fläche, Bohrungstiefe, Winkel und Punkt–Punkt (ΔX/ΔY/ΔZ); Schnitt, Durchsicht,
+  Standardansichten. Gemessen wird an den erkannten CAD-Flächen (Ebene, Zylinder, Kegel, Torus, Kugel), nicht am Dreiecksnetz
 - **Programme als Arbeitsgänge** im Auftrag (OP10, OP20 … sortierbar): Nummer (O…), Maschine, Rohteil, Notizen für den Werker,
   Status *Entwurf → Zur Prüfung → Freigegeben → Archiviert*
 - **Mazatrol-Einrichteblatt**: Einheiten wie an der Steuerung (Drehen: MATERIAL, BAR, CPY, CORNER, FACING, THREAD, T.GROOVE,
@@ -56,6 +59,8 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 - Die Anzeige zeichnet mit **Canvas 2D** statt WebGL-Voxeln: Bahnen werden einmal aufgebaut und als Bild zwischengespeichert,
   Verschieben/Zoomen/Abspielen laufen dadurch mit 60 fps.
 - Editor und Maschinenverwaltung werden erst bei Bedarf geladen; die Startseite ist klein.
+- Die 3D-Ansicht (three.js + OpenCascade als WebAssembly, ca. 3 MB gzip) wird erst beim Öffnen eines Modells geladen;
+  das Einlesen und die Flächenerkennung laufen in einem Web Worker, gezeichnet wird nur bei Bewegung.
 - Zeichnungen schickt in Produktion nginx direkt vom Volume (`X-Accel-Redirect`) – große PDFs blockieren keinen Django-Worker.
 
 ## Architektur
