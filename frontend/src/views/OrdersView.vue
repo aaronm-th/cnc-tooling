@@ -23,6 +23,13 @@ const dragOver = ref(false);
 
 /** Gewicht je Stück aus den 3D-Modellen (bei mehreren Modellen: das erste, die anderen im Tooltip) */
 function orderWeight(o: OrderSummary): { text: string; total: string; title: string } | null {
+  if (!o.weight_from_model) {
+    // von Hand eingetragen, z. B. aus der Zeichnung
+    if (o.weight == null) return null;
+    const g = o.weight * 1000;
+    const total = o.quantity && o.quantity > 1 ? `${o.quantity} Stk. = ${formatWeight(g * o.quantity)}` : '';
+    return { text: formatWeight(g), total, title: `Gewicht je Stück, von Hand eingetragen${total ? `\n${total}` : ''}` };
+  }
   if (!o.models.length) return null;
   const rows = o.models.map((m) => ({ m, g: weightGrams(m.volume, densityOf(m.material, m.density, o.material)) }));
   const [first] = rows;
@@ -192,7 +199,7 @@ function onDrop(e: DragEvent) {
             </td>
             <td class="px-3 py-2.5 hidden lg:table-cell align-top text-right whitespace-nowrap tabular-nums">
               <template v-if="orderWeight(o)">
-                <div class="text-slate-700" :title="orderWeight(o)!.title">≈ {{ orderWeight(o)!.text }}</div>
+                <div class="text-slate-700" :title="orderWeight(o)!.title">{{ o.weight_from_model ? '≈ ' : '' }}{{ orderWeight(o)!.text }}</div>
                 <div v-if="orderWeight(o)!.total" class="text-[11px] text-slate-400">{{ orderWeight(o)!.total }}</div>
               </template>
             </td>

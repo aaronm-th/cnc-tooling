@@ -94,6 +94,20 @@ class OrderApiTests(ApiTestCase):
         self.assertEqual(repeated['attachments'][0]['volume'], 1000)
         self.assertEqual(repeated['attachments'][0]['material'], 'custom')
 
+    def test_manual_weight(self):
+        """Gewicht von Hand (aus der Zeichnung) statt aus dem 3D-Modell"""
+        order = self.create_order()
+        self.assertEqual((order['weight_from_model'], order['weight']), (True, None))
+        data = {k: order[k] for k in ('number', 'title', 'customer', 'customer_order', 'part_number', 'drawing_index',
+                                      'material', 'quantity', 'due_date', 'status', 'notes')}
+        updated = self.call('put', f'/orders/{order["id"]}/', {**data, 'weight_from_model': False, 'weight': 1.25})
+        self.assertEqual((updated['weight_from_model'], updated['weight']), (False, 1.25))
+        listed = self.call('get', '/orders/')[0]
+        self.assertEqual((listed['weight_from_model'], listed['weight']), (False, 1.25))
+        repeated = self.call('post', f'/orders/{order["id"]}/repeat/', {})
+        self.assertEqual((repeated['weight_from_model'], repeated['weight']), (False, 1.25))
+        self.call('put', f'/orders/{order["id"]}/', {**data, 'weight': -1}, status=422)
+
     def test_upload_error_is_explained(self):
         """Kann die Datei nicht gespeichert werden, soll der Browser den Grund sehen statt nur „Serverfehler“."""
         order = self.create_order()

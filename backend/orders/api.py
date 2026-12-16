@@ -41,6 +41,8 @@ def _apply(order: Order, data: OrderIn) -> None:
     order.drawing_index = data.drawing_index.strip()
     order.material = data.material.strip()
     order.quantity = data.quantity
+    order.weight_from_model = data.weight_from_model
+    order.weight = data.weight
     order.due_date = data.due_date
     order.status = data.status
     order.notes = data.notes
@@ -149,7 +151,7 @@ def repeat_order(request, order_id: int, data: RepeatIn):
     order = Order.objects.create(
         number=service.next_order_number(), title=source.title, customer=source.customer,
         part_number=source.part_number, drawing_index=source.drawing_index, material=source.material,
-        notes=source.notes, status=Order.OPEN, created_by=profile, updated_by=profile,
+        weight_from_model=source.weight_from_model, weight=source.weight, notes=source.notes, status=Order.OPEN, created_by=profile, updated_by=profile,
     )
     for program in source.programs.select_related('machine'):
         copy_program(program, order, profile, name=program.name, number=program.number,

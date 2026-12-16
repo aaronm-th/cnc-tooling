@@ -27,6 +27,9 @@ class Order(models.Model):
     drawing_index = models.CharField('Zeichnungsindex', max_length=20, blank=True)
     material = models.CharField('Werkstoff', max_length=100, blank=True)
     quantity = models.PositiveIntegerField('Stückzahl', null=True, blank=True)
+    # Gewicht je Stück: aus dem 3D-Modell berechnet oder von Hand (z. B. aus der Zeichnung) eingetragen
+    weight_from_model = models.BooleanField('Gewicht aus 3D-Modell', default=True, db_default=True)
+    weight = models.FloatField('Gewicht je Stück (kg)', null=True, blank=True)
     due_date = models.DateField('Liefertermin', null=True, blank=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=OPEN)
     notes = models.TextField('Notizen', blank=True)

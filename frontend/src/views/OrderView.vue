@@ -42,7 +42,7 @@ const toolTotals = computed(() => {
 const loadError = ref('');
 const form = reactive<OrderData>({
   number: '', title: '', customer: '', customer_order: '', part_number: '', drawing_index: '', material: '',
-  quantity: null, due_date: null, status: 'open', notes: '',
+  quantity: null, weight_from_model: true, weight: null, due_date: null, status: 'open', notes: '',
 });
 const savedForm = ref('');
 const saving = ref(false);
@@ -74,12 +74,21 @@ function modelWeight(a: Attachment): { text: string; title: string } | null {
   };
 }
 
+/** Gewicht je Stück aus dem (ersten) 3D-Modell – für das Feld „Gewicht je Stück“ */
+const modelWeightText = computed(() => {
+  const a = order.value?.attachments.find((x) => x.volume);
+  if (!a) return '';
+  return `≈ ${formatWeight(weightGrams(a.volume!, densityOf(a.material, a.density, form.material)))}`;
+});
+const modelPending = computed(() => order.value?.attachments.some((x) => x.volume == null && previewType(x) === 'model') ?? false);
+
 function applyOrder(o: Order, keepForm = false) {
   order.value = o;
   if (!keepForm) {
     Object.assign(form, {
       number: o.number, title: o.title, customer: o.customer, customer_order: o.customer_order, part_number: o.part_number,
-      drawing_index: o.drawing_index, material: o.material, quantity: o.quantity, due_date: o.due_date, status: o.status, notes: o.notes,
+      drawing_index: o.drawing_index, material: o.material, quantity: o.quantity,
+      weight_from_model: o.weight_from_model, weight: o.weight, due_date: o.due_date, status: o.status, notes: o.notes,
     });
     savedForm.value = JSON.stringify(form);
   }
@@ -489,6 +498,26 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
               <label><span class="label">Bestellnr. Kunde</span><input v-model="form.customer_order" class="input" maxlength="100" /></label>
               <label><span class="label">Werkstoff</span><input v-model="form.material" class="input" maxlength="100" /></label>
               <label><span class="label">Stückzahl</span><input v-model.number="form.quantity" type="number" min="0" class="input" @change="form.quantity = typeof form.quantity === 'number' ? form.quantity : null" /></label>
+              <div>
+                <label for="order-weight" class="label">Gewicht je Stück</label>
+                <div class="relative">
+                  <input
+                    v-if="form.weight_from_model" id="order-weight" :value="modelWeightText" disabled class="input !bg-slate-50 !text-slate-600"
+                    :placeholder="modelPending ? 'wird berechnet …' : 'kein 3D-Modell'" title="Aus dem 3D-Modell und dem Werkstoff berechnet"
+                  />
+                  <template v-else>
+                    <input
+                      id="order-weight" v-model.number="form.weight" type="number" min="0" step="0.001" class="input pr-9"
+                      :placeholder="modelWeightText ? `Modell: ${modelWeightText}` : 'z. B. aus der Zeichnung'"
+                      @change="form.weight = typeof form.weight === 'number' ? form.weight : null"
+                    />
+                    <span class="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-400 pointer-events-none">kg</span>
+                  </template>
+                </div>
+                <label class="mt-1 flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+                  <input v-model="form.weight_from_model" type="checkbox" class="rounded border-slate-300" /> Gewicht aus 3D-Modell übernehmen
+                </label>
+              </div>
               <label>
                 <span class="label">Liefertermin</span>
                 <input

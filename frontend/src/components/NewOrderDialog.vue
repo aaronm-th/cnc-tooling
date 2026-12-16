@@ -21,7 +21,7 @@ function guessTitle(): string {
 
 const form = reactive<OrderData>({
   number: '', title: guessTitle(), customer: '', customer_order: '', part_number: '', drawing_index: '',
-  material: '', quantity: null, due_date: null, status: 'open', notes: '',
+  material: '', quantity: null, weight_from_model: true, weight: null, due_date: null, status: 'open', notes: '',
 });
 const lastMachine = parseInt(localStorage.getItem('cnc_last_machine') ?? '', 10);
 const machineId = ref<number | null>((session.machines.find((m) => m.id === lastMachine) ?? session.machines[0])?.id ?? null);

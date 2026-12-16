@@ -203,6 +203,9 @@ export interface OrderData {
   drawing_index: string;
   material: string;
   quantity: number | null;
+  /** true: Gewicht aus dem 3D-Modell; false: von Hand eingetragen (weight, kg je Stück) */
+  weight_from_model: boolean;
+  weight: number | null;
   due_date: string | null;
   status: OrderStatus;
   notes: string;
@@ -217,6 +220,8 @@ export interface OrderSummary {
   drawing_index: string;
   material: string;
   quantity: number | null;
+  weight_from_model: boolean;
+  weight: number | null;
   due_date: string | null;
   status: OrderStatus;
   attachment_count: number;

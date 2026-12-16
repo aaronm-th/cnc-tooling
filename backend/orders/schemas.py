@@ -15,6 +15,8 @@ class OrderIn(Schema):
     drawing_index: str = Field('', max_length=20)
     material: str = Field('', max_length=100)
     quantity: Optional[int] = Field(None, ge=0)
+    weight_from_model: bool = True
+    weight: Optional[float] = Field(None, ge=0, le=1e6)
     due_date: Optional[date] = None
     status: str = 'open'
     notes: str = ''
@@ -48,6 +50,8 @@ class OrderSummaryOut(Schema):
     drawing_index: str
     material: str
     quantity: Optional[int]
+    weight_from_model: bool
+    weight: Optional[float]
     due_date: Optional[date]
     status: str
     attachment_count: int
@@ -69,6 +73,8 @@ class OrderOut(Schema):
     drawing_index: str
     material: str
     quantity: Optional[int]
+    weight_from_model: bool
+    weight: Optional[float]
     due_date: Optional[date]
     status: str
     notes: str
