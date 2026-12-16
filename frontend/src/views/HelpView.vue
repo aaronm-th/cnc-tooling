@@ -50,16 +50,23 @@ const featureList = computed(() => {
     <section class="card p-5 space-y-2 text-sm text-slate-700">
       <h2 class="font-bold text-base text-slate-900">So funktioniert der Ablauf</h2>
       <ol class="list-decimal pl-5 space-y-1">
-        <li><b>Maschinen anlegen</b> (einmalig): Art, Steuerung, Dateiendung, Werkzeugliste und eine Programmvorlage.</li>
+        <li><b>Maschinen anlegen</b> (einmalig): Art, Steuerung, Dateiendung und eine Programmvorlage – optional eine Grundbelegung
+          (Werkzeuge, die meist eingerüstet bleiben).</li>
+        <li><b>Werkzeugbestand</b> unter „Werkzeuge“: alle Werkzeuge der Werkstatt, unabhängig von der Maschine. Er kann auch nach und nach
+          aus den Rüstplänen wachsen („In den Bestand aufnehmen“).</li>
         <li><b>Auftrag anlegen</b>: Teil, Zeichnungsnummer, Kunde, Stückzahl, Termin – und die <b>technische Zeichnung</b> hochladen
           (einfach die PDF auf die Auftragsliste oder in den Auftrag ziehen).</li>
         <li><b>Programme im Auftrag anlegen</b> – je Arbeitsgang (OP10, OP20 …) ein NC-Programm oder ein Mazatrol-Einrichteblatt.
           Vorhandene NC-Dateien lassen sich in den Auftrag ziehen.</li>
         <li><b>Im Büro schreiben:</b> Bausteine einfügen, Code anpassen. Fehler und Auffälligkeiten erscheinen sofort im Reiter „Prüfung“ und als Markierung im Editor.
           Die Zeichnung lässt sich rechts statt der Simulation einblenden („Zeichnung“) oder in einem eigenen Fenster auf dem zweiten Bildschirm öffnen.</li>
+        <li><b>Rüstplan:</b> Im Editor unter „Rüstplan“ festlegen, welches Werkzeug auf welchem Platz sitzt. „Aus Programm übernehmen“
+          legt die Plätze aus den T-Wörtern an und liest die Bezeichnung aus dem Kommentar, z. B. <code>T0505 (BOHRER D5 ANGETRIEBEN)</code> –
+          passt ein Werkzeug aus dem Bestand, wird es vorgeschlagen. „Kopieren von …“ übernimmt den Plan eines ähnlichen Teils.
+          Die Prüfung warnt bei nicht belegten Plätzen und bei angetriebenen Werkzeugen ohne angetriebenen Halter; Art und Ø steuern die Abtragsdarstellung.</li>
         <li><b>Verfahrwege prüfen:</b> Simulation abspielen oder Satz für Satz durchgehen; ein Klick auf eine Bahn springt zur Zeile im Code.</li>
         <li><b>Freigeben &amp; übertragen:</b> Status auf „Freigegeben“ setzen, Datei herunterladen (USB-Stick/Netzlaufwerk) und Rüstblatt drucken.</li>
-        <li><b>Wiederholauftrag:</b> Kommt das Teil wieder, im alten Auftrag auf „Wiederholauftrag“ klicken – Programme und Zeichnungen werden übernommen.</li>
+        <li><b>Wiederholauftrag:</b> Kommt das Teil wieder, im alten Auftrag auf „Wiederholauftrag“ klicken – Programme mit Rüstplan und Zeichnungen werden übernommen.</li>
       </ol>
     </section>
 

@@ -14,11 +14,30 @@ class ToolIn(Schema):
     cutting_speed: float = Field(0, ge=0)
     feed: float = Field(0, ge=0)
     notes: str = ''
+    live: bool = False
+    catalog_id: Optional[int] = None
 
 
 class ToolOut(ToolIn):
     id: int
     machine_id: int
+
+
+class CatalogToolIn(Schema):
+    name: str = Field(..., min_length=1, max_length=150)
+    kind: str = 'turning'
+    diameter: float = Field(0, ge=0)
+    corner_radius: float = Field(0, ge=0)
+    holder: str = Field('', max_length=150)
+    cutting_speed: float = Field(0, ge=0)
+    feed: float = Field(0, ge=0)
+    live: bool = False
+    notes: str = Field('', max_length=255)
+
+
+class CatalogToolOut(CatalogToolIn):
+    id: int
+    usage_count: int = 0
 
 
 AXIS_ROLES = ('x', 'y', 'z', 'c_main', 'c_sub', 'sub_travel', 'b', 'rotary', 'linear')

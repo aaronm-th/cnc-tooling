@@ -6,10 +6,11 @@ from django.shortcuts import get_object_or_404
 from ninja import Router
 from ninja.errors import HttpError
 
-from .models import Machine, Tool
-from .schemas import MachineIn, MachineOut, ToolIn, ToolOut
+from .models import CatalogTool, Machine, Tool
+from .schemas import CatalogToolIn, CatalogToolOut, MachineIn, MachineOut, ToolIn, ToolOut
 
 router = Router(tags=["Maschinen"])
+catalog_router = Router(tags=["Werkzeugbestand"])
 
 KINDS = {k for k, _ in Machine.KIND_CHOICES}
 TOOL_KINDS = {k for k, _ in Tool.KIND_CHOICES}
@@ -95,6 +96,8 @@ def delete_machine(request, machine_id: int):
 def _save_tool(tool: Tool, data: ToolIn) -> Tool:
     if data.kind not in TOOL_KINDS:
         raise HttpError(400, f'Unbekannte Werkzeugart: {data.kind}')
+    if data.catalog_id is not None and not CatalogTool.objects.filter(id=data.catalog_id).exists():
+        data.catalog_id = None
     for attr, value in data.dict().items():
         setattr(tool, attr, value)
     try:
@@ -119,4 +122,48 @@ def update_tool(request, tool_id: int, data: ToolIn):
 @router.delete("/tools/{int:tool_id}/")
 def delete_tool(request, tool_id: int):
     get_object_or_404(Tool, id=tool_id).delete()
+    return {"success": True}
+
+
+# --- Werkzeugbestand (maschinenunabhängig) ---
+
+def _catalog_out(tool: CatalogTool) -> CatalogTool:
+    tool.usage_count = Tool.objects.filter(catalog=tool).count()
+    return tool
+
+
+@catalog_router.get("/", response=List[CatalogToolOut])
+def list_catalog(request):
+    usage = {}
+    for cid in Tool.objects.exclude(catalog=None).values_list('catalog_id', flat=True):
+        usage[cid] = usage.get(cid, 0) + 1
+    tools = list(CatalogTool.objects.all())
+    for t in tools:
+        t.usage_count = usage.get(t.id, 0)
+    return tools
+
+
+def _save_catalog(tool: CatalogTool, data: CatalogToolIn) -> CatalogTool:
+    if data.kind not in TOOL_KINDS:
+        raise HttpError(400, f'Unbekannte Werkzeugart: {data.kind}')
+    for attr, value in data.dict().items():
+        setattr(tool, attr, value.strip() if isinstance(value, str) else value)
+    tool.save()
+    return _catalog_out(tool)
+
+
+@catalog_router.post("/", response=CatalogToolOut)
+def create_catalog_tool(request, data: CatalogToolIn):
+    return _save_catalog(CatalogTool(), data)
+
+
+@catalog_router.put("/{int:tool_id}/", response=CatalogToolOut)
+def update_catalog_tool(request, tool_id: int, data: CatalogToolIn):
+    return _save_catalog(get_object_or_404(CatalogTool, id=tool_id), data)
+
+
+@catalog_router.delete("/{int:tool_id}/")
+def delete_catalog_tool(request, tool_id: int):
+    # Rüstpläne behalten ihre Kopie der Werkzeugdaten, Grundbelegungen verlieren nur die Verknüpfung
+    get_object_or_404(CatalogTool, id=tool_id).delete()
     return {"success": True}

@@ -3,14 +3,14 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router';
 import {
   ArrowDown, ArrowLeft, ArrowUp, Copy, Download, Eye, FileCode2, FileSpreadsheet, FileUp, Paperclip, Plus, Repeat2,
-  Save, Trash2, Upload,
+  Save, Trash2, Upload, Wrench,
 } from 'lucide-vue-next';
 import { apiService, errorMessage } from '../services/api';
 import { loadMachines, session } from '../stores/session';
 import type { Attachment, AttachmentKind, Order, OrderData, Program, ProgramKind, ProgramSummary } from '../types';
 import {
   ATTACHMENT_KINDS, ORDER_STATUS, STATUS, dueState, formatDate, formatDateTime, formatSize, guessProgramInfo, isNcFile,
-  previewType, programNumber, programRoute, readTextFile,
+  TOOL_KINDS, previewType, programNumber, programRoute, readTextFile,
 } from '../utils';
 import DrawingPane from '../components/DrawingPane.vue';
 import NewProgramDialog from '../components/NewProgramDialog.vue';
@@ -20,6 +20,23 @@ const props = defineProps<{ id: number }>();
 const router = useRouter();
 
 const order = ref<Order | null>(null);
+
+// --- Rüstpläne der Arbeitsgänge
+const toolingView = ref<'programs' | 'tools'>('programs');
+const toolingPrograms = computed(() => (order.value?.programs ?? []).filter((p) => p.tooling.length));
+/** Gleiche Werkzeuge über alle Programme zusammengefasst – z. B. für die Werkzeugausgabe */
+const toolTotals = computed(() => {
+  const map = new Map<string, { key: string; name: string; kind: string; diameter: number; corner_radius: number; holder: string; live: boolean; uses: string[] }>();
+  for (const p of toolingPrograms.value) {
+    for (const s of p.tooling) {
+      const key = s.catalog_id ? `c${s.catalog_id}` : `${s.name.trim().toUpperCase()}|${s.kind}|${s.diameter}|${s.corner_radius}`;
+      let e = map.get(key);
+      if (!e) map.set(key, (e = { key, name: s.name, kind: s.kind, diameter: s.diameter, corner_radius: s.corner_radius, holder: s.holder, live: s.live, uses: [] }));
+      e.uses.push(`${programNumber(p)} T${String(s.number).padStart(2, '0')}`);
+    }
+  }
+  return [...map.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.diameter - b.diameter || a.name.localeCompare(b.name));
+});
 const loadError = ref('');
 const form = reactive<OrderData>({
   number: '', title: '', customer: '', customer_order: '', part_number: '', drawing_index: '', material: '',
@@ -318,7 +335,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
                     <div class="font-semibold text-slate-900">{{ p.name }}</div>
                     <div class="text-xs text-slate-500 flex items-center gap-1.5">
                       <template v-if="p.machine"><span class="h-2 w-2 rounded-full" :style="{ backgroundColor: p.machine.color }"></span>{{ p.machine.name }} · </template>
-                      {{ p.kind === 'mazatrol' ? `${p.unit_count} Einheiten` : `${p.line_count} Zeilen` }} · v{{ p.version }}
+                      {{ p.kind === 'mazatrol' ? `${p.unit_count} Einheiten` : `${p.line_count} Zeilen` }}{{ p.tooling.length ? ` · ${p.tooling.length} Werkzeuge` : '' }} · v{{ p.version }}
                     </div>
                   </td>
                   <td class="px-2 py-2.5 hidden sm:table-cell"><span class="chip" :class="STATUS[p.status].cls">{{ STATUS[p.status].label }}</span></td>
@@ -336,6 +353,51 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
             <p v-else class="px-4 py-6 text-sm text-slate-500 text-center">
               Noch kein Programm. Lege ein NC-Programm oder ein Mazatrol-Einrichteblatt an – oder ziehe eine NC-Datei hierher.
             </p>
+          </section>
+
+          <!-- Rüstpläne aller Arbeitsgänge -->
+          <section v-if="toolingPrograms.length" class="card">
+            <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-slate-100">
+              <h2 class="font-bold mr-auto flex items-center gap-1.5"><Wrench class="h-4 w-4 text-slate-400" /> Rüstpläne</h2>
+              <div class="flex rounded-md border border-slate-200 overflow-hidden text-xs font-semibold">
+                <button class="px-2.5 py-1" :class="toolingView === 'programs' ? 'bg-slate-800 text-white' : 'hover:bg-slate-50'" @click="toolingView = 'programs'">je Programm</button>
+                <button class="px-2.5 py-1 border-l border-slate-200" :class="toolingView === 'tools' ? 'bg-slate-800 text-white' : 'hover:bg-slate-50'" @click="toolingView = 'tools'">Werkzeugliste gesamt</button>
+              </div>
+            </div>
+            <div v-if="toolingView === 'programs'" class="grid md:grid-cols-2 gap-x-6 gap-y-4 p-4">
+              <div v-for="p in toolingPrograms" :key="p.id">
+                <button class="font-semibold text-sm text-slate-800 hover:text-sky-700 mb-1 text-left" @click="openProgram(p)">
+                  <span class="font-mono">{{ programNumber(p) }}</span> {{ p.name }}
+                  <span v-if="p.machine" class="font-normal text-slate-500">· {{ p.machine.name }}</span>
+                </button>
+                <table class="w-full text-xs">
+                  <tbody>
+                    <tr v-for="s in p.tooling" :key="s.number" class="border-t border-slate-100">
+                      <td class="py-0.5 font-mono font-bold w-10">T{{ String(s.number).padStart(2, '0') }}</td>
+                      <td>
+                        {{ s.name || '–' }}
+                        <span v-if="s.live && p.machine?.kind !== 'mill'" class="text-violet-700">(angetr.)</span>
+                        {{ ' ' }}<span class="text-slate-500">{{ [s.diameter ? `Ø${s.diameter}` : '', s.corner_radius ? `r${s.corner_radius}` : ''].filter(Boolean).join(' ') }}</span>
+                      </td>
+                      <td class="text-slate-500">{{ s.notes }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <table v-else class="w-full text-sm">
+              <thead class="text-[11px] text-slate-500 uppercase">
+                <tr class="text-left"><th class="px-4 py-1.5">Werkzeug</th><th class="px-2">Art / Maße</th><th class="px-2">Halter / Platte</th><th class="px-2">Programm / Platz</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="t in toolTotals" :key="t.key" class="border-t border-slate-100">
+                  <td class="px-4 py-1">{{ t.name || '–' }}<span v-if="t.live" class="text-violet-700 text-xs"> (angetrieben)</span></td>
+                  <td class="px-2 text-slate-600 text-xs">{{ [TOOL_KINDS[t.kind] && t.kind !== 'other' ? TOOL_KINDS[t.kind] : '', t.diameter ? `Ø${t.diameter}` : '', t.corner_radius ? `r${t.corner_radius}` : ''].filter(Boolean).join(' ') }}</td>
+                  <td class="px-2 text-slate-600 text-xs">{{ t.holder }}</td>
+                  <td class="px-2 text-xs font-mono">{{ t.uses.join(', ') }}</td>
+                </tr>
+              </tbody>
+            </table>
           </section>
 
           <!-- Zeichnungen & Anhänge -->

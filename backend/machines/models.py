@@ -85,7 +85,43 @@ class Machine(models.Model):
         return DEFAULT_TEMPLATE_LATHE if self.kind == self.LATHE else DEFAULT_TEMPLATE_MILL
 
 
+TOOL_KIND_CHOICES = [
+    ('turning', 'Drehmeißel außen'),
+    ('boring', 'Bohrstange innen'),
+    ('grooving', 'Stechmeißel'),
+    ('threading', 'Gewindemeißel'),
+    ('drill', 'Bohrer'),
+    ('mill', 'Fräser'),
+    ('tap', 'Gewindebohrer'),
+    ('other', 'Sonstiges'),
+]
+
+
+class CatalogTool(models.Model):
+    """Werkzeugbestand der Werkstatt – unabhängig von Maschinen. Rüstpläne und Grundbelegungen greifen darauf zu."""
+    name = models.CharField('Bezeichnung', max_length=150)
+    kind = models.CharField('Art', max_length=20, choices=TOOL_KIND_CHOICES, default='turning')
+    diameter = models.FloatField('Durchmesser (mm)', default=0)
+    corner_radius = models.FloatField('Schneidenradius (mm)', default=0)
+    holder = models.CharField('Halter / Platte', max_length=150, blank=True)
+    cutting_speed = models.FloatField('Schnittgeschw. vc (m/min)', default=0)
+    feed = models.FloatField('Vorschub', default=0)
+    live = models.BooleanField('Angetrieben', default=False)
+    notes = models.CharField('Notiz', max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['kind', 'diameter', 'name']
+        verbose_name = 'Werkzeug (Bestand)'
+        verbose_name_plural = 'Werkzeugbestand'
+
+    def __str__(self):
+        return self.name
+
+
 class Tool(models.Model):
+    """Grundbelegung einer Maschine (Werkzeuge, die meist im Revolver/Magazin bleiben). Füllt neue Rüstpläne vor."""
     TURNING = 'turning'
     BORING = 'boring'
     GROOVING = 'grooving'
@@ -94,16 +130,7 @@ class Tool(models.Model):
     MILL = 'mill'
     TAP = 'tap'
     OTHER = 'other'
-    KIND_CHOICES = [
-        (TURNING, 'Drehmeißel außen'),
-        (BORING, 'Bohrstange innen'),
-        (GROOVING, 'Stechmeißel'),
-        (THREADING, 'Gewindemeißel'),
-        (DRILL, 'Bohrer'),
-        (MILL, 'Fräser'),
-        (TAP, 'Gewindebohrer'),
-        (OTHER, 'Sonstiges'),
-    ]
+    KIND_CHOICES = TOOL_KIND_CHOICES
 
     machine = models.ForeignKey(Machine, on_delete=models.CASCADE, related_name='tools')
     number = models.PositiveIntegerField('Platz / T-Nummer')
@@ -115,6 +142,8 @@ class Tool(models.Model):
     cutting_speed = models.FloatField('Schnittgeschw. vc (m/min)', default=0)
     feed = models.FloatField('Vorschub', default=0, help_text='mm/U (Drehen) bzw. mm/Zahn (Fräsen)')
     notes = models.CharField('Notiz', max_length=255, blank=True)
+    live = models.BooleanField('Angetrieben', default=False)
+    catalog = models.ForeignKey(CatalogTool, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
 
     class Meta:
         ordering = ['machine', 'number']

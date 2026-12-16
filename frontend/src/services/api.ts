@@ -1,7 +1,7 @@
 import axios from 'axios';
 import type { Sheet } from '../lib/mazatrol';
 import type {
-  Attachment, AttachmentKind, Machine, MachineData, Order, OrderData, OrderStatus, OrderSummary, Profile, Program,
+  Attachment, AttachmentKind, CatalogTool, CatalogToolData, ToolingSource, Machine, MachineData, Order, OrderData, OrderStatus, OrderSummary, Profile, Program,
   ProgramKind, ProgramMeta, Revision, RevisionSummary, Tool, ToolData,
 } from '../types';
 
@@ -49,6 +49,27 @@ export const apiService = {
   },
   async deleteTool(id: number): Promise<void> {
     await api.delete(`/machines/tools/${id}/`);
+  },
+
+  // --- Werkzeugbestand ---
+  async getCatalog(): Promise<CatalogTool[]> {
+    return (await api.get('/tools/')).data;
+  },
+  async createCatalogTool(data: CatalogToolData): Promise<CatalogTool> {
+    return (await api.post('/tools/', data)).data;
+  },
+  async updateCatalogTool(id: number, data: CatalogToolData): Promise<CatalogTool> {
+    return (await api.put(`/tools/${id}/`, data)).data;
+  },
+  async deleteCatalogTool(id: number): Promise<void> {
+    await api.delete(`/tools/${id}/`);
+  },
+  async toolingSources(params: { q?: string; machine_id?: number | null; exclude?: number } = {}): Promise<ToolingSource[]> {
+    const p: Record<string, string | number> = {};
+    if (params.q) p.q = params.q;
+    if (params.machine_id) p.machine_id = params.machine_id;
+    if (params.exclude) p.exclude = params.exclude;
+    return (await api.get('/programs/tooling-sources/', { params: p })).data;
   },
 
   // --- Aufträge ---

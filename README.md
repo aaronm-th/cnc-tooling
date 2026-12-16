@@ -22,8 +22,8 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 - **Editor** (CodeMirror 6): G-Code-Hervorhebung, Suchen/Ersetzen, Erklärung der G-/M-Codes beim Überfahren,
   Bausteine (Planen, G71/G70, Einstich, Gewinde G76, Bohrzyklen, Taschen …), Satznummern neu vergeben oder entfernen
 - **Prüfung beim Tippen**: Syntaxfehler, unbekannte Codes, unpassende Kreisbögen, fehlender Vorschub/Spindel,
-  G96 ohne Drehzahlbegrenzung, Koordinaten ohne Dezimalpunkt (Fanuc!), F mm/U vs. mm/min verwechselt, Werkzeuge, die an der Maschine
-  nicht angelegt sind, fehlendes Programmende …
+  G96 ohne Drehzahlbegrenzung, Koordinaten ohne Dezimalpunkt (Fanuc!), F mm/U vs. mm/min verwechselt, Werkzeuge, die im Rüstplan
+  nicht belegt sind, Bohrer/Fräser ohne angetriebenen Halter, fehlendes Programmende …
 - **Simulation der Verfahrwege**: Eilgang/Vorschub je Werkzeug farbig, Abspielen mit Geschwindigkeit, Satz für Satz, „bis Cursorzeile“,
   Klick auf eine Bahn springt in den Code. Drehen als X/Z-Schnitt mit Materialabtrag, Fräsen von oben (Tiefe als Grauwert),
   von vorne/seitlich und in 3D. Fanuc-Drehzyklen G70–G76, G90/G92/G94 (System A) bzw. G77/G78/G79 (System B),
@@ -31,7 +31,12 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 - **Laufzeit-Schätzung** (gesamt, je Werkzeug), Verfahrwege, Bearbeitungsbereich
 - **Versionen**: jede Speicherung mit Codeänderung wird aufgehoben, Vergleich (Diff) mit dem aktuellen Stand, zurückholen;
   Schutz vor gegenseitigem Überschreiben, wenn zwei Leute gleichzeitig dasselbe Programm bearbeiten
-- **Maschinen & Werkzeuglisten**: Steuerung, Eilgang, Drehzahlgrenze, Dateiendung, CR/LF, Programmvorlage mit Platzhaltern
+- **Werkzeugbestand & Rüstplan**: alle Werkzeuge der Werkstatt in einem maschinenunabhängigen Bestand. Jedes Programm hat seinen
+  eigenen Rüstplan (Platz, Korrektur, Werkzeug, Notiz wie Ausspannlänge) – „Aus Programm übernehmen“ legt die Plätze aus den T-Wörtern an
+  und schlägt aus den Kommentaren (`T0505 (BOHRER D5 ANGETRIEBEN)`) passende Werkzeuge vor; „Kopieren von …“ übernimmt den Plan eines
+  ähnlichen Teils, Wiederholaufträge nehmen ihn mit. Der Auftrag zeigt alle Rüstpläne und eine Werkzeugliste gesamt.
+- **Maschinen**: Steuerung, Eilgang, Drehzahlgrenze, Dateiendung, CR/LF, Programmvorlage mit Platzhaltern, Grundbelegung
+  (Werkzeuge, die meist eingerüstet bleiben – füllt neue Rüstpläne vor)
 - **Maschinenkonfiguration**: Achsen mit Bezeichnung, Art und Verfahrbereich (z. B. C-Achse, Gegenspindel, B-Schwenkkopf) und eine
   **G-/M-Code-Tabelle je Maschine** (Bedeutung + Wirkung, vorbelegt für Fanuc Drehen/Fräsen und Mazak EIA). Der Editor erklärt die Codes
   beim Überfahren so, wie sie an der Maschine gemeint sind, und warnt bei fremden Codes, Achsen oder Werten außerhalb des Bereichs.
@@ -42,7 +47,7 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
   sichtbar), Rückseitenbearbeitung in eigener Ansicht – Achsbuchstaben und Codes kommen aus der Maschinendefinition
 - **Austausch mit der Maschine**: NC-Dateien importieren (auch per Drag & Drop, Latin-1 wird erkannt) und für USB-Stick/Netzlaufwerk
   herunterladen (richtige Endung und Zeilenenden)
-- **Rüstblatt drucken** (Auftrag, Werkzeuge, Rohteil, Laufzeit, Notizen, optional mit Programmlisting)
+- **Rüstblatt drucken** (Auftrag, Rüstplan mit Abhakkästchen, Rohteil, Laufzeit, Notizen, optional mit Programmlisting)
 - Profile ohne Passwort („Wer arbeitet gerade?“) wie in den anderen Apps, Django-Admin unter `/admin/`, API-Doku unter `/api/docs`
 
 ### Auf Tempo ausgelegt
@@ -57,7 +62,7 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 
 | Teil | Technik |
 | --- | --- |
-| Backend | Django 5 + Django Ninja (REST-API), Apps `profiles`, `machines` (Maschinen & Werkzeuge), `orders` (Aufträge & Anhänge), `programs` (Programme, Mazatrol-Blätter & Versionen) |
+| Backend | Django 5 + Django Ninja (REST-API), Apps `profiles`, `machines` (Maschinen, Grundbelegung & Werkzeugbestand), `orders` (Aufträge & Anhänge), `programs` (Programme, Mazatrol-Blätter & Versionen) |
 | Datenbank | PostgreSQL 15 (Prod), SQLite (Dev) |
 | Frontend | Vue 3 + TypeScript, vue-router, Tailwind CSS 4, CodeMirror 6, lucide-vue-next, axios |
 | G-Code | `frontend/src/lib/gcode/` – Tokenizer, Interpreter (Fanuc/ISO), Worker, Kurzreferenz, Textwerkzeuge (mit Tests) |
@@ -70,7 +75,7 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 cnc-tooling/
 ├── backend/            Django-Projekt (config/settings/{base,dev,prod}.py)
 │   ├── profiles/       Profile
-│   ├── machines/       Maschinen, Werkzeuge, Programmvorlagen
+│   ├── machines/       Maschinen, Werkzeugbestand, Grundbelegung, Programmvorlagen
 │   ├── orders/         Aufträge, Anhänge (Zeichnungen), Wiederholauftrag
 │   └── programs/       Programme/Mazatrol-Blätter, Revisionen, Download
 ├── frontend/           Vue-App (src/views, src/components, src/lib/gcode)
@@ -98,8 +103,8 @@ docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod
 Danach ist die App unter `http://<mini-pc>:8140` erreichbar. Einen zufälligen `SECRET_KEY` erzeugt z. B.
 `python3 -c "import secrets; print(secrets.token_urlsafe(50))"`.
 
-Erste Schritte: Profil anlegen → unter **Maschinen & Werkzeuge** die Maschinen mit Steuerung, Dateiendung und Werkzeugliste
-eintragen (bei Fanuc-Drehmaschinen das G-Code-System A/B prüfen) → **Neuer Auftrag** (oder die Zeichnung einfach auf die
+Erste Schritte: Profil anlegen → unter **Werkzeuge** den Werkzeugbestand pflegen (kann auch nach und nach aus den Rüstplänen
+wachsen) → unter **Maschinen** die Maschinen mit Steuerung und Dateiendung eintragen (bei Fanuc-Drehmaschinen das G-Code-System A/B prüfen) → **Neuer Auftrag** (oder die Zeichnung einfach auf die
 Auftragsliste ziehen) → im Auftrag NC-Programme bzw. Mazatrol-Blätter anlegen oder vorhandene NC-Dateien hineinziehen.
 
 Beim Update von einer Version ohne Aufträge legt die Migration für jedes bestehende Programm automatisch einen Auftrag an

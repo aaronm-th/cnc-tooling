@@ -46,6 +46,9 @@ class Program(models.Model):
     # Mazatrol-Einrichteblatt: {'units': [...]} – siehe frontend/src/lib/mazatrol.ts
     sheet = models.JSONField('Einrichteblatt', default=default_sheet, blank=True)
     notes = models.TextField('Notizen / Aufspannung', blank=True)
+    # Rüstplan: [{number, offset, catalog_id, name, kind, diameter, corner_radius, holder, live, notes}]
+    # Die Werkzeugdaten sind eine Kopie aus dem Bestand, damit alte Programme stabil bleiben.
+    tooling = models.JSONField('Rüstplan', default=list, blank=True)
     # Wird bei jedem Speichern erhöht – schützt vor gegenseitigem Überschreiben
     version = models.PositiveIntegerField(default=1)
     created_by = models.ForeignKey(Profile, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')

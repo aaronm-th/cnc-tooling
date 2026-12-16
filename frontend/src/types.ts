@@ -22,9 +22,56 @@ export interface Tool {
   cutting_speed: number;
   feed: number;
   notes: string;
+  live: boolean;
+  catalog_id: number | null;
 }
 
 export type ToolData = Omit<Tool, 'id' | 'machine_id'>;
+
+/** Werkzeug aus dem Werkzeugbestand (maschinenunabhängig) */
+export interface CatalogTool {
+  id: number;
+  name: string;
+  kind: string;
+  diameter: number;
+  corner_radius: number;
+  holder: string;
+  cutting_speed: number;
+  feed: number;
+  live: boolean;
+  notes: string;
+  usage_count: number;
+}
+
+export type CatalogToolData = Omit<CatalogTool, 'id' | 'usage_count'>;
+
+/** Eintrag im Rüstplan eines Programms */
+export interface ToolSlot {
+  number: number;
+  /** Korrekturnummer (Drehen: T0105 → 5); null = wie Platz */
+  offset: number | null;
+  catalog_id: number | null;
+  name: string;
+  kind: string;
+  diameter: number;
+  corner_radius: number;
+  holder: string;
+  live: boolean;
+  notes: string;
+}
+
+export interface ToolingSource {
+  id: number;
+  number: string;
+  name: string;
+  order_id: number;
+  order_number: string;
+  order_title: string;
+  part_number: string;
+  machine: MachineRef | null;
+  updated_at: string;
+  tooling: ToolSlot[];
+}
 
 export interface Machine {
   id: number;
@@ -116,6 +163,7 @@ export interface ProgramSummary {
   version: number;
   line_count: number;
   unit_count: number;
+  tooling: ToolSlot[];
   updated_by: Profile | null;
   updated_at: string;
   created_at: string;
@@ -137,6 +185,8 @@ export interface ProgramMeta {
   status: ProgramStatus;
   stock: Stock;
   notes: string;
+  /** fehlt = Rüstplan nicht ändern */
+  tooling?: ToolSlot[];
 }
 
 export interface OrderData {

@@ -64,6 +64,20 @@ class OrderRef(Schema):
     attachments: List[AttachmentOut]
 
 
+class ToolSlot(Schema):
+    """Eintrag im Rüstplan: Platz/T-Nummer mit Werkzeug aus dem Bestand oder Freitext."""
+    number: int = Field(..., ge=0, le=9999)
+    offset: Optional[int] = Field(None, ge=0, le=9999)
+    catalog_id: Optional[int] = None
+    name: str = Field('', max_length=150)
+    kind: str = 'other'
+    diameter: float = Field(0, ge=0)
+    corner_radius: float = Field(0, ge=0)
+    holder: str = Field('', max_length=150)
+    live: bool = False
+    notes: str = Field('', max_length=255)
+
+
 class ProgramMeta(Schema):
     number: str = Field('', max_length=20)
     name: str = Field(..., min_length=1, max_length=150)
@@ -72,6 +86,7 @@ class ProgramMeta(Schema):
     position: Optional[int] = None
     stock: Stock = Stock()
     notes: str = ''
+    tooling: Optional[List[ToolSlot]] = None  # None = Rüstplan nicht ändern
 
 
 class ProgramCreateIn(ProgramMeta):
@@ -103,6 +118,7 @@ class ProgramSummaryOut(Schema):
     version: int
     line_count: int
     unit_count: int
+    tooling: List[ToolSlot]
     updated_by: Optional[ProfileRef]
     updated_at: datetime
     created_at: datetime
@@ -115,6 +131,20 @@ class ProgramOut(ProgramSummaryOut):
     notes: str
     created_by: Optional[ProfileRef]
     order: OrderRef
+
+
+class ToolingSourceOut(Schema):
+    """Programm, dessen Rüstplan kopiert werden kann."""
+    id: int
+    number: str
+    name: str
+    order_id: int
+    order_number: str
+    order_title: str
+    part_number: str
+    machine: Optional[MachineRef]
+    updated_at: datetime
+    tooling: List[ToolSlot]
 
 
 class DuplicateIn(Schema):

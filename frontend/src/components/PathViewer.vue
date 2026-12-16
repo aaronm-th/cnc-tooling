@@ -3,14 +3,14 @@
 // Pfade werden einmal pro Ansicht als Path2D-Blöcke aufgebaut; Verschieben/Zoomen ändert nur die Transformation.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Crosshair, Eye, EyeOff, Layers, Pause, Play, SkipBack, SkipForward, StepBack, StepForward } from 'lucide-vue-next';
-import { SEGF_MILL, SEGF_SUB, SEG_DWELL, SEG_RAPID, type Toolpath } from '../lib/gcode/types';
-import type { Stock, Tool } from '../types';
+import { SEGF_MILL, SEGF_SUB, SEG_DWELL, SEG_RAPID, type ToolInfo, type Toolpath } from '../lib/gcode/types';
+import type { Stock } from '../types';
 import { formatDuration } from '../utils';
 
 const props = defineProps<{
   toolpath: Toolpath | null;
   stock: Stock;
-  tools: Tool[];
+  tools: ToolInfo[];
   /** Zeile (0-basiert), auf der der Cursor im Editor steht */
   cursorLine: number;
 }>();
@@ -484,6 +484,7 @@ function cutSegments(from: number, to: number) {
 
 /** Zwischengespeichertes Bild (mit evtl. anderer Kamera gerechnet) passend zur aktuellen Kamera zeichnen */
 function drawCached(c: CanvasRenderingContext2D, img: HTMLCanvasElement, st: { scale: number; cu: number; cv: number }) {
+  if (!img.width || !img.height) return; // z. B. beim Drucken ausgeblendet
   const k = scale / st.scale;
   c.setTransform(dpr * k, 0, 0, dpr * k,
     dpr * (W / 2 - (W / 2 + (cu - st.cu) * st.scale) * k),

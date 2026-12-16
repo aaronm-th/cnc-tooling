@@ -1,6 +1,6 @@
 import { computed, reactive } from 'vue';
 import { apiService } from '../services/api';
-import type { Machine, Profile } from '../types';
+import type { CatalogTool, Machine, Profile } from '../types';
 
 const STORAGE_KEY = 'cnc_active_profile_id';
 
@@ -12,6 +12,8 @@ export const session = reactive({
   loading: false,
   loadError: null as string | null,
   machinesLoaded: false,
+  catalog: [] as CatalogTool[],
+  catalogLoaded: false,
 });
 
 export const currentProfile = computed(() => session.profiles.find((p) => p.id === session.profileId) ?? null);
@@ -46,4 +48,12 @@ export async function loadMachines(force = false) {
 
 export function machineById(id: number | null | undefined): Machine | null {
   return session.machines.find((m) => m.id === id) ?? null;
+}
+
+/** Werkzeugbestand (für Rüstpläne und Grundbelegungen) */
+export async function loadCatalog(force = false) {
+  if (session.catalogLoaded && !force) return session.catalog;
+  session.catalog = await apiService.getCatalog();
+  session.catalogLoaded = true;
+  return session.catalog;
 }

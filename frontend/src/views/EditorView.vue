@@ -18,6 +18,7 @@ import StockFields from '../components/StockFields.vue';
 import RevisionsPanel from '../components/RevisionsPanel.vue';
 import SetupSheet from '../components/SetupSheet.vue';
 import Modal from '../components/Modal.vue';
+import ToolingEditor from '../components/ToolingEditor.vue';
 
 const props = defineProps<{ id: number }>();
 const router = useRouter();
@@ -27,7 +28,7 @@ const loadError = ref('');
 const code = ref('');
 const meta = reactive<ProgramMeta>({
   number: '', name: '', machine_id: null, status: 'draft',
-  stock: { shape: 'cylinder', d: 50, l: 80, w: 100, h: 60, t: 30, f: 0, x0: 0, y0: 0 }, notes: '',
+  stock: { shape: 'cylinder', d: 50, l: 80, w: 100, h: 60, t: 30, f: 0, x0: 0, y0: 0 }, notes: '', tooling: [],
 });
 const saved = ref({ code: '', meta: '' });
 const saving = ref(false);
@@ -40,7 +41,7 @@ const editor = ref<InstanceType<typeof CodeEditor> | null>(null);
 const viewer = ref<InstanceType<typeof PathViewer> | null>(null);
 const cursorLine = ref(0);
 const playLine = ref(-1);
-const tab = ref<'check' | 'tools' | 'data' | 'versions'>('check');
+const tab = ref<'check' | 'tooling' | 'tools' | 'data' | 'versions'>('check');
 const mobilePane = ref<'code' | 'sim' | 'info'>('code');
 // Rechte Seite: Simulation oder Zeichnung aus dem Auftrag
 const rightView = ref<'sim' | 'drawing'>('sim');
@@ -56,6 +57,7 @@ function applyProgram(p: Program) {
   code.value = p.code;
   Object.assign(meta, {
     number: p.number, name: p.name, machine_id: p.machine?.id ?? null, status: p.status, stock: { ...p.stock }, notes: p.notes,
+    tooling: p.tooling.map((t) => ({ ...t })),
   });
   saved.value = { code: p.code, meta: JSON.stringify(meta) };
 }
@@ -94,7 +96,8 @@ const options = computed<(InterpretOptions & { home: [number, number, number] })
     decimalPointCheck: m ? m.decimal_point_check : true,
     rapidRate: m?.rapid_rate ?? 10000,
     maxRpm: m?.max_rpm ?? 4000,
-    tools: (m?.tools ?? []).map((t) => ({ number: t.number, name: t.name, kind: t.kind, diameter: t.diameter, corner_radius: t.corner_radius })),
+    // Rüstplan des Programms – nicht die Grundbelegung der Maschine
+    tools: (meta.tooling ?? []).map((t) => ({ number: t.number, name: t.name, kind: t.kind, diameter: t.diameter, corner_radius: t.corner_radius, live: t.live })),
     axes: m?.axes ?? [],
     codes: m?.codes ?? [],
     subMirror: m?.features?.sub_z_mirror ?? true,
@@ -109,7 +112,9 @@ const counts = computed(() => {
   for (const d of diagnostics.value) c[d.severity]++;
   return c;
 });
-const toolList = computed(() => machine.value?.tools ?? []);
+const toolList = computed(() => meta.tooling ?? []);
+/** Aufgerufene Werkzeuge ohne Platz im Rüstplan (für das Hinweis-Zeichen am Reiter) */
+const unplanned = computed(() => (toolpath.value?.tools ?? []).filter((u) => !toolList.value.some((s) => s.number === u.number)).length);
 
 const ranges = computed(() => {
   const b = toolpath.value?.feedBounds;
@@ -411,7 +416,11 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
               <span v-if="counts.error" class="badge bg-rose-600">{{ counts.error }}</span>
               <span v-if="counts.warning" class="badge bg-amber-500">{{ counts.warning }}</span>
             </button>
-            <button class="tab" :class="{ active: tab === 'tools' }" @click="tab = 'tools'">Werkzeuge & Zeit</button>
+            <button class="tab" :class="{ active: tab === 'tooling' }" @click="tab = 'tooling'">
+              Rüstplan
+              <span v-if="unplanned" class="badge bg-amber-500" :title="`${unplanned} aufgerufene(s) Werkzeug(e) nicht belegt`">{{ unplanned }}</span>
+            </button>
+            <button class="tab" :class="{ active: tab === 'tools' }" @click="tab = 'tools'">Laufzeit</button>
             <button class="tab" :class="{ active: tab === 'data' }" @click="tab = 'data'">Programmdaten</button>
             <button class="tab" :class="{ active: tab === 'versions' }" @click="tab = 'versions'">Versionen</button>
           </div>
@@ -436,7 +445,15 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
               </p>
             </template>
 
-            <!-- Werkzeuge & Zeit -->
+            <!-- Rüstplan -->
+            <template v-else-if="tab === 'tooling'">
+              <ToolingEditor
+                v-model="meta.tooling!" :code="code" :lathe="kind === 'lathe'" :machine="machine" :program-id="program.id"
+                :uses="toolpath?.tools ?? []" @goto="onPick"
+              />
+            </template>
+
+            <!-- Laufzeit -->
             <template v-else-if="tab === 'tools'">
               <div v-if="toolpath" class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
                 <div class="stat"><span>Laufzeit gesamt</span><b>{{ formatDuration(toolpath.stats.totalTime) }}</b></div>
@@ -452,7 +469,7 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
                 <tbody>
                   <tr v-for="t in toolpath?.tools ?? []" :key="t.number" class="border-t border-slate-100 hover:bg-slate-50 cursor-pointer" @click="editor?.gotoLine(t.firstLine)">
                     <td class="py-1 font-mono font-bold">T{{ String(t.number).padStart(2, '0') }}</td>
-                    <td :class="t.known ? '' : 'text-amber-700'">{{ t.name || (toolList.length ? 'nicht angelegt' : '–') }}</td>
+                    <td :class="t.known ? '' : 'text-amber-700'">{{ t.name || (t.known ? '–' : 'nicht im Rüstplan') }}</td>
                     <td class="hidden sm:table-cell text-slate-500">{{ TOOL_KINDS[t.kind] ?? '' }}{{ t.diameter ? ` Ø${t.diameter}` : '' }}</td>
                     <td class="text-right tabular-nums">{{ t.firstLine + 1 }}</td>
                     <td class="text-right tabular-nums">{{ formatDuration(t.cutTime) }}</td>

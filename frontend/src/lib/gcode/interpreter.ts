@@ -826,7 +826,7 @@ export class Interpreter {
         diameter: info?.diameter ?? 0, known: !!info, cutTime: 0,
       });
       if (!info && this.toolsByNumber.size > 0) {
-        this.diag(this.curLine, 'warning', `Werkzeug T${num} ist an dieser Maschine nicht angelegt`, w);
+        this.diag(this.curLine, 'warning', `T${String(num).padStart(2, '0')} ist im Rüstplan nicht belegt`, w);
       }
     }
   }
@@ -835,6 +835,13 @@ export class Interpreter {
     if (this.capture) return;
     if (!(this.feed > 0) && !threading) {
       this.diagOnce('nofeed', this.curLine, 'error', 'Vorschubbewegung ohne Vorschub – F fehlt');
+    }
+    if (this.lathe && this.liveToolOn && this.tool > 0) {
+      const info = this.toolsByNumber.get(this.tool);
+      if (info && !info.live) {
+        this.diagOnce(`live${this.tool}`, this.curLine, 'warning',
+          `Angetriebenes Werkzeug eingeschaltet, aber T${String(this.tool).padStart(2, '0')} (${info.name || 'ohne Bezeichnung'}) steht im Rüstplan nicht als angetrieben`);
+      }
     }
     if (!this.spindleOn) {
       this.diagOnce('nospindle', this.curLine, 'warning', 'Vorschubbewegung bei stehender Spindel (M3/M4 fehlt)');

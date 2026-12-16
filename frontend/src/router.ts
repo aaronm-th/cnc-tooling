@@ -10,6 +10,7 @@ export const router = createRouter({
     { path: '/programm/:id', name: 'editor', component: () => import('./views/EditorView.vue'), props: (r) => ({ id: Number(r.params.id) }) },
     { path: '/einrichteblatt/:id', name: 'mazatrol', component: () => import('./views/MazatrolView.vue'), props: (r) => ({ id: Number(r.params.id) }) },
     { path: '/maschinen', name: 'machines', component: () => import('./views/MachinesView.vue') },
+    { path: '/werkzeuge', name: 'tools', component: () => import('./views/ToolsView.vue') },
     { path: '/hilfe', name: 'help', component: () => import('./views/HelpView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

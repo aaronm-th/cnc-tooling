@@ -53,7 +53,7 @@ test('Hinweise: fehlender Dezimalpunkt, kein Vorschub, keine Spindel, G96 ohne B
 test('Unbekannte Codes und Werkzeuge, Programmende', () => {
   const tp = interpret('T0505\nG123 X1.\nCYCLE95("A")\nM30\nG0 X1.', lathe);
   const m = messages(tp);
-  assert.ok(m.some((x) => x.startsWith('1:warning:Werkzeug T5')));
+  assert.ok(m.some((x) => x.startsWith('1:warning:T05 ist im Rüstplan nicht belegt')));
   assert.ok(m.some((x) => x.startsWith('2:warning:Unbekannter')));
   assert.ok(m.some((x) => x.startsWith('3:warning:„CYCLE95“')));
   assert.ok(m.some((x) => x.startsWith('5:info:Wird nach Programmende')));

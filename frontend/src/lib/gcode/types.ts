@@ -11,6 +11,8 @@ export interface ToolInfo {
   kind: string;
   diameter: number;
   corner_radius: number;
+  /** Drehen: Werkzeug sitzt in einem angetriebenen Halter */
+  live?: boolean;
 }
 
 export interface InterpretOptions {
@@ -23,6 +25,7 @@ export interface InterpretOptions {
   /** Eilgang in mm/min, für die Laufzeitabschätzung */
   rapidRate: number;
   maxRpm: number;
+  /** Rüstplan des Programms (leer = keine Prüfung der Werkzeugplätze) */
   tools: ToolInfo[];
   /** Achsen der Maschine (leer/fehlend = keine Prüfung der Achsbuchstaben) */
   axes?: MachineAxis[];

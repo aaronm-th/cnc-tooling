@@ -111,3 +111,18 @@ test('Nach C-Achse aus bzw. Spindel ein wird wieder normal gedreht', () => {
   assert.equal(tp.flags[k], 0);
   assert.deepEqual(endOf(tp), [-0.5, 0, -10]);
 });
+
+test('Rüstplan: nicht belegter Platz und nicht angetriebenes Werkzeug werden gemeldet', () => {
+  const tools = [
+    { number: 1, name: 'Schruppen', kind: 'turning', diameter: 0, corner_radius: 0.8 },
+    { number: 5, name: 'Bohrer D5', kind: 'drill', diameter: 5, corner_radius: 0, live: false },
+    { number: 6, name: 'Bohrer D6', kind: 'drill', diameter: 6, corner_radius: 0, live: true },
+  ];
+  const src = 'T0101\nG97 S1000 M3\nG0 X40. Z2.\nG1 Z-5. F0.2\nT0505\nM13 S2000\nM18\nG0 X20. Z2. C0.\nG98 G1 Z-5. F100.\nT0606\nG0 X20. Z2. C90.\nG1 Z-5.\nT0707\nG0 X100.\nM30';
+  const m = msgs(interpret(src, { ...opt, tools }));
+  assert.ok(m.some((x) => x.startsWith('9:warning:') && x.includes('T05 (Bohrer D5) steht im Rüstplan nicht als angetrieben')), m.join('\n'));
+  assert.ok(!m.some((x) => x.includes('T06') && x.includes('angetrieben')), m.join('\n'));
+  assert.ok(m.some((x) => x.startsWith('13:warning:T07 ist im Rüstplan nicht belegt')), m.join('\n'));
+  // ohne Rüstplan keine Meldungen dazu
+  assert.ok(!msgs(interpret(src, opt)).some((x) => x.includes('Rüstplan')));
+});

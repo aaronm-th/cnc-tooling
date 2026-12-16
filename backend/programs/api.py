@@ -1,26 +1,27 @@
 from typing import List, Optional
 
 from django.db import transaction
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from ninja import Router
 from ninja.errors import HttpError
 
-from machines.models import Machine
+from machines.models import Machine, Tool
 from orders.models import Attachment, Order
 from profiles.models import Profile
 
 from . import service
 from .models import Program, Revision
 from .schemas import (DuplicateIn, ProgramCreateIn, ProgramOut, ProgramUpdateIn, RevisionOut,
-                      RevisionSummaryOut)
+                      RevisionSummaryOut, ToolingSourceOut)
 
 router = Router(tags=["Programme"])
 
 STATUSES = {k for k, _ in Program.STATUS_CHOICES}
 KINDS = {k for k, _ in Program.KIND_CHOICES}
+TOOL_KINDS = {k for k, _ in Tool.KIND_CHOICES}
 
 
 def _profile(profile_id: Optional[int]) -> Optional[Profile]:
@@ -46,6 +47,32 @@ def _apply_meta(program: Program, data) -> None:
         program.position = data.position
     program.stock = data.stock.dict()
     program.notes = data.notes
+    if data.tooling is not None:
+        program.tooling = _tooling(data.tooling)
+
+
+def _tooling(slots) -> list:
+    out, seen = [], set()
+    for slot in slots:
+        if slot.kind not in TOOL_KINDS:
+            slot.kind = 'other'
+        if slot.number in seen:
+            raise HttpError(400, f'Platz T{slot.number:02d} ist im Rüstplan doppelt belegt.')
+        seen.add(slot.number)
+        d = slot.dict()
+        d['name'] = d['name'].strip()
+        out.append(d)
+    return sorted(out, key=lambda d: d['number'])
+
+
+def base_tooling(machine: Optional[Machine]) -> list:
+    """Grundbelegung der Maschine als Startpunkt für einen neuen Rüstplan."""
+    if not machine:
+        return []
+    return [{'number': t.number, 'offset': t.number if machine.kind == Machine.LATHE else None,
+             'catalog_id': t.catalog_id, 'name': t.name, 'kind': t.kind, 'diameter': t.diameter,
+             'corner_radius': t.corner_radius, 'holder': t.holder, 'live': t.live, 'notes': t.notes}
+            for t in machine.tools.all()]
 
 
 def _touch_order(order_id: int, profile: Optional[Profile]) -> None:
@@ -81,6 +108,8 @@ def create_program(request, data: ProgramCreateIn):
         program.position = next_position(order)
     if not program.number:
         program.number = service.next_number(program.machine)
+    if not program.tooling and program.kind == Program.NC:
+        program.tooling = base_tooling(program.machine)
     if program.kind == Program.MAZATROL:
         program.sheet = data.sheet.dict()
     else:
@@ -95,6 +124,28 @@ def create_program(request, data: ProgramCreateIn):
                             comment='Angelegt', author=profile)
     _touch_order(order.id, profile)
     return _detail_qs().get(id=program.id)
+
+
+@router.get("/tooling-sources/", response=List[ToolingSourceOut])
+def tooling_sources(request, q: str = '', machine_id: Optional[int] = None, exclude: Optional[int] = None,
+                    limit: int = 40):
+    """Programme mit Rüstplan, z. B. um den Plan eines ähnlichen Teils zu übernehmen."""
+    qs = (Program.objects.select_related('machine', 'order').filter(kind=Program.NC).exclude(tooling=[])
+          .only('id', 'number', 'name', 'order_id', 'order__number', 'order__title', 'order__part_number',
+                'machine__id', 'machine__name', 'machine__kind', 'machine__color', 'updated_at', 'tooling')
+          .order_by('-updated_at'))
+    if exclude:
+        qs = qs.exclude(id=exclude)
+    if machine_id:
+        qs = qs.filter(machine_id=machine_id)
+    for term in q.split():
+        qs = qs.filter(Q(number__icontains=term.lstrip('oO')) | Q(name__icontains=term)
+                       | Q(order__number__icontains=term) | Q(order__title__icontains=term)
+                       | Q(order__part_number__icontains=term))
+    return [{'id': p.id, 'number': p.number, 'name': p.name, 'order_id': p.order_id,
+             'order_number': p.order.number, 'order_title': p.order.title, 'part_number': p.order.part_number,
+             'machine': p.machine, 'updated_at': p.updated_at, 'tooling': p.tooling}
+            for p in qs[:max(1, min(limit, 200))]]
 
 
 @router.get("/{int:program_id}/", response=ProgramOut)
@@ -136,7 +187,7 @@ def copy_program(source: Program, order: Order, profile: Optional[Profile], *, n
     copy = Program.objects.create(
         order=order, position=source.position if order.id != source.order_id else next_position(order),
         kind=source.kind, number=number, name=name[:150], machine=source.machine, status=status,
-        stock=source.stock, code=source.code, sheet=source.sheet, notes=source.notes,
+        stock=source.stock, code=source.code, sheet=source.sheet, notes=source.notes, tooling=source.tooling,
         created_by=profile, updated_by=profile,
     )
     Revision.objects.create(program=copy, version=1, code=copy.code,

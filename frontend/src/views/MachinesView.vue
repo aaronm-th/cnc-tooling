@@ -2,12 +2,13 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { Check, Copy, Download, Eye, EyeOff, Pencil, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-vue-next';
 import MachineConfigEditor from '../components/MachineConfigEditor.vue';
+import CatalogSelect from '../components/CatalogSelect.vue';
 import {
   AXIS_PRESETS, CODE_PRESETS, codeKey, emptyFeatures, parseConfigFile, sortCodes, type MachineConfigFile,
 } from '../lib/gcode/machine';
 import { apiService, errorMessage } from '../services/api';
-import { loadMachines, session } from '../stores/session';
-import type { Machine, MachineData, Tool, ToolData } from '../types';
+import { loadCatalog, loadMachines, session } from '../stores/session';
+import type { CatalogTool, Machine, MachineData, Tool, ToolData } from '../types';
 import { TOOL_KINDS } from '../utils';
 
 const COLORS = ['#0ea5e9', '#22c55e', '#f59e0b', '#ef4444', '#a855f7', '#ec4899', '#14b8a6', '#64748b'];
@@ -194,6 +195,7 @@ async function resetTemplate() {
 // --- Werkzeuge
 const toolEdit = ref<(ToolData & { id?: number }) | null>(null);
 const toolError = ref('');
+const addToCatalog = ref(true);
 
 function newTool() {
   const used = new Set((selected.value?.tools ?? []).map((t) => t.number));
@@ -202,8 +204,23 @@ function newTool() {
   toolError.value = '';
   toolEdit.value = {
     number: n, name: '', kind: form.kind === 'lathe' ? 'turning' : 'mill', diameter: 0, corner_radius: form.kind === 'lathe' ? 0.8 : 0,
-    holder: '', cutting_speed: 0, feed: 0, notes: '',
+    holder: '', cutting_speed: 0, feed: 0, notes: '', live: false, catalog_id: null,
   };
+  loadCatalog().catch(() => {});
+}
+
+function pickTool(c: CatalogTool) {
+  if (!toolEdit.value) return;
+  Object.assign(toolEdit.value, {
+    name: c.name, kind: c.kind, diameter: c.diameter, corner_radius: c.corner_radius, holder: c.holder,
+    cutting_speed: c.cutting_speed, feed: c.feed, live: c.live, catalog_id: c.id,
+  });
+}
+
+function onToolName() {
+  const t = toolEdit.value;
+  if (!t || t.catalog_id === null) return;
+  if (session.catalog.find((c) => c.id === t.catalog_id)?.name !== t.name) t.catalog_id = null;
 }
 
 function editTool(t: Tool) {
@@ -211,6 +228,7 @@ function editTool(t: Tool) {
   const { machine_id, ...data } = t;
   void machine_id;
   toolEdit.value = { ...data };
+  loadCatalog().catch(() => {});
 }
 
 function cancelTool() {
@@ -223,6 +241,13 @@ async function saveTool() {
   toolError.value = '';
   try {
     const { id, ...data } = t;
+    // Neue Werkzeuge landen auch im Werkzeugbestand, damit Rüstpläne sie finden
+    if (data.catalog_id === null && addToCatalog.value) {
+      const { number, ...rest } = data;
+      void number;
+      data.catalog_id = (await apiService.createCatalogTool({ ...rest, name: rest.name.trim() })).id;
+      await loadCatalog(true);
+    }
     if (id) await apiService.updateTool(id, data);
     else await apiService.createTool(selectedId.value!, data);
     await loadMachines(true);
@@ -400,11 +425,12 @@ const unknownPlaceholders = computed(() => {
       <!-- Werkzeugliste -->
       <div v-if="selected" class="card p-4 sm:p-5">
         <div class="flex items-center mb-3">
-          <h2 class="font-bold text-lg mr-auto">Werkzeuge</h2>
+          <h2 class="font-bold text-lg mr-auto">Grundbelegung</h2>
           <button class="btn-secondary !py-1.5" @click="newTool"><Plus class="h-4 w-4" /> Werkzeug</button>
         </div>
         <p class="text-xs text-slate-500 mb-3">
-          Die Simulation nutzt Art und Durchmesser für die Abtragsdarstellung; im Editor wird gewarnt, wenn ein Programm ein nicht angelegtes Werkzeug aufruft.
+          Werkzeuge, die an dieser Maschine meist eingerüstet bleiben. Neue Programme starten mit dieser Belegung als Rüstplan;
+          im Programm lässt sie sich frei ändern. Alle Werkzeuge der Werkstatt stehen im <RouterLink to="/werkzeuge" class="text-sky-700 hover:underline">Werkzeugbestand</RouterLink>.
         </p>
         <div class="overflow-x-auto">
           <table class="tools w-full text-sm min-w-[42rem]">
@@ -417,7 +443,11 @@ const unknownPlaceholders = computed(() => {
             <tbody>
                 <tr v-for="t in selected.tools" :key="t.id" class="border-t border-slate-100 hover:bg-slate-50" :class="toolEdit?.id === t.id ? 'bg-sky-50' : ''">
                   <td class="py-1.5 font-mono font-bold">T{{ String(t.number).padStart(2, '0') }}</td>
-                  <td>{{ t.name }}<div v-if="t.notes" class="text-xs text-slate-500">{{ t.notes }}</div></td>
+                  <td>
+                    {{ t.name }}
+                    <span v-if="t.live && form.kind === 'lathe'" class="chip ml-1 !text-[10px] bg-violet-50 border-violet-200 text-violet-700">angetrieben</span>
+                    <div v-if="t.notes" class="text-xs text-slate-500">{{ t.notes }}</div>
+                  </td>
                   <td class="text-slate-600">{{ TOOL_KINDS[t.kind] }}</td>
                   <td class="text-right tabular-nums">{{ t.diameter || '' }}</td>
                   <td class="text-right tabular-nums">{{ t.corner_radius || '' }}</td>
@@ -429,14 +459,17 @@ const unknownPlaceholders = computed(() => {
                     <button class="btn-ghost !p-1 hover:!text-rose-600" @click="deleteTool(t)" title="Löschen"><Trash2 class="h-4 w-4" /></button>
                   </td>
                 </tr>
-              <tr v-if="!selected.tools.length && !toolEdit"><td colspan="9" class="py-4 text-center text-slate-500">Noch keine Werkzeuge angelegt.</td></tr>
+              <tr v-if="!selected.tools.length && !toolEdit"><td colspan="9" class="py-4 text-center text-slate-500">Keine Grundbelegung – neue Rüstpläne starten leer.</td></tr>
             </tbody>
           </table>
         </div>
 
         <form v-if="toolEdit" class="mt-3 border border-sky-200 bg-sky-50/50 rounded-lg p-3 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2" @submit.prevent="saveTool">
           <label><span class="label">T-Nr.</span><input v-model.number="toolEdit.number" type="number" min="0" class="input font-mono" required /></label>
-          <label class="col-span-2"><span class="label">Bezeichnung *</span><input v-model="toolEdit.name" class="input" required maxlength="150" placeholder="z. B. Schruppen außen CNMG" autofocus /></label>
+          <label class="col-span-2">
+            <span class="label">Bezeichnung * <span v-if="toolEdit.catalog_id" class="normal-case text-sky-700">(aus dem Bestand)</span></span>
+            <CatalogSelect v-model="toolEdit.name" :catalog="session.catalog" autofocus @pick="pickTool" @update:model-value="onToolName" />
+          </label>
           <label class="col-span-2 sm:col-span-1">
             <span class="label">Art</span>
             <select v-model="toolEdit.kind" class="input"><option v-for="(l, k) in TOOL_KINDS" :key="k" :value="k">{{ l }}</option></select>
@@ -447,6 +480,8 @@ const unknownPlaceholders = computed(() => {
           <label><span class="label">vc (m/min)</span><input v-model.number="toolEdit.cutting_speed" type="number" step="any" min="0" class="input" /></label>
           <label><span class="label">{{ form.kind === 'lathe' ? 'f (mm/U)' : 'fz (mm)' }}</span><input v-model.number="toolEdit.feed" type="number" step="any" min="0" class="input" /></label>
           <label class="col-span-2 sm:col-span-3 lg:col-span-4"><span class="label">Notiz</span><input v-model="toolEdit.notes" class="input" maxlength="255" /></label>
+          <label v-if="form.kind === 'lathe'" class="col-span-2 flex items-center gap-2 text-sm"><input v-model="toolEdit.live" type="checkbox" class="h-4 w-4" /> angetriebener Halter</label>
+          <label v-if="!toolEdit.catalog_id" class="col-span-2 flex items-center gap-2 text-sm"><input v-model="addToCatalog" type="checkbox" class="h-4 w-4" /> in den Werkzeugbestand aufnehmen</label>
           <div class="col-span-2 sm:col-span-4 lg:col-span-8 flex items-center justify-end gap-2">
             <span v-if="toolError" class="text-sm text-rose-700 mr-auto">{{ toolError }}</span>
             <button type="button" class="btn-secondary !py-1.5" @click="cancelTool"><X class="h-4 w-4" /> Abbrechen</button>
