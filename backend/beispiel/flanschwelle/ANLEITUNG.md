@@ -11,7 +11,19 @@ Welle Ø25 mit Bund Ø40, Länge 70, aus C45.
 | `DEMO-1001_Flanschwelle.step` | 3D-Modell → als Anhang an den Auftrag |
 | `O1001_FLANSCHWELLE.nc` | NC-Programm → im Auftrag importieren oder in den Editor einfügen |
 
-Am besten in dieser Reihenfolge eingeben: 1. Maschine, 2. Werkzeuge, 3. Auftrag, 4. Programm.
+## Automatisch anlegen (empfohlen)
+
+Ein Befehl legt alles an, was unten beschrieben ist: Maschine, Werkzeuge, Auftrag mit Zeichnung und 3D-Modell, Programm und Rüstplan.
+
+```bash
+sudo docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml exec backend python manage.py beispiel_anlegen
+```
+
+Der Befehl legt nur Neues an. Gibt es schon einen Auftrag mit der Zeichnungsnr. DEMO-1001, passiert nichts. Eine vorhandene Maschine „Demo-Drehzentrum“ oder vorhandene Werkzeuge gleichen Namens werden verwendet und nicht geändert. Zum Entfernen den Auftrag in der App löschen, danach Maschine und Werkzeuge.
+
+## Von Hand eingeben
+
+Am besten in dieser Reihenfolge: 1. Maschine, 2. Werkzeuge, 3. Auftrag, 4. Programm.
 
 ## 1. Maschine (Menü „Maschinen“ → Neu)
 

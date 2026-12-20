@@ -124,6 +124,10 @@ Erste Schritte: Profil anlegen → unter **Werkzeuge** den Werkzeugbestand pfleg
 wachsen) → unter **Maschinen** die Maschinen mit Steuerung und Dateiendung eintragen (bei Fanuc-Drehmaschinen das G-Code-System A/B prüfen) → **Neuer Auftrag** (oder die Zeichnung einfach auf die
 Auftragsliste ziehen) → im Auftrag NC-Programme bzw. Mazatrol-Blätter anlegen oder vorhandene NC-Dateien hineinziehen.
 
+Zum Ausprobieren oder Vorführen legt `python manage.py beispiel_anlegen` (im Backend-Container) einen fertigen Beispielauftrag an:
+Flanschwelle mit Zeichnung, STEP-Modell, Maschine mit Gegenspindel und NC-Programm, siehe
+[`backend/beispiel/flanschwelle/`](backend/beispiel/flanschwelle/ANLEITUNG.md).
+
 Beim Update von einer Version ohne Aufträge legt die Migration für jedes bestehende Programm automatisch einen Auftrag an
 (mit Zeichnungsnr., Kunde und Werkstoff des Programms).
 

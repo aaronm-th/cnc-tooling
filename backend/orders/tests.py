@@ -189,3 +189,39 @@ class OrderApiTests(ApiTestCase):
         self.assertFalse(shared.storage.exists(shared.name))
         self.assertEqual(Order.objects.count(), 0)
         self.assertEqual(Program.objects.count(), 0)
+
+
+@override_settings(MEDIA_ROOT=MEDIA, SERVE_MEDIA_VIA_NGINX=False)
+class ExampleOrderCommandTests(ApiTestCase):
+    def test_creates_example_once(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from machines.models import CatalogTool
+
+        call_command('beispiel_anlegen', stdout=StringIO())
+        order = Order.objects.get(part_number='DEMO-1001')
+        self.assertEqual(order.material_ref.label, '1.0503 C45')
+        self.assertEqual(sorted(a.kind for a in order.attachments.all()), ['drawing', 'model'])
+        self.assertTrue(all(a.file.size > 1000 for a in order.attachments.all()))
+        program = order.programs.get()
+        self.assertEqual(program.number, '1001')
+        self.assertIn('M902', program.code)
+        self.assertEqual([t['number'] for t in program.tooling], [1, 5, 7, 9])
+        self.assertTrue(program.tooling[1]['live'])
+        machine = program.machine
+        self.assertTrue(machine.features['sub_spindle'])
+        self.assertIn('M3', [c['code'] for c in machine.codes])
+        # über die API abrufbar (Schemas passen)
+        self.call('get', f'/orders/{order.id}/')
+        self.call('get', f'/programs/{program.id}/')
+        self.call('get', f'/machines/{machine.id}/')
+
+        # zweiter Aufruf ändert nichts
+        out = StringIO()
+        call_command('beispiel_anlegen', stdout=out)
+        self.assertIn('nichts geändert', out.getvalue())
+        self.assertEqual(Order.objects.filter(part_number='DEMO-1001').count(), 1)
+        self.assertEqual(Machine.objects.filter(name='Demo-Drehzentrum').count(), 1)
+        self.assertEqual(CatalogTool.objects.filter(name='Bohrer Ø5 VHM').count(), 1)

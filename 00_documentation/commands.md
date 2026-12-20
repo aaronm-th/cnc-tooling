@@ -32,6 +32,15 @@ ssh -L 8140:localhost:8140 <benutzer>@<tailscale-ip>
 # -> http://localhost:8140
 ```
 
+## Beispielauftrag
+
+```bash
+# Legt Maschine, Werkzeuge, Auftrag „Flanschwelle“ mit Zeichnung/3D-Modell und Programm O1001 an (nur einmal; ändert nichts Vorhandenes)
+docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml exec backend python manage.py beispiel_anlegen
+```
+
+Dateien und Beschreibung: [backend/beispiel/flanschwelle/](../backend/beispiel/flanschwelle/ANLEITUNG.md)
+
 ## Mehrere Server
 
 Ein Repo, mehrere Server: Der Code ist überall gleich, jeder Server hat nur seine eigene `.env.prod`
