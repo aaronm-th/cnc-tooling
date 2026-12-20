@@ -2,10 +2,11 @@
 // Verfahrweg-Anzeige auf Canvas 2D: schnell auch bei großen Programmen.
 // Pfade werden einmal pro Ansicht als Path2D-Blöcke aufgebaut; Verschieben/Zoomen ändert nur die Transformation.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Crosshair, Eye, EyeOff, Layers, Pause, Play, SkipBack, SkipForward, StepBack, StepForward } from 'lucide-vue-next';
+import { Box, Crosshair, Eye, EyeOff, Layers, Pause, Play, SkipBack, SkipForward, StepBack, StepForward } from 'lucide-vue-next';
 import { SEGF_MILL, SEGF_SUB, SEG_DWELL, SEG_RAPID, type ToolInfo, type Toolpath } from '../lib/gcode/types';
 import type { Stock } from '../types';
 import type { PartGeometry } from '../lib/step/placement';
+import { rasterizeSolid, type SolidView } from '../lib/step/raster';
 import { formatDuration } from '../utils';
 
 const props = defineProps<{
@@ -65,6 +66,8 @@ const mantleR = () => Math.max(props.stock.d / 2, 1);
 
 const showRapid = ref(true);
 const showMaterial = ref(true);
+/** 3D-Ansicht: Fertigteil als Volumenmodell (sonst nur Kanten) */
+const showSolid = ref(true);
 const playing = ref(false);
 const speed = ref(10);
 const cursorT = ref(Number.POSITIVE_INFINITY); // Simulationszeit; ∞ = alles fertig
@@ -112,6 +115,16 @@ let lastFrame = 0;
 
 // Fertigteil (3D-Modell) als Linien
 let partPath: Path2D | null = null;
+// Fertigteil als Volumenmodell (3D-Ansicht): Dreiecke in Ansichtskoordinaten, gerastert mit Z-Buffer
+let solid: SolidView | null = null;
+let solidSize = 1;
+let solidVersion = 0;
+const solidCanvas = document.createElement('canvas');
+const solidCtx = solidCanvas.getContext('2d')!;
+let solidBuf: { img: ImageData; z: Float32Array } | undefined;
+let solidState = { key: '', scale: 0, cu: 0, cv: 0, valid: false, full: false };
+/** Bis zu dieser Größe wird das Volumenmodell auch beim Drehen live gerechnet, sonst erst danach (vorher Kanten) */
+const SOLID_LIVE_TRIS = 40000;
 
 // ---------------------------------------------------------------- Projektion
 
@@ -135,6 +148,15 @@ function project(x: number, y: number, z: number): [number, number] {
       return [u, z * Math.cos(pitch) + d * Math.sin(pitch)];
     }
   }
+}
+
+/** 3D-Ansicht: wie project(), dazu die Tiefe w (größer = näher am Betrachter) */
+function view3(x: number, y: number, z: number): [number, number, number] {
+  if (isLathe.value) [x, y, z] = [z, y, x];
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const u = x * cy - y * sy;
+  const d = x * sy + y * cy;
+  return [u, z * Math.cos(pitch) + d * Math.sin(pitch), z * Math.sin(pitch) - d * Math.cos(pitch)];
 }
 
 function rebuild() {
@@ -200,6 +222,69 @@ function buildPart() {
     }
   }
   partPath = p;
+  buildSolid();
+}
+
+/** Dreiecke und Kanten des Fertigteils in Ansichtskoordinaten (nur 3D-Ansicht) */
+function buildSolid() {
+  const g = props.part;
+  solid = null;
+  solidVersion++;
+  if (!g || view.value !== 'ISO' || !showSolid.value || !g.tris?.length) return;
+  const map = (src: Float32Array) => {
+    const out = new Float32Array(src.length);
+    for (let i = 0; i < src.length; i += 3) {
+      const q = view3(...partPoint(src[i], src[i + 1], src[i + 2]));
+      out[i] = q[0]; out[i + 1] = q[1]; out[i + 2] = q[2];
+    }
+    return out;
+  };
+  // Normalen sind Richtungen: an der Gegenspindel nur drehen (wie partPoint, ohne Verschiebung)
+  const sub = spindle.value === 'sub';
+  const nrm = new Float32Array(g.normals.length);
+  for (let i = 0; i < nrm.length; i += 3) {
+    const q = view3(g.normals[i], sub ? -g.normals[i + 1] : g.normals[i + 1], sub ? -g.normals[i + 2] : g.normals[i + 2]);
+    nrm[i] = q[0]; nrm[i + 1] = q[1]; nrm[i + 2] = q[2];
+  }
+  solid = { tris: map(g.tris), edges: map(g.edges), normals: nrm };
+  solidSize = Math.max(...[0, 1, 2].map((k) => g.box.max[k] - g.box.min[k]), 1);
+}
+
+/** Volumenmodell ins Zwischenbild rastern (bei gleicher Kamera nur einmal) */
+function renderSolid() {
+  if (!solid) return;
+  const key = `${solidVersion}|${W}x${H}x${dpr}`;
+  const same = solidState.valid && solidState.key === key && solidState.scale === scale && solidState.cu === cu && solidState.cv === cv;
+  if (same && (solidState.full || interacting)) return;
+  // Verschieben/Zoomen: altes Bild skalieren; Drehen großer Modelle: erst nach dem Loslassen neu rechnen
+  if (interacting && solidState.valid && (solidState.key === key || solid.tris.length / 9 > SOLID_LIVE_TRIS)) return;
+  // Beim Drehen mit halber Auflösung rechnen (4× weniger Pixel), danach scharf
+  const res = interacting ? 0.5 : 1;
+  const w = Math.round(W * dpr * res), h = Math.round(H * dpr * res);
+  if (!w || !h) return;
+  if (solidCanvas.width !== w || solidCanvas.height !== h) {
+    solidCanvas.width = w;
+    solidCanvas.height = h;
+  }
+  const k = dpr * res;
+  solidBuf = rasterizeSolid(solid, w, h, { a: scale * k, e: (W / 2 - cu * scale) * k, f: (H / 2 + cv * scale) * k },
+    solidSize * 0.004, solidBuf);
+  solidCtx.putImageData(solidBuf.img, 0, 0);
+  solidState = { key, scale, cu, cv, valid: true, full: res === 1 };
+}
+
+/** Volumenmodell zeichnen; false = (noch) nicht möglich -> Kanten zeichnen */
+function drawSolid(c: CanvasRenderingContext2D): boolean {
+  if (!solid) return false;
+  renderSolid();
+  if (!solidState.valid) return false;
+  // beim Drehen großer Modelle: bis zum Loslassen Kanten statt eines veralteten Bildes
+  if (solidState.key !== `${solidVersion}|${W}x${H}x${dpr}`) return false;
+  c.globalAlpha = 0.95;
+  drawCached(c, solidCanvas, solidState);
+  c.globalAlpha = 1;
+  setWorldTransform(c);
+  return true;
 }
 
 function drawPart(c: CanvasRenderingContext2D, px: number) {
@@ -656,7 +741,7 @@ function draw() {
     }
   }
   drawStockOutline(c, px);
-  drawPart(c, px);
+  if (!drawSolid(c)) drawPart(c, px);
 
   if (tp && tp.count) {
     c.lineJoin = 'round';
@@ -1117,6 +1202,7 @@ watch(() => props.part, (g, old) => {
 });
 watch(() => props.tools, () => { invalidateMaterial(); requestFrame(); }, { deep: true });
 watch(showMaterial, () => { invalidateMaterial(); requestFrame(); });
+watch(showSolid, () => { buildSolid(); dirty = true; requestFrame(); });
 watch([() => props.cursorLine, showRapid], () => {
   dirty = true;
   requestFrame();
@@ -1162,6 +1248,10 @@ watch([() => props.cursorLine, showRapid], () => {
         v-if="view === 'XZ' || view === 'XY'" class="viewer-btn" :class="showMaterial ? '' : 'opacity-50'"
         @click="showMaterial = !showMaterial" title="Materialabtrag anzeigen"
       ><Layers class="h-3.5 w-3.5" />Abtrag</button>
+      <button
+        v-if="view === 'ISO' && part" class="viewer-btn" :class="showSolid ? '' : 'opacity-50'"
+        @click="showSolid = !showSolid" title="Fertigteil als Volumenmodell (aus: nur Kanten)"
+      ><Box class="h-3.5 w-3.5" />Volumen</button>
       <slot />
       <span v-if="view === 'ISO'" class="text-[11px] text-slate-400 ml-1">Ziehen = drehen, Shift+Ziehen = verschieben</span>
     </div>

@@ -44,6 +44,10 @@ export interface PartGeometry {
   edges: Float32Array;
   /** Drehen: Schnitt durch die Drehachse (Ebene Y=0), je Segment z1 x1 z2 x2 */
   section: Float32Array | null;
+  /** Dreiecke im Werkstück-Koordinatensystem, je Dreieck x y z ×3 (Volumenmodell in der 3D-Ansicht) */
+  tris: Float32Array;
+  /** Normalen an den Ecken der Dreiecke (gleicher Aufbau wie tris; 0 = unbekannt) für weiche Schattierung */
+  normals: Float32Array;
   box: Box;
 }
 
@@ -201,18 +205,41 @@ export function partGeometry(model: ModelInput, m: Transform, kind: 'lathe' | 'm
     }
   }
   const box = boundsOf(model.meshes, m, model.box);
-  if (kind !== 'lathe') return { edges, section: null, box };
 
-  // Schnitt mit der Ebene Y=0 (enthält die Drehachse): Kontur oben und unten wie in der Drehansicht
-  const out: number[] = [];
-  for (const mesh of model.meshes) {
-    const P = mesh.positions, I = mesh.index;
+  // Eckpunkte ins Werkstück-Koordinatensystem; daraus die Dreiecke und (Drehen) der Achsschnitt
+  const placed = model.meshes.map((mesh) => {
+    const P = mesh.positions;
     const n = P.length / 3;
     const T = new Float64Array(n * 3);
     for (let i = 0; i < n; i++) {
       const q = apply(m, [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]);
       T[i * 3] = q[0]; T[i * 3 + 1] = q[1]; T[i * 3 + 2] = q[2];
     }
+    const N = mesh.normals, r = m.r;
+    const TN = new Float32Array(n * 3);
+    for (let i = 0; i < n && N.length >= n * 3; i++) {
+      const x = N[i * 3], y = N[i * 3 + 1], z = N[i * 3 + 2];
+      TN[i * 3] = r[0] * x + r[1] * y + r[2] * z;
+      TN[i * 3 + 1] = r[3] * x + r[4] * y + r[5] * z;
+      TN[i * 3 + 2] = r[6] * x + r[7] * y + r[8] * z;
+    }
+    return { T, TN, I: mesh.index };
+  });
+  const tris = new Float32Array(placed.reduce((sum, p) => sum + p.I.length * 3, 0));
+  const normals = new Float32Array(tris.length);
+  let ti = 0;
+  for (const { T, TN, I } of placed) {
+    for (let k = 0; k < I.length; k++) {
+      const v = I[k] * 3;
+      normals[ti] = TN[v]; normals[ti + 1] = TN[v + 1]; normals[ti + 2] = TN[v + 2];
+      tris[ti++] = T[v]; tris[ti++] = T[v + 1]; tris[ti++] = T[v + 2];
+    }
+  }
+  if (kind !== 'lathe') return { edges, section: null, tris, normals, box };
+
+  // Schnitt mit der Ebene Y=0 (enthält die Drehachse): Kontur oben und unten wie in der Drehansicht
+  const out: number[] = [];
+  for (const { T, I } of placed) {
     for (let t = 0; t < I.length; t += 3) {
       const v = [I[t], I[t + 1], I[t + 2]];
       const pts: [number, number][] = [];
@@ -226,5 +253,5 @@ export function partGeometry(model: ModelInput, m: Transform, kind: 'lathe' | 'm
       if (pts.length === 2) out.push(pts[0][0], pts[0][1], pts[1][0], pts[1][1]);
     }
   }
-  return { edges, section: new Float32Array(out), box };
+  return { edges, section: new Float32Array(out), tris, normals, box };
 }
