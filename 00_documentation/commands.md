@@ -1,6 +1,11 @@
 # Befehle
 
-## Produktion (Linux-Mini-PC)
+## Produktion (Server)
+
+Dieselben Befehle gelten auf jedem Server (Homeserver, Server der Stempeluhr, …) – was sich
+unterscheidet, steht nur in der `.env.prod` des Servers, siehe [Mehrere Server](#mehrere-server).
+Ist der Benutzer nicht in der Gruppe `docker` (z. B. auf dem Server der Stempeluhr), jedem
+`docker`-Befehl ein `sudo` voranstellen.
 
 ```bash
 # Erstmalig: Umgebungsdatei anlegen und Werte anpassen
@@ -23,9 +28,31 @@ Die CNC-Werkstatt läuft auf Port **8140** (`APP_PORT` in `.env.prod`), siehe [P
 
 ```bash
 # Tunnel vom eigenen Rechner
-sudo ssh -L 8140:localhost:8140 aaron@100.119.251.100
+ssh -L 8140:localhost:8140 <benutzer>@<tailscale-ip>
 # -> http://localhost:8140
 ```
+
+## Mehrere Server
+
+Ein Repo, mehrere Server: Der Code ist überall gleich, jeder Server hat nur seine eigene `.env.prod`
+(nie einchecken – steht in `.gitignore`). Darin unterscheiden sich `SECRET_KEY`, `POSTGRES_PASSWORD`,
+`ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`/`CSRF_ALLOWED_ORIGINS` und ggf. `APP_PORT` und das Backup.
+
+```bash
+# Update auf einem Server (nach dem Push vom Entwicklungsrechner)
+cd cnc-tooling
+git pull
+docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+```
+
+Jeder Server hat seine eigene Datenbank und eigene Anhänge – die Instanzen tauschen keine Daten aus.
+Einmalig Daten von einem Server auf einen anderen bringen: siehe [Backup](#backup) (Datenbank
+und Anhänge auf dem alten Server sichern, Dateien kopieren, auf dem neuen wiederherstellen).
+
+| Server | Tailscale-Name | Backup aufs NAS |
+| --- | --- | --- |
+| Homeserver | `wyse5070` | nein |
+| Server der Stempeluhr | `stempelsystem` | ja (`COMPOSE_PROFILES=backup`, siehe [backup/README.md](../backup/README.md)) |
 
 ## HTTPS (Tailscale)
 
@@ -35,6 +62,9 @@ tailscale serve status
 ```
 
 ## Backup
+
+Automatisch jede Nacht aufs NAS: optionaler Dienst `backup`, nur auf Servern, wo er eingeschaltet ist –
+siehe [backup/README.md](../backup/README.md). Von Hand:
 
 ```bash
 # Datenbank sichern

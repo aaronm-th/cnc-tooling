@@ -1,2 +1,5 @@
 * linguist-vendored
 *.py linguist-vendored=false
+
+# Shell-Skripte laufen im Linux-Container: immer LF
+*.sh text eol=lf

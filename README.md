@@ -95,19 +95,20 @@ cnc-tooling/
 │   ├── orders/         Aufträge, Anhänge (Zeichnungen), Wiederholauftrag
 │   └── programs/       Programme/Mazatrol-Blätter, Revisionen, Download
 ├── frontend/           Vue-App (src/views, src/components, src/lib/gcode)
-├── 00_documentation/   Befehle, Ports, HTTPS
+├── 00_documentation/   Befehle, Ports, HTTPS, mehrere Server
+├── backup/             optionales nächtliches Backup aufs NAS (Compose-Profil „backup“)
 ├── legacy/             alter Prototyp (Rust/WASM-Voxel-Simulation, Monaco) – wird nicht mehr gebaut
 └── docker-compose*.yml
 ```
 
-## Parallel zu Wortgeflüster & Co. auf dem Mini-PC
+## Parallel zu anderen Apps auf demselben Server (Wortgeflüster, Stempeluhr …)
 
 - Compose-Projektname `cnc` → eigene Netzwerke & Volumes (`cnc_postgres_data`, `cnc_media_data`, …)
 - Containernamen `cnc_postgres`, `cnc_backend`, `cnc_frontend`
 - Ports nach festem Schema ([`00_documentation/PORTS.md`](00_documentation/PORTS.md)): Prod **8140** (über `APP_PORT` änderbar),
   Dev **8141** (Frontend) / **8142** (Backend), HTTPS **8143**
 
-## Installation auf dem Mini-PC
+## Installation auf einem Server
 
 ```bash
 sudo ss -tlnp | grep -E ':814[0-9]\b'   # Ports frei?
@@ -116,7 +117,7 @@ cp .env.example .env.prod               # SECRET_KEY, Passwort und Hosts anpasse
 docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```
 
-Danach ist die App unter `http://<mini-pc>:8140` erreichbar. Einen zufälligen `SECRET_KEY` erzeugt z. B.
+Danach ist die App unter `http://<server>:8140` erreichbar. Einen zufälligen `SECRET_KEY` erzeugt z. B.
 `python3 -c "import secrets; print(secrets.token_urlsafe(50))"`.
 
 Erste Schritte: Profil anlegen → unter **Werkzeuge** den Werkzeugbestand pflegen (kann auch nach und nach aus den Rüstplänen
@@ -125,6 +126,14 @@ Auftragsliste ziehen) → im Auftrag NC-Programme bzw. Mazatrol-Blätter anlegen
 
 Beim Update von einer Version ohne Aufträge legt die Migration für jedes bestehende Programm automatisch einen Auftrag an
 (mit Zeichnungsnr., Kunde und Werkstoff des Programms).
+
+### Mehrere Server
+
+Die App läuft aus demselben Repo auf mehreren Servern (Homeserver und Server der Stempeluhr). Alles, was sich je Server
+unterscheidet – Hosts, Passwörter, Port, Backup an/aus –, steht nur in dessen `.env.prod`, die nie eingecheckt wird.
+Update auf einem Server: `git pull` und derselbe `up -d --build`-Befehl. Jeder Server hat seine eigenen Daten.
+Das nächtliche NAS-Backup ist optional und läuft nur, wo `COMPOSE_PROFILES=backup` gesetzt ist
+([`backup/README.md`](backup/README.md)); die App läuft auch weiter, wenn eine Sicherung fehlschlägt.
 
 Weitere Befehle (Logs, Admin-User, Backup): [`00_documentation/commands.md`](00_documentation/commands.md) ·
 HTTPS über Tailscale: [`00_documentation/HTTPS_TAILSCALE.md`](00_documentation/HTTPS_TAILSCALE.md)

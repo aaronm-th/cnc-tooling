@@ -17,3 +17,5 @@ __pycache__/
 backend/data/
 backend/media/
 backend/staticfiles/
+# Lokale Backups (falls BACKUP_DIR nicht gesetzt ist)
+/backups/

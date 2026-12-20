@@ -1,5 +1,9 @@
 # Port-Schema für den Mini-PC
 
+> Das Schema gilt für den Homeserver (`wyse5070`). Auf anderen Servern behält die CNC-Werkstatt dieselben
+> Ports (8140/8143), sofern sie dort frei sind – vorher mit `sudo ss -tlnp | grep -E ':814[0-9]\b'` prüfen,
+> sonst `APP_PORT` in der `.env.prod` des Servers ändern. Auf dem Server der Stempeluhr belegt diese Port 80.
+
 Jede selbst gehostete App bekommt einen eigenen **Zehnerblock im Bereich 8100–8199**.
 In diesem Bereich liegen kaum bekannte Standardports (anders als z. B. 8000, 8080, 8443, 3000, 5000).
 
