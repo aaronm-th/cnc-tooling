@@ -12,6 +12,8 @@ Die Dateien liegen in backend/beispiel/flanschwelle/ (siehe ANLEITUNG.md dort).
 Gibt es schon einen Auftrag mit der Zeichnungsnr. DEMO-1001, passiert nichts.
 """
 import json
+import os
+import shutil
 from datetime import timedelta
 from pathlib import Path
 
@@ -74,6 +76,7 @@ class Command(BaseCommand):
             catalog = self.catalog()
             order = self.order()
             self.program(order, machine, catalog)
+        self.fix_owner(order)
         self.stdout.write(self.style.SUCCESS(
             f'Beispielauftrag {order.number} „{order.title}“ angelegt (Maschine „{machine.name}“, Programm O1001).'))
 
@@ -123,6 +126,18 @@ class Command(BaseCommand):
             attachment.save()
         self.stdout.write(f'Auftrag {order.number} mit Zeichnung und 3D-Modell angelegt.')
         return order
+
+    def fix_owner(self, order: Order):
+        """„docker compose exec“ läuft als root – die Anhänge müssen aber dem App-Benutzer gehören,
+        sonst kann die App sie nicht löschen und im Ordner des Auftrags nichts mehr ablegen."""
+        if not hasattr(os, 'geteuid') or os.geteuid() != 0:
+            return
+        folder = Path(settings.MEDIA_ROOT) / 'auftraege'
+        try:
+            for path in [folder, *folder.rglob('*')]:
+                shutil.chown(path, 'appuser', 'appgroup')
+        except (LookupError, OSError) as e:  # kein appuser (z. B. außerhalb von Docker)
+            self.stdout.write(self.style.WARNING(f'Besitzer der Anhänge nicht angepasst: {e}'))
 
     def program(self, order: Order, machine: Machine, catalog: dict[int, CatalogTool]) -> Program:
         slots = []

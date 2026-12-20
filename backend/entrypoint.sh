@@ -6,7 +6,8 @@ set -e
 #  dann scheitert jedes Hochladen mit „Permission denied“.)
 if [ "$(id -u)" = "0" ]; then
     for dir in /app/media /app/staticfiles /app/data; do
-        if [ -d "$dir" ] && [ "$(stat -c %U "$dir")" != "appuser" ]; then
+        # auch Unterordner prüfen: z. B. von "docker compose exec" (läuft als root) angelegte Dateien
+        if [ -d "$dir" ] && [ -n "$(find "$dir" ! -user appuser -print -quit)" ]; then
             echo "Rechte für $dir korrigieren"
             chown -R appuser:appgroup "$dir"
         fi
