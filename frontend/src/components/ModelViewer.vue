@@ -2,7 +2,7 @@
 // 3D-Ansicht für STEP/IGES mit Messwerkzeugen (Durchmesser/Radius, Abstand, Punkt–Punkt)
 import { computed, markRaw, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { ArcballControls } from 'three/examples/jsm/controls/ArcballControls.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
@@ -38,11 +38,11 @@ const TOOLS: { id: Tool; label: string; title: string; icon: unknown }[] = [
 const VIEWS: { id: string; label: string; dir: Vec3 }[] = [
   { id: 'iso', label: 'Iso', dir: [1, -1.2, 0.9] },
   { id: 'front', label: 'Vorne', dir: [0, -1, 0] },
-  { id: 'top', label: 'Oben', dir: [0, -1e-4, 1] },
+  { id: 'top', label: 'Oben', dir: [0, 0, 1] },
   { id: 'right', label: 'Rechts', dir: [1, 0, 0] },
   { id: 'left', label: 'Links', dir: [-1, 0, 0] },
   { id: 'back', label: 'Hinten', dir: [0, 1, 0] },
-  { id: 'bottom', label: 'Unten', dir: [0, 1e-4, -1] },
+  { id: 'bottom', label: 'Unten', dir: [0, 0, -1] },
 ];
 
 const host = ref<HTMLDivElement | null>(null);
@@ -74,7 +74,8 @@ let nextId = 1;
 let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene;
 let camera: THREE.OrthographicCamera;
-let controls: OrbitControls;
+// target gibt es in ArcballControls, die Typen (@types/three) kennen es noch nicht
+let controls: ArcballControls & { target: THREE.Vector3 };
 let content: THREE.Group;
 let meshes: THREE.Mesh[] = [];
 let edgeLines: THREE.LineSegments[] = [];
@@ -130,9 +131,12 @@ function setupScene() {
   sun.position.set(0.4, 0.6, 1);
   camera.add(sun); // Licht wandert mit der Kamera: Flächen sind immer gut beleuchtet
   scene.add(camera);
-  controls = new OrbitControls(camera, renderer.domElement);
-  controls.zoomToCursor = true;
-  controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
+  // Arcball statt Orbit: frei um alle Achsen drehbar (Orbit hält Z immer senkrecht und kippt nur bis zum Pol)
+  controls = new ArcballControls(camera, renderer.domElement) as typeof controls; // ohne Szene: keine Hilfskreise, kein Fokus per Doppelklick
+  controls.cursorZoom = true;
+  controls.enableAnimations = false; // kein Nachdrehen nach dem Loslassen – ruhiger beim Messen
+  controls.unsetMouseAction(1);
+  controls.setMouseAction('PAN', 1); // mittlere Taste verschiebt wie vorher (rechte Taste ist schon Verschieben)
   controls.addEventListener('change', requestRender);
   content = new THREE.Group();
   scene.add(content);
@@ -222,6 +226,7 @@ function resize() {
   camera.top = half;
   camera.bottom = -half;
   camera.updateProjectionMatrix();
+  controls?.setTbRadius(controls.radiusFactor);
   requestRender();
 }
 
@@ -231,12 +236,24 @@ function setView(id: string) {
   const v = VIEWS.find((x) => x.id === id)!;
   const c = new THREE.Vector3(...m.box.min).add(new THREE.Vector3(...m.box.max)).multiplyScalar(0.5);
   const dir = new THREE.Vector3(...v.dir).normalize();
+  // Ansichten von oben/unten: Y zeigt nach oben im Bild, sonst Z wie im CAD
+  camera.up.set(0, 0, 1);
+  if (Math.abs(dir.z) > 0.99) camera.up.set(0, Math.sign(dir.z), 0);
   controls.target.copy(c);
   camera.position.copy(c).addScaledVector(dir, size * 3);
+  camera.lookAt(c);
   camera.zoom = 1;
   camera.updateProjectionMatrix();
-  controls.update();
   resize();
+  syncControls();
+}
+
+/** Nach Änderungen an der Kamera von außen (Ansicht, Drehpunkt): Arcball übernimmt Kamera und Drehpunkt (target) neu.
+ *  Nötig, weil Arcball den Drehpunkt beim Verschieben/Zoomen intern mitführt, ohne target zu ändern. */
+function syncControls() {
+  camera.updateMatrix();
+  controls.setCamera(camera);
+  requestRender();
 }
 
 // --- Anklicken
@@ -462,10 +479,12 @@ function onDoubleClick(ev: MouseEvent) {
   // Drehpunkt auf die angeklickte Stelle setzen
   const hit = hitAt(ev);
   if (!hit) return;
-  const delta = hit.point.clone().sub(controls.target);
-  controls.target.add(delta);
-  camera.position.add(delta);
-  controls.update();
+  // Kamera parallel verschieben, bis der Punkt auf der Blickachse liegt – Blickrichtung bleibt gleich
+  const dir = camera.getWorldDirection(new THREE.Vector3());
+  const onAxis = camera.position.clone().addScaledVector(dir, hit.point.clone().sub(camera.position).dot(dir));
+  camera.position.add(hit.point.clone().sub(onAxis));
+  controls.target.copy(hit.point);
+  syncControls();
 }
 
 function cancelPending() {
