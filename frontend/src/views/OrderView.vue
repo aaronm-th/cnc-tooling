@@ -479,9 +479,9 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
               <div class="flex items-center gap-2 mb-3">
                 <h2 class="font-bold mr-auto">Auftragsdaten</h2>
                 <button
-                  v-if="wide && drawings.length" class="btn-ghost !py-1 !text-xs" :title="sideDrawing ? 'Zeichnung ausblenden' : 'Zeichnung neben den Auftragsdaten zeigen – praktisch zum Abtippen'"
+                  v-if="wide && drawings.length" class="btn-ghost !py-1 !text-xs" :title="sideDrawing ? 'Zeichnung ausblenden' : 'Zeichnung neben den Auftragsdaten anzeigen – praktisch zum Abtippen'"
                   @click="previewOpen = !previewOpen"
-                ><PanelRightOpen class="h-4 w-4" /> {{ sideDrawing ? 'Zeichnung ausblenden' : 'Zeichnung daneben' }}</button>
+                ><PanelRightOpen class="h-4 w-4" /> {{ sideDrawing ? 'Zeichnung ausblenden' : 'Zeichnung anzeigen' }}</button>
               </div>
               <form class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3" @submit.prevent="save">
                 <label><span class="label">Auftragsnummer</span><input v-model="form.number" class="input font-mono" maxlength="30" /></label>
@@ -551,7 +551,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
               </button>
             </div>
             <AttachmentList
-              v-if="panelFiles.length" :attachments="panelFiles" :selected="panel === 'zeichnung' ? selectedDrawing : selectedModel" :extra="modelWeight"
+              v-if="panelFiles.length" :attachments="panelFiles" :selected="panel === 'zeichnung' ? selectedDrawing : selectedModel" :extra="modelWeight" hide-kind
               @show="showAttachment" @removed="onRemoved"
             />
             <button v-else class="w-full px-4 py-8 text-sm text-slate-500 text-center cursor-pointer hover:bg-slate-50" @click="pickFiles(panel === 'zeichnung' ? 'drawing' : 'model')">

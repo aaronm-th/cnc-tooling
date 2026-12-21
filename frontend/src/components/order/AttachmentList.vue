@@ -12,6 +12,8 @@ defineProps<{
   selected?: number | null;
   /** Zusatz rechts, z. B. Gewicht eines 3D-Modells */
   extra?: (a: Attachment) => { text: string; title: string } | null;
+  /** Auswahl der Art ausblenden (Zeichnungs-/Modell-Kachel: die Art ist dort schon klar) */
+  hideKind?: boolean;
 }>();
 const emit = defineEmits<{ (e: 'show', a: Attachment): void; (e: 'removed', a: Attachment): void }>();
 
@@ -65,7 +67,7 @@ async function remove(a: Attachment) {
         />
       </div>
       <select
-        :value="a.kind" class="input !w-auto !py-1 !text-xs hidden sm:block" title="Art – bestimmt, unter welcher Kachel der Anhang erscheint"
+        v-if="!hideKind" :value="a.kind" class="input !w-auto !py-1 !text-xs hidden sm:block" title="Art – bestimmt, unter welcher Kachel der Anhang erscheint"
         @change="changeKind(a, ($event.target as HTMLSelectElement).value as AttachmentKind)"
       >
         <option v-for="(label, key) in ATTACHMENT_KINDS" :key="key" :value="key">{{ label }}</option>
