@@ -71,7 +71,7 @@ Falls der Import nicht klappt, kannst du dasselbe auch von Hand einstellen:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Außen DNMG 150608 | Drehmeißel außen | 0 | 0,8 | PDJNR 2525 / DNMG 150608 | 200 | 0,25 | nein |
 | Bohrer Ø5 VHM | Bohrer | 5 | 0 | Axial-Bohrkopf angetrieben | 50 | 0,08 | **ja** |
-| Abstechmeißel 3 mm | Stechmeißel | 0 | 0,2 | Abstechschwert 3 mm | 120 | 0,05 | nein |
+| Abstechmeißel 3 mm | Stechmeißel | 3 (Breite) | 0,2 | Abstechschwert 3 mm | 120 | 0,05 | nein |
 | Bohrer Ø8 HSS | Bohrer | 8 | 0 | Bohrerhalter axial | 30 | 0,1 | nein |
 
 ## 3. Auftrag (Neuer Auftrag)
@@ -108,7 +108,7 @@ Dann den **Rüstplan** anlegen. Der schnellste Weg ist „Aus Programm übernehm
 | --- | --- | --- | --- |
 | 1 | 01 | Außen DNMG 150608 | Korrektur 11 für die Gegenspindel (T0111) |
 | 5 | 05 | Bohrer Ø5 VHM | angetrieben, Ausspannlänge 25 |
-| 7 | 07 | Abstechmeißel 3 mm | Bezugsecke links (futterseitig) |
+| 7 | 07 | Abstechmeißel 3 mm | Bezugsecke rechts (teileseitig) |
 | 9 | 09 | Bohrer Ø8 HSS | nur Gegenspindel |
 
 ## Was man damit in der App zeigen kann

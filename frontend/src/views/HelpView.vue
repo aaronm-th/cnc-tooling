@@ -86,7 +86,7 @@ const featureList = computed(() => {
         <li><b>Rüstplan:</b> Im Editor unter „Rüstplan“ festlegen, welches Werkzeug auf welchem Platz sitzt. „Aus Programm übernehmen“
           legt die Plätze aus den T-Wörtern an und liest die Bezeichnung aus dem Kommentar, z. B. <code>T0505 (BOHRER D5 ANGETRIEBEN)</code> –
           passt ein Werkzeug aus dem Bestand, wird es vorgeschlagen. „Kopieren von …“ übernimmt den Plan eines ähnlichen Teils.
-          Die Prüfung warnt bei nicht belegten Plätzen und bei angetriebenen Werkzeugen ohne angetriebenen Halter; Art und Ø steuern die Abtragsdarstellung (bei Stechwerkzeugen gilt das Feld als Schneidenbreite, Bezugspunkt ist die futterseitige Ecke).</li>
+          Die Prüfung warnt bei nicht belegten Plätzen und bei angetriebenen Werkzeugen ohne angetriebenen Halter; Art und Ø steuern die Abtragsdarstellung (bei Stechwerkzeugen gilt das Feld als Schneidenbreite, Bezugspunkt ist die teileseitige Ecke, die Schneide reicht also Richtung Futter).</li>
         <li><b>Verfahrwege prüfen:</b> Simulation abspielen oder Satz für Satz durchgehen; ein Klick auf eine Bahn springt zur Zeile im Code.</li>
         <li><b>Freigeben &amp; übertragen:</b> Status auf „Freigegeben“ setzen, Datei herunterladen (USB-Stick/Netzlaufwerk) und Rüstblatt drucken.</li>
         <li><b>Wiederholauftrag:</b> Kommt das Teil wieder, im alten Auftrag auf „Wiederholauftrag“ klicken – Programme mit Rüstplan und Zeichnungen werden übernommen.</li>
@@ -143,7 +143,7 @@ const featureList = computed(() => {
         Die Teillänge kommt aus dem letzten Abstechschnitt. Im Viewer lässt sich zwischen Haupt- und Gegenspindel umschalten, beim Abspielen wechselt die Ansicht automatisch.
         Ob die Rückseite mit gespiegeltem Z programmiert wird (Z0 an der Stirnseite, Z− zum Futter), stellt man an der Maschine unter „Ausstattung“ ein.
         An der Gegenspindel wird das Teil als Rohteil im vollen Durchmesser gezeigt, die Kontur der Vorderseite wird nicht übernommen.</p>
-      <p>Der „Abtrag“ ist eine schnelle 2D-Näherung (Drehen im Schnitt X/Z, Fräsen von oben) und zeigt, ob die Kontur ungefähr stimmt. Beim Drehen wird die Schneide als Rechteck ab dem programmierten Punkt angenommen (Breite = 2 × Eckenradius bzw. Stechbreite), ohne Schneidenradiuskorrektur.</p>
+      <p>Der „Abtrag“ ist eine schnelle 2D-Näherung (Drehen im Schnitt X/Z, Fräsen von oben) und zeigt, ob die Kontur ungefähr stimmt. Beim Drehen wird die Schneide als Rechteck ab dem programmierten Punkt angenommen (Breite = 2 × Eckenradius bzw. Stechbreite), ohne Schneidenradiuskorrektur. Die Gegenspindel beginnt nach dem Abstechen mit dem gewendeten Teil samt Hauptspindel-Abtrag.</p>
       <p class="text-amber-800">Nicht berücksichtigt: Werkzeug- und Schneidenradiuskorrekturen, Nullpunktverschiebungen, Unterprogramme, Makros/Variablen und herstellerspezifische Zyklen (z. B. Siemens CYCLE…). Das Einfahren an der Maschine ersetzt die Simulation nicht.</p>
     </section>
 

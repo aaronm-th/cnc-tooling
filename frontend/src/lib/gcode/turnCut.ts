@@ -1,8 +1,8 @@
 /**
  * Abtragsfläche eines Drehsatzes im Halbschnitt (Z waagrecht, Radius senkrecht).
  *
- * Die Schneide wird als Rechteck der Breite `width` angenommen, dessen Bezugspunkt
- * (programmierter Punkt) die futterseitige (-Z) Ecke ist: Außenwerkzeuge nehmen alles
+ * Die Schneide wird als Rechteck der Breite `width` angenommen, das vom Bezugspunkt
+ * (programmierter Punkt) aus nach +Z reicht (negative Breite: nach -Z). Außenwerkzeuge nehmen alles
  * ab Radius r nach außen weg, Innenwerkzeuge alles zwischen Achse und r.
  * Die überstrichene Fläche entlang einer Geraden ist die konvexe Hülle dieses
  * Rechtecks an Anfangs- und Endpunkt.
@@ -45,7 +45,7 @@ export function turnCutPolygons(za: number, xa: number, zb: number, xb: number, 
   } else {
     parts.push([za, Math.abs(xa), zb, Math.abs(xb)]);
   }
-  const w = Math.max(width, 0);
+  const w = width;
   return parts.map(([z0, r0, z1, r1]) => {
     const pts: Pt[] = [];
     for (const [z, r] of [[z0, r0], [z1, r1]]) {

@@ -46,3 +46,11 @@ test('Innenbearbeitung reicht bis zur Achse', () => {
   assert.equal(Math.min(...rs), 0);
   assert.equal(Math.max(...rs), 5);
 });
+
+test('negative Breite: Stechschneide reicht vom Bezugspunkt nach -Z', () => {
+  // Abstechen bei Z-70.5 mit 3 mm, Bezug teileseitig: Einstich -73.5 bis -70.5
+  const [p] = turnCutPolygons(-70.5, 22, -70.5, 0, -3, false, BIG);
+  const zs = p.map((q) => q[0]);
+  assert.equal(Math.min(...zs), -73.5);
+  assert.equal(Math.max(...zs), -70.5);
+});
