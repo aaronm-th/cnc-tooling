@@ -82,7 +82,9 @@ const featureList = computed(() => {
         <li><b>Programme im Auftrag anlegen</b> – je Arbeitsgang (OP10, OP20 …) ein NC-Programm oder ein Mazatrol-Einrichteblatt.
           Vorhandene NC-Dateien lassen sich in den Auftrag ziehen.</li>
         <li><b>Im Büro schreiben:</b> Bausteine einfügen, Code anpassen. Fehler und Auffälligkeiten erscheinen sofort im Reiter „Prüfung“ und als Markierung im Editor.
-          Die Zeichnung lässt sich rechts statt der Simulation einblenden („Zeichnung“) oder in einem eigenen Fenster auf dem zweiten Bildschirm öffnen.</li>
+          Die Bereiche Code, Simulation, Zeichnung und Details (Prüfung, Rüstplan, Laufzeit, Programmdaten, Versionen) lassen sich oben einzeln
+          ein- und ausblenden; die Trennlinien dazwischen sind verschiebbar, die Details lassen sich unter oder neben die Simulation setzen.
+          Die Aufteilung merkt sich der Browser. Die Zeichnung kann auch in einem eigenen Fenster auf dem zweiten Bildschirm geöffnet werden.</li>
         <li><b>Rüstplan:</b> Im Editor unter „Rüstplan“ festlegen, welches Werkzeug auf welchem Platz sitzt. „Aus Programm übernehmen“
           legt die Plätze aus den T-Wörtern an und liest die Bezeichnung aus dem Kommentar, z. B. <code>T0505 (BOHRER D5 ANGETRIEBEN)</code> –
           passt ein Werkzeug aus dem Bestand, wird es vorgeschlagen. „Kopieren von …“ übernimmt den Plan eines ähnlichen Teils.

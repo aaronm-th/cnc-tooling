@@ -2,7 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRouter } from 'vue-router';
 import {
-  AlertTriangle, ArrowLeft, ChevronDown, CircleAlert, Copy, Download, Info, ListOrdered, Printer, Puzzle, Save, Target,
+  AlertTriangle, ArrowLeft, ChevronDown, CircleAlert, Code2, Copy, Download, FileImage, Info, ListOrdered, MonitorPlay,
+  PanelBottom, PanelRight, Printer, Puzzle, Save, Target, X,
 } from 'lucide-vue-next';
 import DrawingPane from '../components/DrawingPane.vue';
 import { apiService, errorMessage, isConflict } from '../services/api';
@@ -45,9 +46,6 @@ const viewer = ref<InstanceType<typeof PathViewer> | null>(null);
 const cursorLine = ref(0);
 const playLine = ref(-1);
 const tab = ref<'check' | 'tooling' | 'tools' | 'data' | 'versions'>('check');
-const mobilePane = ref<'code' | 'sim' | 'info'>('code');
-// Rechte Seite: Simulation oder Zeichnung aus dem Auftrag
-const rightView = ref<'sim' | 'drawing'>('sim');
 const selectedDrawing = ref<number | null>(null);
 const hasDrawing = computed(() => !!program.value?.order.attachments.some((a) => previewType(a)));
 const menu = ref<'' | 'snippets' | 'more'>('');
@@ -154,6 +152,7 @@ async function save(force = false) {
   if (!program.value || saving.value) return;
   if (!meta.name.trim()) {
     tab.value = 'data';
+    showPane('details');
     saveError.value = 'Bitte eine Bezeichnung eingeben.';
     return;
   }
@@ -249,8 +248,8 @@ const snippets = computed(() => {
 });
 
 function onPick(line: number) {
+  showPane('code');
   editor.value?.gotoLine(line);
-  mobilePane.value = 'code';
 }
 
 function loadRevision(text: string, version: number) {
@@ -290,24 +289,102 @@ function onGlobalKey(e: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', onGlobalKey));
 onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKey));
 
-// --- Trennlinie Editor/Simulation verschiebbar
-const split = ref(Number(localStorage.getItem('cnc_split')) || 46);
-const body = ref<HTMLDivElement | null>(null);
-function startSplit(e: PointerEvent) {
-  const el = body.value;
-  if (!el) return;
-  const rect = el.getBoundingClientRect();
-  const move = (ev: PointerEvent) => {
-    split.value = Math.min(75, Math.max(25, ((ev.clientX - rect.left) / rect.width) * 100));
+// --- Bereiche (Code, Simulation, Zeichnung, Details): ein-/ausblendbar, Größen verschiebbar, im Browser gemerkt
+type Pane = 'code' | 'sim' | 'drawing' | 'details';
+const PANES = [
+  { id: 'code', label: 'Code', icon: Code2 },
+  { id: 'sim', label: 'Simulation', icon: MonitorPlay },
+  { id: 'drawing', label: 'Zeichnung', icon: FileImage },
+  { id: 'details', label: 'Details', icon: ListOrdered },
+] as const;
+interface Layout {
+  show: Record<Pane, boolean>;
+  dock: 'bottom' | 'right'; // Details unter oder neben Simulation/Zeichnung
+  code: number; // Breite Code in %
+  sim: number; // Anteil Simulation neben der Zeichnung in %
+  detailsBottom: number; // Höhe Details unten in %
+  detailsRight: number; // Breite Details rechts in %
+}
+const LAYOUT_KEY = 'cnc_editor_layout';
+function loadLayout(): Layout {
+  const def: Layout = {
+    show: { code: true, sim: true, drawing: false, details: true }, dock: 'bottom',
+    code: Number(localStorage.getItem('cnc_split')) || 46, sim: 50, detailsBottom: 38, detailsRight: 38,
   };
+  try {
+    const s = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? 'null');
+    if (s && typeof s === 'object') return { ...def, ...s, show: { ...def.show, ...s.show } };
+  } catch { /* defekter Eintrag: Standard */ }
+  return def;
+}
+const layout = reactive(loadLayout());
+watch(layout, () => localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)), { deep: true });
+
+// Schmale Bildschirme: immer nur ein Bereich, Umschalter darüber
+const mq = window.matchMedia('(min-width: 1024px)');
+const desktop = ref(mq.matches);
+const onMq = () => (desktop.value = mq.matches);
+onMounted(() => mq.addEventListener('change', onMq));
+onBeforeUnmount(() => mq.removeEventListener('change', onMq));
+const mobilePane = ref<Pane>('code');
+
+const vis = (p: Pane) => (desktop.value ? layout.show[p] : mobilePane.value === p);
+const shownCount = computed(() => PANES.filter((p) => layout.show[p.id]).length);
+const rowVisible = computed(() => vis('sim') || vis('drawing'));
+const rightVisible = computed(() => rowVisible.value || vis('details'));
+const dock = computed(() => (desktop.value ? layout.dock : 'bottom'));
+
+function togglePane(p: Pane) {
+  if (layout.show[p] && shownCount.value <= 1) return; // einer bleibt immer
+  layout.show[p] = !layout.show[p];
+}
+function showPane(p: Pane) {
+  layout.show[p] = true;
+  mobilePane.value = p;
+}
+
+// Bereiche ein-/ausgeblendet oder Details umgesetzt: Simulation an die neue Größe anpassen (nach dem Umbau des Layouts)
+watch(() => [PANES.map((p) => vis(p.id)).join(), dock.value], () => {
+  if (vis('sim')) requestAnimationFrame(() => requestAnimationFrame(() => viewer.value?.fit()));
+});
+
+const fixed = (pct: number) => ({ flex: `0 0 ${pct}%` });
+const grow = { flex: '1 1 0%' };
+const codeStyle = computed(() => (desktop.value && rightVisible.value ? fixed(layout.code) : grow));
+const simStyle = computed(() => (desktop.value && vis('drawing') ? fixed(layout.sim) : grow));
+const detailsStyle = computed(() => {
+  if (!desktop.value || !rowVisible.value) return grow;
+  return fixed(dock.value === 'bottom' ? layout.detailsBottom : layout.detailsRight);
+});
+
+const body = ref<HTMLDivElement | null>(null);
+const rightGroup = ref<HTMLDivElement | null>(null);
+const row = ref<HTMLDivElement | null>(null);
+/** Ziehen an einer Trennlinie; solange liegt eine Fläche über allem, damit PDF-Vorschau & Co. die Maus nicht schlucken */
+const resizing = ref<'' | 'x' | 'y'>('');
+const clamp = (v: number) => Math.min(85, Math.max(15, v));
+function drag(e: PointerEvent, el: HTMLElement | null, axis: 'x' | 'y', set: (f: number) => void) {
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  const move = (ev: PointerEvent) => set(axis === 'x' ? (ev.clientX - r.left) / r.width : (ev.clientY - r.top) / r.height);
   const up = () => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
-    localStorage.setItem('cnc_split', String(Math.round(split.value)));
+    resizing.value = '';
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
+  resizing.value = axis;
   e.preventDefault();
+}
+const dragCode = (e: PointerEvent) => drag(e, body.value, 'x', (f) => (layout.code = clamp(f * 100)));
+const dragSim = (e: PointerEvent) => drag(e, row.value, 'x', (f) => (layout.sim = clamp(f * 100)));
+function dragDetails(e: PointerEvent) {
+  const bottom = dock.value === 'bottom';
+  drag(e, rightGroup.value, bottom ? 'y' : 'x', (f) => {
+    if (bottom) layout.detailsBottom = clamp((1 - f) * 100);
+    else layout.detailsRight = clamp((1 - f) * 100);
+  });
 }
 
 watch(() => meta.machine_id, () => loadMachines().catch(() => {}));
@@ -366,6 +443,19 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
         </div>
       </div>
 
+      <!-- Bereiche ein-/ausblenden -->
+      <div class="hidden lg:flex bg-slate-100 border border-slate-200 rounded-lg p-0.5 gap-0.5" title="Bereiche ein- und ausblenden">
+        <button
+          v-for="p in PANES" :key="p.id" class="pane-toggle" :class="{ on: layout.show[p.id] }"
+          :disabled="layout.show[p.id] && shownCount <= 1"
+          :title="(layout.show[p.id] ? `${p.label} ausblenden` : `${p.label} einblenden`) + (p.id === 'drawing' && !hasDrawing ? ' – im Auftrag ist noch keine Zeichnung hinterlegt' : '')"
+          @click="togglePane(p.id)"
+        >
+          <component :is="p.icon" class="h-4 w-4" /> <span class="hidden xl:inline">{{ p.label }}</span>
+          <span v-if="p.id === 'details' && counts.error" class="badge bg-rose-600">{{ counts.error }}</span>
+        </button>
+      </div>
+
       <div class="ml-auto flex items-center gap-1.5">
         <span v-if="busy" class="text-[11px] text-slate-400">rechnet …</span>
         <span v-else-if="dirty" class="text-[11px] font-semibold text-amber-600">● ungespeichert</span>
@@ -382,59 +472,71 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
 
     <!-- Umschalter für schmale Bildschirme -->
     <div class="lg:hidden flex border-b border-slate-200 bg-white text-sm print:hidden">
-      <button v-for="p in ([['code', 'Code'], ['sim', 'Simulation'], ['info', 'Prüfung & Daten']] as const)" :key="p[0]"
-        class="flex-1 py-2 font-semibold cursor-pointer" :class="mobilePane === p[0] ? 'text-sky-700 border-b-2 border-sky-600' : 'text-slate-500'"
-        @click="mobilePane = p[0]">{{ p[1] }}<template v-if="p[0] === 'info' && counts.error"> ({{ counts.error }})</template></button>
+      <button v-for="p in PANES" :key="p.id"
+        class="flex-1 py-2 font-semibold cursor-pointer" :class="mobilePane === p.id ? 'text-sky-700 border-b-2 border-sky-600' : 'text-slate-500'"
+        @click="mobilePane = p.id">{{ p.label }}<template v-if="p.id === 'details' && counts.error"> ({{ counts.error }})</template></button>
     </div>
 
     <div ref="body" class="flex-1 min-h-0 flex print:hidden">
-      <!-- Editor -->
-      <div class="min-w-0 h-full border-r border-slate-200 lg:block" :class="mobilePane === 'code' ? 'block w-full' : 'hidden'" :style="{ '--split': split + '%' }" id="editor-pane">
+      <!-- Code -->
+      <div v-show="vis('code')" class="min-w-0 h-full" :style="codeStyle">
         <CodeEditor
           ref="editor" v-model="code" :diagnostics="diagnostics" :play-line="playLine" :machine-kind="kind" :machine-defs="machineDefs"
           @cursor-line="cursorLine = $event" @save="save()"
         />
       </div>
-      <div class="hidden lg:block w-1.5 shrink-0 cursor-col-resize bg-slate-100 hover:bg-sky-200 transition" @pointerdown="startSplit"></div>
+      <div v-if="desktop && vis('code') && rightVisible" class="resizer-x" title="Ziehen: Breite ändern" @pointerdown="dragCode"></div>
 
-      <!-- Simulation + Infos -->
-      <div class="min-w-0 flex-1 h-full flex-col lg:flex" :class="mobilePane !== 'code' ? 'flex' : 'hidden'">
-        <div class="flex-1 min-h-0 relative lg:block" :class="mobilePane === 'sim' ? 'block' : 'hidden'">
-          <div class="absolute top-1.5 left-2 z-20 flex bg-slate-900/90 border border-slate-700 rounded-lg p-0.5 text-xs font-semibold">
-            <button class="px-2.5 py-1 rounded-md cursor-pointer" :class="rightView === 'sim' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'" @click="rightView = 'sim'">Simulation</button>
-            <button class="px-2.5 py-1 rounded-md cursor-pointer" :class="rightView === 'drawing' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'" :title="hasDrawing ? 'Zeichnung aus dem Auftrag anzeigen' : 'Im Auftrag ist noch keine Zeichnung hinterlegt'" @click="rightView = 'drawing'">Zeichnung</button>
+      <!-- Simulation / Zeichnung, daneben oder darunter die Details -->
+      <div v-show="rightVisible" ref="rightGroup" class="min-w-0 min-h-0 flex-1 h-full flex" :class="dock === 'bottom' ? 'flex-col' : 'flex-row'">
+        <div v-show="rowVisible" ref="row" class="flex-1 min-w-0 min-h-0 flex">
+          <div v-show="vis('sim')" class="min-w-0 h-full relative" :style="simStyle">
+            <PathViewer
+              ref="viewer" :toolpath="toolpath" :stock="meta.stock" :tools="toolList" :cursor-line="cursorLine" :part="part.part.value"
+              @play-line="playLine = $event" @pick="onPick"
+            >
+              <PartMenu
+                v-if="meta.part" v-model:setup="meta.part" :kind="kind" :models="part.models.value" :attachment="part.attachment.value"
+                :geometry="part.geometry.value" :loading="part.loading.value" :error="part.error.value"
+              />
+              <button class="viewer-action" title="Simulation bis zur Cursorzeile im Editor" @click="viewer?.runToLine(cursorLine)">
+                <Target class="h-3.5 w-3.5" /> Bis Zeile {{ cursorLine + 1 }}
+              </button>
+            </PathViewer>
           </div>
-          <div v-if="rightView === 'drawing'" class="absolute inset-0 z-10 pt-11 bg-slate-800">
-            <DrawingPane v-model:selected="selectedDrawing" :attachments="program.order.attachments" :order-id="program.order.id" :material="program.order.material_ref" dark />
-          </div>
-          <PathViewer
-            ref="viewer" :toolpath="toolpath" :stock="meta.stock" :tools="toolList" :cursor-line="cursorLine" :part="part.part.value"
-            @play-line="playLine = $event" @pick="onPick"
-          >
-            <PartMenu
-              v-if="meta.part" v-model:setup="meta.part" :kind="kind" :models="part.models.value" :attachment="part.attachment.value"
-              :geometry="part.geometry.value" :loading="part.loading.value" :error="part.error.value"
+          <div v-if="desktop && vis('sim') && vis('drawing')" class="resizer-x dark" title="Ziehen: Breite ändern" @pointerdown="dragSim"></div>
+          <div v-show="vis('drawing')" class="min-w-0 h-full bg-slate-800" :style="grow">
+            <DrawingPane
+              v-model:selected="selectedDrawing" :attachments="program.order.attachments" :order-id="program.order.id"
+              :material="program.order.material_ref" dark :closable="desktop && shownCount > 1" @close="togglePane('drawing')"
             />
-            <button class="viewer-action" title="Simulation bis zur Cursorzeile im Editor" @click="viewer?.runToLine(cursorLine)">
-              <Target class="h-3.5 w-3.5" /> Bis Zeile {{ cursorLine + 1 }}
-            </button>
-          </PathViewer>
+          </div>
         </div>
+        <div v-if="desktop && rowVisible && vis('details')" :class="dock === 'bottom' ? 'resizer-y' : 'resizer-x'" title="Ziehen: Größe ändern" @pointerdown="dragDetails"></div>
 
-        <div class="lg:h-[38%] lg:min-h-48 shrink-0 bg-white border-t border-slate-200 flex-col lg:flex" :class="mobilePane === 'info' ? 'flex flex-1' : 'hidden'">
-          <div class="flex border-b border-slate-200 text-xs font-semibold shrink-0 overflow-x-auto">
-            <button class="tab" :class="{ active: tab === 'check' }" @click="tab = 'check'">
-              Prüfung
-              <span v-if="counts.error" class="badge bg-rose-600">{{ counts.error }}</span>
-              <span v-if="counts.warning" class="badge bg-amber-500">{{ counts.warning }}</span>
-            </button>
-            <button class="tab" :class="{ active: tab === 'tooling' }" @click="tab = 'tooling'">
-              Rüstplan
-              <span v-if="unplanned" class="badge bg-amber-500" :title="`${unplanned} aufgerufene(s) Werkzeug(e) nicht belegt`">{{ unplanned }}</span>
-            </button>
-            <button class="tab" :class="{ active: tab === 'tools' }" @click="tab = 'tools'">Laufzeit</button>
-            <button class="tab" :class="{ active: tab === 'data' }" @click="tab = 'data'">Programmdaten</button>
-            <button class="tab" :class="{ active: tab === 'versions' }" @click="tab = 'versions'">Versionen</button>
+        <div v-show="vis('details')" class="min-w-0 min-h-0 bg-white flex flex-col" :style="detailsStyle">
+          <div class="flex border-b border-slate-200 text-xs font-semibold shrink-0">
+            <div class="flex flex-1 min-w-0 overflow-x-auto">
+              <button class="tab" :class="{ active: tab === 'check' }" @click="tab = 'check'">
+                Prüfung
+                <span v-if="counts.error" class="badge bg-rose-600">{{ counts.error }}</span>
+                <span v-if="counts.warning" class="badge bg-amber-500">{{ counts.warning }}</span>
+              </button>
+              <button class="tab" :class="{ active: tab === 'tooling' }" @click="tab = 'tooling'">
+                Rüstplan
+                <span v-if="unplanned" class="badge bg-amber-500" :title="`${unplanned} aufgerufene(s) Werkzeug(e) nicht belegt`">{{ unplanned }}</span>
+              </button>
+              <button class="tab" :class="{ active: tab === 'tools' }" @click="tab = 'tools'">Laufzeit</button>
+              <button class="tab" :class="{ active: tab === 'data' }" @click="tab = 'data'">Programmdaten</button>
+              <button class="tab" :class="{ active: tab === 'versions' }" @click="tab = 'versions'">Versionen</button>
+            </div>
+            <div v-if="desktop" class="flex items-center gap-0.5 px-1 shrink-0">
+              <button v-if="rowVisible" class="icon-btn" :title="dock === 'bottom' ? 'Details rechts daneben anzeigen' : 'Details unten anzeigen'"
+                @click="layout.dock = dock === 'bottom' ? 'right' : 'bottom'">
+                <PanelRight v-if="dock === 'bottom'" class="h-4 w-4" /><PanelBottom v-else class="h-4 w-4" />
+              </button>
+              <button v-if="shownCount > 1" class="icon-btn" title="Details ausblenden" @click="togglePane('details')"><X class="h-4 w-4" /></button>
+            </div>
           </div>
           <div class="flex-1 min-h-0 overflow-auto p-3">
             <!-- Prüfung -->
@@ -443,7 +545,7 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
               <ul class="space-y-0.5">
                 <li
                   v-for="(d, k) in diagnostics" :key="k" class="flex items-start gap-2 text-sm px-1.5 py-1 rounded hover:bg-slate-50 cursor-pointer"
-                  @click="editor?.gotoLine(d.line); mobilePane = 'code'"
+                  @click="onPick(d.line)"
                 >
                   <CircleAlert v-if="d.severity === 'error'" class="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
                   <AlertTriangle v-else-if="d.severity === 'warning'" class="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
@@ -534,6 +636,7 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
         </div>
       </div>
     </div>
+    <div v-if="resizing" class="fixed inset-0 z-50" :class="resizing === 'x' ? 'cursor-col-resize' : 'cursor-row-resize'"></div>
 
     <SetupSheet v-if="printing" :program="{ ...program, ...meta }" :code="code" :machine="machine" :toolpath="toolpath" :with-code="printWithCode" />
 
@@ -551,8 +654,26 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
 
 <style scoped>
 @reference "../index.css";
-@media (min-width: 1024px) {
-  #editor-pane { width: var(--split); flex: none; }
+.resizer-x {
+  @apply w-1.5 shrink-0 cursor-col-resize bg-slate-100 hover:bg-sky-200 transition;
+}
+.resizer-x.dark {
+  @apply bg-slate-700 hover:bg-sky-600;
+}
+.resizer-y {
+  @apply h-1.5 shrink-0 cursor-row-resize bg-slate-100 hover:bg-sky-200 transition;
+}
+.pane-toggle {
+  @apply flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold text-slate-400 hover:text-slate-700 cursor-pointer transition;
+}
+.pane-toggle.on {
+  @apply bg-white text-sky-700 shadow-sm;
+}
+.pane-toggle:disabled {
+  @apply cursor-not-allowed;
+}
+.icon-btn {
+  @apply p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer;
 }
 .menu-item {
   @apply w-full text-left px-3 py-1.5 text-sm hover:bg-sky-50 cursor-pointer flex items-center gap-2;
