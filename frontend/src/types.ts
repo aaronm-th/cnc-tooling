@@ -187,12 +187,26 @@ export interface MeasureRevision {
   created_at: string;
 }
 
+/** Unterlage zu einem Messprogramm (Foto, Prüfplan, Messprotokoll …), optional zu einer Version */
+export interface MeasureDocument {
+  id: number;
+  revision_id: number | null;
+  filename: string;
+  size: number;
+  content_type: string;
+  comment: string;
+  uploaded_by: Profile | null;
+  created_at: string;
+}
+
 /** Programm für die Messmaschine (z. B. DeMeet *.amp) mit Versionen, neueste zuerst */
 export interface MeasureProgram {
   id: number;
   name: string;
   description: string;
   revisions: MeasureRevision[];
+  /** neueste zuerst */
+  documents: MeasureDocument[];
   created_at: string;
   updated_at: string;
 }

@@ -63,7 +63,9 @@ const featureList = computed(() => {
           Welche Kachel ein Anhang bekommt, bestimmt seine Art (Zeichnung, 3D-/CAD-Modell, sonst Fotos &amp; Dokumente).</li>
         <li><b>Messprogramme:</b> DeMeet-Programme (*.amp) in der Kachel „Messprogramme“ hochladen oder einfach auf den Auftrag ziehen.
           Ändert sich das Programm, „Neue Version“ wählen und kurz notieren, was geändert wurde – alte Versionen bleiben herunterladbar.
-          Der Inhalt ist vom Hersteller verschlüsselt und lässt sich hier nicht bearbeiten; die App verwaltet die Datei samt Versionen.</li>
+          Der Inhalt ist vom Hersteller verschlüsselt und lässt sich hier nicht bearbeiten; die App verwaltet die Datei samt Versionen.
+          Fotos der Aufspannung, Prüfpläne oder Messprotokolle über die Büroklammer (oder per Ziehen auf das Messprogramm) als Unterlage
+          ablegen – für alle Versionen oder für eine bestimmte, z. B. „Messprotokoll Erstmuster“ zu Version 2.</li>
         <li><b>3D-Modelle ansehen und messen:</b> STEP-/IGES-Dateien (<code>.step .stp .iges .igs .brep</code>) am Auftrag öffnen sich in der 3D-Ansicht.
           Drehen mit der linken, Verschieben mit der rechten Maustaste, Mausrad zoomt; Doppelklick setzt den Drehpunkt.
           Werkzeuge: <b>Ø / Radius</b> – auf eine Bohrung, Welle, Fase, Rundung oder Kreiskante klicken (Kegel liefert den Winkel, Bögen den Radius,
@@ -94,7 +96,7 @@ const featureList = computed(() => {
           Die Prüfung warnt bei nicht belegten Plätzen und bei angetriebenen Werkzeugen ohne angetriebenen Halter; Art und Ø steuern die Abtragsdarstellung (bei Stechwerkzeugen gilt das Feld als Schneidenbreite, Bezugspunkt ist die teileseitige Ecke, die Schneide reicht also Richtung Futter).</li>
         <li><b>Verfahrwege prüfen:</b> Simulation abspielen oder Satz für Satz durchgehen; ein Klick auf eine Bahn springt zur Zeile im Code.</li>
         <li><b>Freigeben &amp; übertragen:</b> Status auf „Freigegeben“ setzen, Datei herunterladen (USB-Stick/Netzlaufwerk) und Rüstblatt drucken – im Programm über „Mehr“ oder im Auftrag unter „Rüstpläne“ für einzelne oder alle Programme auf einmal (je Programm eine Seite); dort lässt sich auch die Werkzeugliste gesamt drucken.</li>
-        <li><b>Wiederholauftrag:</b> Kommt das Teil wieder, im alten Auftrag auf „Wiederholauftrag“ klicken – Programme mit Rüstplan, Zeichnungen und Messprogramme werden übernommen.</li>
+        <li><b>Wiederholauftrag:</b> Kommt das Teil wieder, im alten Auftrag auf „Wiederholauftrag“ klicken – Programme mit Rüstplan, Zeichnungen und Messprogramme (mit Unterlagen) werden übernommen.</li>
       </ol>
     </section>
 

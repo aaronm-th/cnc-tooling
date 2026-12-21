@@ -53,7 +53,9 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 - **Messprogramme** (z. B. DeMeet `*.amp`): eigene Kachel im Auftrag. Programme hochladen (oder auf den Auftrag ziehen), jede
   Änderung als neue Version mit Änderungsnotiz, Download für die Messmaschine unter dem ursprünglichen Dateinamen, ältere Versionen
   bleiben abrufbar. Der Programminhalt von DeMeet ist vom Hersteller verschlüsselt und wird nicht geöffnet; angezeigt wird, was die
-  Datei offen mitbringt (Softwarestand, Speicherzeit, Speicherpfad). Wiederholaufträge übernehmen die Messprogramme.
+  Datei offen mitbringt (Softwarestand, Speicherzeit, Speicherpfad). Je Messprogramm lassen sich **Unterlagen** ablegen
+  (Fotos der Aufspannung, Prüfpläne, Messprotokolle …), für alle Versionen oder eine bestimmte; Bilder mit Vorschau, PDFs öffnen
+  im Browser. Wiederholaufträge übernehmen die Messprogramme samt Versionen und Unterlagen.
 - **Werkzeugbestand & Rüstplan**: alle Werkzeuge der Werkstatt in einem maschinenunabhängigen Bestand. Jedes Programm hat seinen
   eigenen Rüstplan (Platz, Korrektur, Werkzeug, Notiz wie Ausspannlänge) – „Aus Programm übernehmen“ legt die Plätze aus den T-Wörtern an
   und schlägt aus den Kommentaren (`T0505 (BOHRER D5 ANGETRIEBEN)`) passende Werkzeuge vor; „Kopieren von …“ übernimmt den Plan eines

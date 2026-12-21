@@ -94,11 +94,29 @@ class MeasureRevisionOut(Schema):
     created_at: datetime
 
 
+class MeasureDocumentOut(Schema):
+    id: int
+    revision_id: Optional[int]
+    filename: str
+    size: int
+    content_type: str
+    comment: str
+    uploaded_by: Optional[ProfileRef]
+    created_at: datetime
+
+
+class MeasureDocumentPatch(Schema):
+    comment: Optional[str] = None
+    # 0 = für das ganze Programm
+    revision_id: Optional[int] = None
+
+
 class MeasureProgramOut(Schema):
     id: int
     name: str
     description: str
     revisions: List[MeasureRevisionOut]
+    documents: List[MeasureDocumentOut]
     created_at: datetime
     updated_at: datetime
 

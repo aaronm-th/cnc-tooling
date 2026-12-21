@@ -213,7 +213,9 @@ const tiles = computed<Tile[]>(() => {
     {
       id: 'messprogramme', label: 'Messprogramme', icon: Ruler, iconCls: 'bg-teal-50 text-teal-700', count: o.measure_programs.length,
       facts: o.measure_programs.slice(0, 4).map((m) => [
-        `v${m.revisions[0]?.version ?? 1}`, [m.name, m.revisions[0]?.info.software].filter(Boolean).join(' · '),
+        `v${m.revisions[0]?.version ?? 1}`,
+        [m.name, m.revisions[0]?.info.software, m.documents.length ? `${m.documents.length} Unterlage${m.documents.length > 1 ? 'n' : ''}` : '']
+          .filter(Boolean).join(' · '),
       ] as [string, string]),
       empty: 'Noch kein Messprogramm – DeMeet-Programm (*.amp) hochladen: Versionen mit Änderungsnotiz, Download für die Messmaschine.',
     },
@@ -421,6 +423,7 @@ watch(measureRef, (c) => {
 
 function onDrop(e: DragEvent) {
   dragOver.value = false;
+  if ((e as DragEvent & { cncHandled?: boolean }).cncHandled) return; // schon von einem Messprogramm übernommen
   let files = Array.from(e.dataTransfer?.files ?? []);
   // DeMeet-Programme immer, in der Messprogramm-Ansicht alles außer NC-Dateien
   const measure = files.filter((f) => isMeasureFile(f) || (panel.value === 'messprogramme' && !isNcFile(f)));

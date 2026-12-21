@@ -205,6 +205,31 @@ export const apiService = {
   async deleteMeasureRevision(id: number): Promise<MeasureProgram> {
     return (await api.delete(`/orders/measure-revisions/${id}/`)).data;
   },
+  async addMeasureDocuments(
+    programId: number, files: File[], profileId: number | null, opts: { comment?: string; revisionId?: number | null } = {},
+    onProgress?: (fraction: number) => void,
+  ): Promise<MeasureProgram> {
+    const form = new FormData();
+    for (const f of files) form.append('files', f, f.name);
+    if (profileId) form.append('profile_id', String(profileId));
+    if (opts.comment) form.append('comment', opts.comment);
+    if (opts.revisionId) form.append('revision_id', String(opts.revisionId));
+    const res = await api.post(`/orders/measure-programs/${programId}/documents/`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (e) => onProgress?.(e.total ? e.loaded / e.total : 0),
+    });
+    return res.data;
+  },
+  /** revisionId 0 = für das ganze Programm */
+  async updateMeasureDocument(id: number, data: { comment?: string; revision_id?: number }): Promise<MeasureProgram> {
+    return (await api.patch(`/orders/measure-documents/${id}/`, data)).data;
+  },
+  async deleteMeasureDocument(id: number): Promise<MeasureProgram> {
+    return (await api.delete(`/orders/measure-documents/${id}/`)).data;
+  },
+  measureDocumentUrl(id: number, download = false): string {
+    return `/api/orders/measure-documents/${id}/file/${download ? '?download=1' : ''}`;
+  },
   measureFileUrl(revisionId: number): string {
     return `/api/orders/measure-revisions/${revisionId}/file/`;
   },

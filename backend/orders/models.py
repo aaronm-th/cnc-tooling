@@ -168,3 +168,30 @@ class MeasureRevision(models.Model):
         constraints = [models.UniqueConstraint(fields=['program', 'version'], name='measure_revision_unique_version')]
         verbose_name = 'Messprogramm-Version'
         verbose_name_plural = 'Messprogramm-Versionen'
+
+
+def measure_document_path(instance, filename):
+    return f'auftraege/{instance.program.order_id}/messprogramme/unterlagen/{filename}'
+
+
+class MeasureDocument(models.Model):
+    """Unterlage zu einem Messprogramm: Foto der Aufspannung, Prüfplan, Messprotokoll … – optional zu einer Version."""
+
+    program = models.ForeignKey(MeasureProgram, on_delete=models.CASCADE, related_name='documents')
+    # „gehört zu v2“ – wird die Version gelöscht, bleibt die Unterlage für das ganze Programm stehen
+    revision = models.ForeignKey(MeasureRevision, on_delete=models.SET_NULL, null=True, blank=True, related_name='documents')
+    file = models.FileField(upload_to=measure_document_path, max_length=255)
+    filename = models.CharField('Dateiname', max_length=200)
+    size = models.PositiveBigIntegerField(default=0)
+    content_type = models.CharField(max_length=120, blank=True)
+    comment = models.CharField('Beschreibung', max_length=300, blank=True)
+    uploaded_by = models.ForeignKey(Profile, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        verbose_name = 'Messprogramm-Unterlage'
+        verbose_name_plural = 'Messprogramm-Unterlagen'
+
+    def __str__(self):
+        return self.filename
