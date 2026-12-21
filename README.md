@@ -11,7 +11,7 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
   Stückzahl, Liefertermin (überfällige rot), Status *Offen → In Arbeit → Erledigt → Archiviert*, Suche (auch nach Programmnummer)
   und Filter nach Maschine/Status, **Wiederholauftrag** mit einem Klick (Programme und Zeichnungen werden übernommen).
   Die Auftragsseite ist eine Übersicht aus Kacheln (Auftragsdaten, Zeichnung, 3D-Modell, CNC-Programme, Rüstpläne,
-  Fotos & Dokumente) mit dem Wichtigsten je Bereich; ein Klick öffnet nur diesen Bereich
+  Messprogramme, Fotos & Dokumente) mit dem Wichtigsten je Bereich; ein Klick öffnet nur diesen Bereich
 - **Zeichnungen & Anhänge** je Auftrag: PDF-Zeichnungen, 3D-Modelle, Fotos der Aufspannung, Mazatrol-Sicherungen … per Drag & Drop
   (bis 100 MB je Datei). Die Zeichnung wird neben dem Auftrag, im G-Code-Editor (statt der Simulation) und neben dem
   Mazatrol-Blatt angezeigt; „In eigenem Fenster öffnen“ für den zweiten Bildschirm
@@ -50,6 +50,10 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 - **Laufzeit-Schätzung** (gesamt, je Werkzeug), Verfahrwege, Bearbeitungsbereich
 - **Versionen**: jede Speicherung mit Codeänderung wird aufgehoben, Vergleich (Diff) mit dem aktuellen Stand, zurückholen;
   Schutz vor gegenseitigem Überschreiben, wenn zwei Leute gleichzeitig dasselbe Programm bearbeiten
+- **Messprogramme** (z. B. DeMeet `*.amp`): eigene Kachel im Auftrag. Programme hochladen (oder auf den Auftrag ziehen), jede
+  Änderung als neue Version mit Änderungsnotiz, Download für die Messmaschine unter dem ursprünglichen Dateinamen, ältere Versionen
+  bleiben abrufbar. Der Programminhalt von DeMeet ist vom Hersteller verschlüsselt und wird nicht geöffnet; angezeigt wird, was die
+  Datei offen mitbringt (Softwarestand, Speicherzeit, Speicherpfad). Wiederholaufträge übernehmen die Messprogramme.
 - **Werkzeugbestand & Rüstplan**: alle Werkzeuge der Werkstatt in einem maschinenunabhängigen Bestand. Jedes Programm hat seinen
   eigenen Rüstplan (Platz, Korrektur, Werkzeug, Notiz wie Ausspannlänge) – „Aus Programm übernehmen“ legt die Plätze aus den T-Wörtern an
   und schlägt aus den Kommentaren (`T0505 (BOHRER D5 ANGETRIEBEN)`) passende Werkzeuge vor; „Kopieren von …“ übernimmt den Plan eines

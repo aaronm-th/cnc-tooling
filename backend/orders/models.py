@@ -124,3 +124,47 @@ class Attachment(models.Model):
     @property
     def extension(self) -> str:
         return os.path.splitext(self.name)[1].lower()
+
+
+class MeasureProgram(models.Model):
+    """Programm für die Messmaschine (z. B. DeMeet *.amp) – die App liest es nicht, verwaltet aber die Versionen."""
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='measure_programs')
+    name = models.CharField('Bezeichnung', max_length=200)
+    description = models.CharField('Beschreibung', max_length=300, blank=True)
+    created_by = models.ForeignKey(Profile, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['name']
+        verbose_name = 'Messprogramm'
+        verbose_name_plural = 'Messprogramme'
+
+    def __str__(self):
+        return self.name
+
+
+def measure_path(instance, filename):
+    return f'auftraege/{instance.program.order_id}/messprogramme/{filename}'
+
+
+class MeasureRevision(models.Model):
+    """Eine Version eines Messprogramms: die Datei, wie sie an der Messmaschine geladen wird."""
+
+    program = models.ForeignKey(MeasureProgram, on_delete=models.CASCADE, related_name='revisions')
+    version = models.PositiveIntegerField()
+    file = models.FileField(upload_to=measure_path, max_length=255)
+    filename = models.CharField('Dateiname', max_length=200)
+    size = models.PositiveBigIntegerField(default=0)
+    comment = models.CharField('Änderung', max_length=300, blank=True)
+    # aus der Datei gelesene Angaben (bei DeMeet aus __manifest__.xml): Software, Zeitstempel, Speicherpfad
+    info = models.JSONField(default=dict, blank=True)
+    uploaded_by = models.ForeignKey(Profile, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-version']
+        constraints = [models.UniqueConstraint(fields=['program', 'version'], name='measure_revision_unique_version')]
+        verbose_name = 'Messprogramm-Version'
+        verbose_name_plural = 'Messprogramm-Versionen'

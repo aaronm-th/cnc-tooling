@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import {
   ArrowDown, ArrowLeft, ArrowUp, Box, ChevronRight, ClipboardList, Copy, Download, FileCode2, FileSpreadsheet, FileText, FileUp,
-  FolderOpen, LayoutGrid, PanelRightOpen, Plus, Printer, Repeat2, Save, Trash2, Upload, Wrench,
+  FolderOpen, LayoutGrid, PanelRightOpen, Plus, Printer, Repeat2, Ruler, Save, Trash2, Upload, Wrench,
 } from 'lucide-vue-next';
 import { apiService, errorMessage } from '../services/api';
 import { loadMachines, loadMaterials, session } from '../stores/session';
@@ -19,6 +19,7 @@ import { measureMissingVolumes } from '../lib/step/volumes';
 import NewProgramDialog from '../components/NewProgramDialog.vue';
 import ProfileBadge from '../components/ProfileBadge.vue';
 import AttachmentList from '../components/order/AttachmentList.vue';
+import MeasurePrograms from '../components/order/MeasurePrograms.vue';
 import SetupSheet from '../components/SetupSheet.vue';
 import { interpretOptions } from '../lib/gcode/options';
 import type { Toolpath } from '../lib/gcode/types';
@@ -97,8 +98,8 @@ const selectedDrawing = ref<number | null>(null);
 const selectedModel = ref<number | null>(null);
 
 // --- Kacheln: Übersicht, beim Klick die Detailansicht (?ansicht=… – „Zurück“ im Browser führt zur Übersicht)
-type Panel = 'daten' | 'zeichnung' | 'modell' | 'programme' | 'ruestplaene' | 'dokumente';
-const PANELS: Panel[] = ['daten', 'zeichnung', 'modell', 'programme', 'ruestplaene', 'dokumente'];
+type Panel = 'daten' | 'zeichnung' | 'modell' | 'programme' | 'ruestplaene' | 'messprogramme' | 'dokumente';
+const PANELS: Panel[] = ['daten', 'zeichnung', 'modell', 'programme', 'ruestplaene', 'messprogramme', 'dokumente'];
 const panel = computed<Panel | null>(() => (PANELS.includes(route.query.ansicht as Panel) ? (route.query.ansicht as Panel) : null));
 function openPanel(p: Panel | null) {
   if (p === panel.value) return;
@@ -208,6 +209,13 @@ const tiles = computed<Tile[]>(() => {
         ...(progs.length > tooled.length ? [['Ohne Rüstplan', `${progs.length - tooled.length} Programm(e)`, 'text-amber-700']] : []),
       ] as [string, string, string?][] : [],
       empty: progs.length ? 'Die Programme haben noch keinen Rüstplan.' : 'Rüstpläne entstehen mit den Programmen.',
+    },
+    {
+      id: 'messprogramme', label: 'Messprogramme', icon: Ruler, iconCls: 'bg-teal-50 text-teal-700', count: o.measure_programs.length,
+      facts: o.measure_programs.slice(0, 4).map((m) => [
+        `v${m.revisions[0]?.version ?? 1}`, [m.name, m.revisions[0]?.info.software].filter(Boolean).join(' · '),
+      ] as [string, string]),
+      empty: 'Noch kein Messprogramm – DeMeet-Programm (*.amp) hochladen: Versionen mit Änderungsnotiz, Download für die Messmaschine.',
     },
     {
       id: 'dokumente', label: 'Fotos & Dokumente', icon: FolderOpen, iconCls: 'bg-slate-100 text-slate-600', count: documents.value.length,
@@ -393,9 +401,31 @@ function showAttachment(a: Attachment) {
   }
 }
 
+// --- Messprogramme: Dateien gehen an die Kachel, die sie bei Bedarf erst öffnet
+const measureRef = ref<InstanceType<typeof MeasurePrograms> | null>(null);
+const pendingMeasure = ref<File[]>([]);
+const isMeasureFile = (f: File) => /\.amp$/i.test(f.name);
+function uploadMeasure(files: File[]) {
+  if (measureRef.value) measureRef.value.uploadFiles(files);
+  else {
+    pendingMeasure.value = files;
+    openPanel('messprogramme');
+  }
+}
+watch(measureRef, (c) => {
+  if (c && pendingMeasure.value.length) {
+    c.uploadFiles(pendingMeasure.value);
+    pendingMeasure.value = [];
+  }
+});
+
 function onDrop(e: DragEvent) {
   dragOver.value = false;
-  const files = Array.from(e.dataTransfer?.files ?? []);
+  let files = Array.from(e.dataTransfer?.files ?? []);
+  // DeMeet-Programme immer, in der Messprogramm-Ansicht alles außer NC-Dateien
+  const measure = files.filter((f) => isMeasureFile(f) || (panel.value === 'messprogramme' && !isNcFile(f)));
+  if (measure.length) uploadMeasure(measure);
+  files = files.filter((f) => !measure.includes(f));
   const nc = files.filter(isNcFile);
   const other = files.filter((f) => !isNcFile(f));
   // in der Zeichnungs-/Modell-/Dokumente-Ansicht gehören abgelegte Dateien dorthin
@@ -476,7 +506,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
 
       <!-- Übersicht: Kacheln -->
       <div v-if="!panel" class="max-w-6xl mx-auto p-3 sm:p-5">
-        <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+        <div class="grid sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-4">
           <button v-for="t in tiles" :key="t.id" class="card tile group" @click="openPanel(t.id)">
             <div class="flex items-center gap-2.5 mb-2">
               <span class="h-9 w-9 rounded-lg flex items-center justify-center shrink-0" :class="t.iconCls"><component :is="t.icon" class="h-5 w-5" /></span>
@@ -494,7 +524,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
           </button>
         </div>
         <p class="text-xs text-slate-400 mt-4 text-center">
-          Dateien einfach auf die Seite ziehen: Zeichnungen, Modelle und Fotos werden Anhänge, NC-Dateien werden als Programm übernommen.
+          Dateien einfach auf die Seite ziehen: Zeichnungen, Modelle und Fotos werden Anhänge, NC-Dateien werden als Programm übernommen, DeMeet-Messprogramme (*.amp) landen unter „Messprogramme“.
         </p>
       </div>
 
@@ -718,6 +748,11 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
             Noch kein Rüstplan. Rüstpläne werden im Programm angelegt (Reiter „Rüstplan“) – hier stehen sie dann für alle Arbeitsgänge zusammen.
           </div>
         </div>
+
+        <MeasurePrograms
+          v-else-if="panel === 'messprogramme'" ref="measureRef" :order-id="order.id" :programs="order.measure_programs"
+          @update="order.measure_programs = $event"
+        />
 
         <!-- Sonstige Dokumente -->
         <section v-else class="card">

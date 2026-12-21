@@ -162,6 +162,41 @@ export interface Material extends MaterialRef {
 
 export type MaterialData = Pick<Material, 'group' | 'number' | 'name' | 'aliases' | 'density'>;
 
+/** Aus der Datei gelesene Angaben (DeMeet: aus dem Manifest) – Programminhalt selbst ist verschlüsselt */
+export interface MeasureInfo {
+  format?: string;
+  software?: string;
+  /** ISO-Zeitstempel */
+  created?: string;
+  modified?: string;
+  save_path?: string;
+  release?: string;
+  modules?: number;
+  encrypted?: boolean;
+  files?: number;
+}
+
+export interface MeasureRevision {
+  id: number;
+  version: number;
+  filename: string;
+  size: number;
+  comment: string;
+  info: MeasureInfo;
+  uploaded_by: Profile | null;
+  created_at: string;
+}
+
+/** Programm für die Messmaschine (z. B. DeMeet *.amp) mit Versionen, neueste zuerst */
+export interface MeasureProgram {
+  id: number;
+  name: string;
+  description: string;
+  revisions: MeasureRevision[];
+  created_at: string;
+  updated_at: string;
+}
+
 export type SnippetGroup = 'start' | 'turning' | 'grooving' | 'drilling' | 'thread' | 'milling' | 'live' | 'end' | 'other';
 
 /** NC-Baustein; Platzhalter {Bezeichnung:Vorgabe} werden beim Einfügen abgefragt, {@wirkung} kommt aus der Code-Tabelle */
@@ -291,6 +326,7 @@ export interface Order extends OrderData {
   id: number;
   material_ref: MaterialRef | null;
   programs: ProgramSummary[];
+  measure_programs: MeasureProgram[];
   attachments: Attachment[];
   created_by: Profile | null;
   updated_by: Profile | null;

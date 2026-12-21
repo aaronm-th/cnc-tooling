@@ -1,7 +1,7 @@
 import axios from 'axios';
 import type { Sheet } from '../lib/mazatrol';
 import type {
-  Attachment, AttachmentKind, CatalogTool, CatalogToolData, Material, MaterialData, Snippet, SnippetData, ToolingSource, Machine, MachineData, Order, OrderData, OrderStatus, OrderSummary, Profile, Program,
+  Attachment, AttachmentKind, CatalogTool, CatalogToolData, Material, MaterialData, MeasureProgram, Snippet, SnippetData, ToolingSource, Machine, MachineData, Order, OrderData, OrderStatus, OrderSummary, Profile, Program,
   ProgramKind, ProgramMeta, Revision, RevisionSummary, Tool, ToolData,
 } from '../types';
 
@@ -166,6 +166,47 @@ export const apiService = {
   },
   attachmentUrl(id: number, download = false): string {
     return `/api/orders/attachments/${id}/file/${download ? '?download=1' : ''}`;
+  },
+
+  // --- Messprogramme ---
+  async createMeasureProgram(
+    orderId: number, file: File, profileId: number | null, opts: { name?: string; comment?: string } = {}, onProgress?: (fraction: number) => void,
+  ): Promise<MeasureProgram> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    if (profileId) form.append('profile_id', String(profileId));
+    if (opts.name) form.append('name', opts.name);
+    if (opts.comment) form.append('comment', opts.comment);
+    const res = await api.post(`/orders/${orderId}/measure-programs/`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (e) => onProgress?.(e.total ? e.loaded / e.total : 0),
+    });
+    return res.data;
+  },
+  async addMeasureRevision(
+    programId: number, file: File, profileId: number | null, comment: string, onProgress?: (fraction: number) => void,
+  ): Promise<MeasureProgram> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    if (profileId) form.append('profile_id', String(profileId));
+    if (comment) form.append('comment', comment);
+    const res = await api.post(`/orders/measure-programs/${programId}/revisions/`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (e) => onProgress?.(e.total ? e.loaded / e.total : 0),
+    });
+    return res.data;
+  },
+  async updateMeasureProgram(id: number, data: { name?: string; description?: string }): Promise<MeasureProgram> {
+    return (await api.patch(`/orders/measure-programs/${id}/`, data)).data;
+  },
+  async deleteMeasureProgram(id: number): Promise<void> {
+    await api.delete(`/orders/measure-programs/${id}/`);
+  },
+  async deleteMeasureRevision(id: number): Promise<MeasureProgram> {
+    return (await api.delete(`/orders/measure-revisions/${id}/`)).data;
+  },
+  measureFileUrl(revisionId: number): string {
+    return `/api/orders/measure-revisions/${revisionId}/file/`;
   },
 
   // --- Programme ---
