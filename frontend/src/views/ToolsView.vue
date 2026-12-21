@@ -108,7 +108,7 @@ async function remove(t: CatalogTool) {
           <span class="label">Art</span>
           <select v-model="edit.kind" class="input"><option v-for="(l, k) in TOOL_KINDS" :key="k" :value="k">{{ l }}</option></select>
         </label>
-        <label><span class="label">Ø (mm)</span><input v-model.number="edit.diameter" type="number" step="any" min="0" class="input" /></label>
+        <label><span class="label">{{ edit.kind === 'grooving' ? 'Breite (mm)' : 'Ø (mm)' }}</span><input v-model.number="edit.diameter" type="number" step="any" min="0" class="input" /></label>
         <label><span class="label">Schneidenradius</span><input v-model.number="edit.corner_radius" type="number" step="any" min="0" class="input" /></label>
         <label class="flex items-center gap-2 text-sm pt-4"><input v-model="edit.live" type="checkbox" class="h-4 w-4" /> angetrieben</label>
         <label class="col-span-2 lg:col-span-3"><span class="label">Halter / Platte</span><input v-model="edit.holder" class="input" maxlength="150" /></label>

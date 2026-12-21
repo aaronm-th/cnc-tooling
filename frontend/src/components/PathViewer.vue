@@ -8,6 +8,7 @@ import type { Stock } from '../types';
 import type { PartGeometry } from '../lib/step/placement';
 import { rasterizeSolid, type SolidView } from '../lib/step/raster';
 import { formatDuration } from '../utils';
+import { turnCutPolygons } from '../lib/gcode/turnCut';
 
 const props = defineProps<{
   toolpath: Toolpath | null;
@@ -557,28 +558,22 @@ function cutSegments(from: number, to: number) {
       const o = k * 6;
       // Fräsen/Bohren mit angetriebenem Werkzeug außerhalb der Drehmitte trägt nicht rotationssymmetrisch ab
       if (tp.flags[k] & SEGF_MILL && (Math.hypot(tp.pts[o], tp.pts[o + 1]) > 0.01 || Math.hypot(tp.pts[o + 3], tp.pts[o + 4]) > 0.01)) continue;
-      let za = tp.pts[o + 2], ra = tp.pts[o], zb = tp.pts[o + 5], rb = tp.pts[o + 3];
-      if (za > zb) { [za, zb] = [zb, za]; [ra, rb] = [rb, ra]; }
+      const za = tp.pts[o + 2], ra = tp.pts[o], zb = tp.pts[o + 5], rb = tp.pts[o + 3];
       const tool = toolOf(tp.tool[k]);
       const kind = tool?.kind ?? '';
-      const half = Math.max((tool?.corner_radius ?? 0.4), 0.2);
       if (kind === 'drill' || kind === 'tap' || (kind === 'mill' && Math.abs(ra) < 0.01 && Math.abs(rb) < 0.01)) {
         const r = Math.max((tool?.diameter ?? 4) / 2, 0.5);
-        path.rect(za, -r, zb - za, 2 * r);
-      } else if (kind === 'boring') {
-        // Innenbearbeitung: alles zwischen Achse und Schneide
-        for (const sg of [1, -1]) {
-          path.moveTo(za - half, sg * ra); path.lineTo(zb + half, sg * rb);
-          path.lineTo(zb + half, 0); path.lineTo(za - half, 0); path.closePath();
-        }
+        path.rect(Math.min(za, zb), -r, Math.abs(zb - za), 2 * r);
       } else {
-        for (const sg of [1, -1]) {
-          if (sg === 1) {
-            path.moveTo(za - half, ra); path.lineTo(za - half, BIG); path.lineTo(zb + half, BIG); path.lineTo(zb + half, rb);
-          } else {
-            path.moveTo(za - half, -ra); path.lineTo(zb + half, -rb); path.lineTo(zb + half, -BIG); path.lineTo(za - half, -BIG);
+        // Schneidenbreite: Stechwerkzeug nach Breite (Ø-Feld), sonst Eckenradius
+        const width = kind === 'grooving' && (tool?.diameter ?? 0) > 0
+          ? tool!.diameter
+          : Math.max(2 * (tool?.corner_radius ?? 0.4), 0.4);
+        for (const poly of turnCutPolygons(za, ra, zb, rb, width, kind === 'boring', BIG)) {
+          for (const sg of [1, -1]) {
+            poly.forEach(([z, r], i) => (i ? path.lineTo(z, sg * r) : path.moveTo(z, sg * r)));
+            path.closePath();
           }
-          path.closePath();
         }
       }
       if (++count >= 400) { c.fill(path); path = new Path2D(); count = 0; }

@@ -53,7 +53,7 @@ TOOLS = [
             'cutting_speed': 200, 'feed': 0.25}, 'Korrektur 11 für die Gegenspindel (T0111)'),
     (5, 5, {'name': 'Bohrer Ø5 VHM', 'kind': 'drill', 'diameter': 5, 'holder': 'Axial-Bohrkopf angetrieben',
             'cutting_speed': 50, 'feed': 0.08, 'live': True}, 'angetrieben, Ausspannlänge 25'),
-    (7, 7, {'name': 'Abstechmeißel 3 mm', 'kind': 'grooving', 'corner_radius': 0.2, 'holder': 'Abstechschwert 3 mm',
+    (7, 7, {'name': 'Abstechmeißel 3 mm', 'kind': 'grooving', 'diameter': 3, 'corner_radius': 0.2, 'holder': 'Abstechschwert 3 mm',
             'cutting_speed': 120, 'feed': 0.05}, 'Bezugsecke links (futterseitig)'),
     (9, 9, {'name': 'Bohrer Ø8 HSS', 'kind': 'drill', 'diameter': 8, 'holder': 'Bohrerhalter axial',
             'cutting_speed': 30, 'feed': 0.1}, 'nur Gegenspindel'),

@@ -289,7 +289,7 @@ function copyFrom(src: ToolingSource) {
         <span class="label">Art</span>
         <select v-model="edit.slot.kind" class="input"><option v-for="(l, k) in TOOL_KINDS" :key="k" :value="k">{{ l }}</option></select>
       </label>
-      <label><span class="label">Ø (mm)</span><input v-model.number="edit.slot.diameter" type="number" step="any" min="0" class="input" /></label>
+      <label><span class="label">{{ edit.slot.kind === 'grooving' ? 'Breite (mm)' : 'Ø (mm)' }}</span><input v-model.number="edit.slot.diameter" type="number" step="any" min="0" class="input" /></label>
       <label><span class="label">r (mm)</span><input v-model.number="edit.slot.corner_radius" type="number" step="any" min="0" class="input" /></label>
       <label class="col-span-2"><span class="label">Halter / Platte</span><input v-model="edit.slot.holder" class="input" maxlength="150" /></label>
       <label v-if="lathe" class="col-span-2 flex items-center gap-2 text-sm pt-4">
