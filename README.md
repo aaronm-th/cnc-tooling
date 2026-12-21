@@ -9,7 +9,9 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 
 - **Aufträge**: Auftragsnummer (fortlaufend je Jahr, z. B. 2026-001), Teil, Zeichnungsnr. + Index, Kunde, Bestellnr., Werkstoff,
   Stückzahl, Liefertermin (überfällige rot), Status *Offen → In Arbeit → Erledigt → Archiviert*, Suche (auch nach Programmnummer)
-  und Filter nach Maschine/Status, **Wiederholauftrag** mit einem Klick (Programme und Zeichnungen werden übernommen)
+  und Filter nach Maschine/Status, **Wiederholauftrag** mit einem Klick (Programme und Zeichnungen werden übernommen).
+  Die Auftragsseite ist eine Übersicht aus Kacheln (Auftragsdaten, Zeichnung, 3D-Modell, CNC-Programme, Rüstpläne,
+  Fotos & Dokumente) mit dem Wichtigsten je Bereich; ein Klick öffnet nur diesen Bereich
 - **Zeichnungen & Anhänge** je Auftrag: PDF-Zeichnungen, 3D-Modelle, Fotos der Aufspannung, Mazatrol-Sicherungen … per Drag & Drop
   (bis 100 MB je Datei). Die Zeichnung wird neben dem Auftrag, im G-Code-Editor (statt der Simulation) und neben dem
   Mazatrol-Blatt angezeigt; „In eigenem Fenster öffnen“ für den zweiten Bildschirm

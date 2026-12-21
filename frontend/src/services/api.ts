@@ -120,11 +120,13 @@ export const apiService = {
 
   // --- Anhänge ---
   async uploadAttachments(
-    orderId: number, files: File[], profileId: number | null, onProgress?: (fraction: number) => void,
+    orderId: number, files: File[], profileId: number | null, onProgress?: (fraction: number) => void, kind?: AttachmentKind,
   ): Promise<Attachment[]> {
     const form = new FormData();
     for (const f of files) form.append('files', f, f.name);
     if (profileId) form.append('profile_id', String(profileId));
+    // ohne Art: der Server rät aus der Dateiendung
+    if (kind) form.append('kind', kind);
     const res = await api.post(`/orders/${orderId}/attachments/`, form, {
       headers: { 'Content-Type': 'multipart/form-data' },
       onUploadProgress: (e) => onProgress?.(e.total ? e.loaded / e.total : 0),

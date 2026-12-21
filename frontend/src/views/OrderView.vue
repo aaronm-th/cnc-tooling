@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { onBeforeRouteLeave, useRouter } from 'vue-router';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import {
-  ArrowDown, ArrowLeft, ArrowUp, Copy, Download, Eye, FileCode2, FileSpreadsheet, FileUp, PanelRightOpen, Paperclip, Plus, Repeat2,
-  Save, Trash2, Upload, Wrench,
+  ArrowDown, ArrowLeft, ArrowUp, Box, ChevronRight, ClipboardList, Copy, Download, FileCode2, FileSpreadsheet, FileText, FileUp,
+  FolderOpen, LayoutGrid, PanelRightOpen, Plus, Repeat2, Save, Trash2, Upload, Wrench,
 } from 'lucide-vue-next';
 import { apiService, errorMessage } from '../services/api';
 import { loadMachines, loadMaterials, session } from '../stores/session';
 import type { Attachment, AttachmentKind, Order, OrderData, Program, ProgramKind, ProgramSummary } from '../types';
 import {
-  ATTACHMENT_KINDS, ORDER_STATUS, STATUS, dueState, formatDate, formatDateTime, formatSize, guessProgramInfo, isNcFile,
+  ORDER_STATUS, STATUS, dueState, formatDate, formatDateTime, guessProgramInfo, isNcFile,
   TOOL_KINDS, previewType, programNumber, programRoute, readTextFile,
 } from '../utils';
 import DrawingPane from '../components/DrawingPane.vue';
@@ -18,9 +18,11 @@ import MaterialInput from '../components/MaterialInput.vue';
 import { measureMissingVolumes } from '../lib/step/volumes';
 import NewProgramDialog from '../components/NewProgramDialog.vue';
 import ProfileBadge from '../components/ProfileBadge.vue';
+import AttachmentList from '../components/order/AttachmentList.vue';
 
 const props = defineProps<{ id: number }>();
 const router = useRouter();
+const route = useRoute();
 
 const order = ref<Order | null>(null);
 
@@ -51,13 +53,36 @@ const saveError = ref('');
 const uploadProgress = ref<number | null>(null);
 const dragOver = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
+/** Art für den nächsten Upload über den Knopf einer Kachel (undefined = aus der Dateiendung raten) */
+const uploadKind = ref<AttachmentKind | undefined>(undefined);
 const ncInput = ref<HTMLInputElement | null>(null);
 const newProgram = ref<null | { kind: ProgramKind; code?: string; number?: string; name?: string }>(null);
 const selectedDrawing = ref<number | null>(null);
-// Vorschau rechts (Zeichnung/Modell) – zuklappbar, die Wahl gilt auch für die nächsten Aufträge
+const selectedModel = ref<number | null>(null);
+
+// --- Kacheln: Übersicht, beim Klick die Detailansicht (?ansicht=… – „Zurück“ im Browser führt zur Übersicht)
+type Panel = 'daten' | 'zeichnung' | 'modell' | 'programme' | 'ruestplaene' | 'dokumente';
+const PANELS: Panel[] = ['daten', 'zeichnung', 'modell', 'programme', 'ruestplaene', 'dokumente'];
+const panel = computed<Panel | null>(() => (PANELS.includes(route.query.ansicht as Panel) ? (route.query.ansicht as Panel) : null));
+function openPanel(p: Panel | null) {
+  if (p === panel.value) return;
+  router.push({ query: p ? { ansicht: p } : {} });
+}
+
+// Anhänge nach Kachel: Zeichnungen, 3D-Modelle, alles andere
+const isModel = (a: Attachment) => a.kind === 'model' || (previewType(a) === 'model' && a.kind !== 'drawing');
+const byName = (a: Attachment, b: Attachment) => a.name.localeCompare(b.name);
+const drawings = computed(() => (order.value?.attachments ?? []).filter((a) => a.kind === 'drawing' && !isModel(a)).sort(byName));
+const models = computed(() => (order.value?.attachments ?? []).filter(isModel).sort(byName));
+const documents = computed(() => (order.value?.attachments ?? []).filter((a) => a.kind !== 'drawing' && !isModel(a))
+  .sort((a, b) => (a.kind === 'photo' ? 0 : 1) - (b.kind === 'photo' ? 0 : 1) || byName(a, b)));
+const panelFiles = computed(() => (panel.value === 'zeichnung' ? drawings.value : models.value));
+
+// Vorschau rechts neben den Auftragsdaten – zuklappbar, die Wahl gilt auch für die nächsten Aufträge
 const previewOpen = ref(localStorage.getItem('cnc_order_preview') !== '0');
 watch(previewOpen, (v) => localStorage.setItem('cnc_order_preview', v ? '1' : '0'));
 const wide = ref(window.matchMedia('(min-width: 1280px)').matches);
+const sideDrawing = computed(() => wide.value && previewOpen.value && drawings.value.some((a) => previewType(a)));
 
 // Volumen neuer/noch nie geöffneter 3D-Modelle im Hintergrund berechnen (fürs Gewicht in der Auftragsliste)
 watch(() => order.value?.attachments.map((a) => a.id).join(','), () => {
@@ -90,6 +115,70 @@ const modelWeightText = computed(() => {
 });
 const hasModelVolume = computed(() => order.value?.attachments.some((x) => x.volume) ?? false);
 const modelPending = computed(() => order.value?.attachments.some((x) => x.volume == null && previewType(x) === 'model') ?? false);
+
+interface Tile {
+  id: Panel; label: string; icon: unknown; iconCls: string;
+  /** Anzahl rechts oben (null = keine) */
+  count: number | null;
+  /** [Bezeichnung, Wert, Klasse] */
+  facts: [string, string, string?][];
+  empty: string;
+}
+const fmtDay = (d: string) => new Date(d + 'T00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const tiles = computed<Tile[]>(() => {
+  const o = order.value;
+  if (!o) return [];
+  const due = dueState(form.due_date, form.status);
+  const weight = form.weight_from_model ? modelWeightText.value : form.weight != null ? `${form.weight.toLocaleString('de-DE')} kg` : '';
+  const files = (list: Attachment[], n = 3): [string, string][] => list.slice(0, n).map((a, i) => [i ? '' : 'Dateien', a.name]);
+  const progs = o.programs;
+  const tooled = toolingPrograms.value;
+  return [
+    {
+      id: 'daten', label: 'Auftragsdaten', icon: ClipboardList, iconCls: 'bg-sky-50 text-sky-700', count: null, empty: '',
+      facts: ([
+        ['Kunde', [form.customer, form.customer_order && `Best. ${form.customer_order}`].filter(Boolean).join(' · ')],
+        ['Zeichnung', [form.part_number, form.drawing_index && `Ind. ${form.drawing_index}`].filter(Boolean).join(' ')],
+        ['Werkstoff', form.material],
+        ['Stückzahl', form.quantity ? `${form.quantity} Stk.` : ''],
+        ['Gewicht', weight ? `${weight} je Stück` : ''],
+        ['Termin', form.due_date ? fmtDay(form.due_date) : '', due === 'overdue' ? 'text-rose-700 font-semibold' : due === 'soon' ? 'text-amber-700 font-semibold' : ''],
+        ['Notizen', form.notes.split('\n')[0]],
+      ] as [string, string, string?][]).filter((f) => f[1]),
+    },
+    {
+      id: 'zeichnung', label: 'Zeichnung', icon: FileText, iconCls: 'bg-rose-50 text-rose-700', count: drawings.value.length,
+      facts: files(drawings.value), empty: 'Noch keine Zeichnung – technische Zeichnung (PDF) hochladen.',
+    },
+    {
+      id: 'modell', label: '3D-Modell', icon: Box, iconCls: 'bg-emerald-50 text-emerald-700', count: models.value.length,
+      facts: models.value.length ? [
+        ...files(models.value, 2),
+        ...(models.value.find((a) => a.volume) ? [['Volumen', `${(models.value.find((a) => a.volume)!.volume! / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} cm³`]] : []),
+        ...(modelWeightText.value ? [['Gewicht', `${modelWeightText.value} je Stück`]] : []),
+      ] as [string, string][] : [],
+      empty: 'Noch kein 3D-Modell – STEP-/IGES-Datei hochladen: Ansehen, Messen, Gewicht, Fertigteil in der Simulation.',
+    },
+    {
+      id: 'programme', label: 'CNC-Programme', icon: FileCode2, iconCls: 'bg-indigo-50 text-indigo-700', count: progs.length,
+      facts: progs.slice(0, 4).map((p) => [programNumber(p), `${p.name} · ${STATUS[p.status].label}`] as [string, string]),
+      empty: 'Noch kein Programm – NC-Programm oder Mazatrol-Einrichteblatt anlegen oder NC-Datei importieren.',
+    },
+    {
+      id: 'ruestplaene', label: 'Rüstpläne', icon: Wrench, iconCls: 'bg-amber-50 text-amber-700', count: tooled.length,
+      facts: tooled.length ? [
+        ['Werkzeuge', `${toolTotals.value.length} verschiedene`],
+        ...tooled.slice(0, 3).map((p) => [programNumber(p), `${p.tooling.length} Plätze · ${p.name}`] as [string, string]),
+        ...(progs.length > tooled.length ? [['Ohne Rüstplan', `${progs.length - tooled.length} Programm(e)`, 'text-amber-700']] : []),
+      ] as [string, string, string?][] : [],
+      empty: progs.length ? 'Die Programme haben noch keinen Rüstplan.' : 'Rüstpläne entstehen mit den Programmen.',
+    },
+    {
+      id: 'dokumente', label: 'Fotos & Dokumente', icon: FolderOpen, iconCls: 'bg-slate-100 text-slate-600', count: documents.value.length,
+      facts: files(documents.value), empty: 'Fotos der Aufspannung, Prüfprotokolle, Lieferscheine …',
+    },
+  ];
+});
 
 function applyOrder(o: Order, keepForm = false) {
   order.value = o;
@@ -216,7 +305,12 @@ async function importNc(file: File) {
 }
 
 // --- Anhänge
-async function upload(files: File[]) {
+function pickFiles(kind: AttachmentKind) {
+  uploadKind.value = kind;
+  fileInput.value?.click();
+}
+
+async function upload(files: File[], kind?: AttachmentKind) {
   if (!order.value || !files.length) return;
   const tooBig = files.find((f) => f.size > 100 * 1024 * 1024);
   if (tooBig) {
@@ -225,64 +319,52 @@ async function upload(files: File[]) {
   }
   uploadProgress.value = 0;
   try {
-    const added = await apiService.uploadAttachments(order.value.id, files, session.profileId, (f) => (uploadProgress.value = f));
+    // „Sonstiges“ über die Dokumente-Kachel: Bilder als Foto, der Rest als Sonstiges (eine PDF ist dort keine Zeichnung)
+    const groups: [File[], AttachmentKind | undefined][] = kind === 'other'
+      ? [[files.filter((f) => /\.(png|jpe?g|gif|webp|bmp|heic)$/i.test(f.name)), 'photo'], [files.filter((f) => !/\.(png|jpe?g|gif|webp|bmp|heic)$/i.test(f.name)), 'other']]
+      : [[files, kind]];
+    const added: Attachment[] = [];
+    for (const [list, k] of groups) {
+      if (list.length) added.push(...await apiService.uploadAttachments(order.value.id, list, session.profileId, (f) => (uploadProgress.value = f), k));
+    }
     order.value.attachments = [...order.value.attachments, ...added];
     const firstDrawing = added.find((a) => a.kind === 'drawing' && previewType(a));
     if (firstDrawing) selectedDrawing.value = firstDrawing.id;
+    const firstModel = added.find(isModel);
+    if (firstModel) selectedModel.value = firstModel.id;
   } catch (e) {
     alert(errorMessage(e));
   } finally {
     uploadProgress.value = null;
+    uploadKind.value = undefined;
   }
 }
 
-async function changeKind(a: Attachment, kind: AttachmentKind) {
-  try {
-    Object.assign(a, await apiService.updateAttachment(a.id, { kind }));
-  } catch (e) {
-    alert(errorMessage(e));
-  }
+function onRemoved(a: Attachment) {
+  if (order.value) order.value.attachments = order.value.attachments.filter((x) => x.id !== a.id);
 }
 
-async function changeDescription(a: Attachment, description: string) {
-  if (description === a.description) return;
-  try {
-    Object.assign(a, await apiService.updateAttachment(a.id, { description }));
-  } catch (e) {
-    alert(errorMessage(e));
-  }
-}
-
-async function removeAttachment(a: Attachment) {
-  if (!confirm(`Anhang „${a.name}“ löschen?`)) return;
-  try {
-    await apiService.deleteAttachment(a.id);
-    if (order.value) order.value.attachments = order.value.attachments.filter((x) => x.id !== a.id);
-  } catch (e) {
-    alert(errorMessage(e));
-  }
-}
-
+/** Anhang anzeigen: Zeichnungen und Modelle in ihrer Kachel, sonst im Browser */
 function showAttachment(a: Attachment) {
-  if (wide.value && previewType(a)) {
+  if (isModel(a)) {
+    selectedModel.value = a.id;
+    openPanel('modell');
+  } else if (a.kind === 'drawing' && previewType(a)) {
     selectedDrawing.value = a.id;
-    previewOpen.value = true;
+    openPanel('zeichnung');
+  } else {
+    window.open(apiService.attachmentUrl(a.id), '_blank');
   }
-  else if (previewType(a) === 'model') router.push({ name: 'model', params: { id: a.id }, query: { name: a.name } });
-  else window.open(apiService.attachmentUrl(a.id), '_blank');
 }
-
-const sortedAttachments = computed(() => {
-  const rank: Record<string, number> = { drawing: 0, model: 1, photo: 2, program: 3, other: 4 };
-  return [...(order.value?.attachments ?? [])].sort((a, b) => rank[a.kind] - rank[b.kind] || a.name.localeCompare(b.name));
-});
 
 function onDrop(e: DragEvent) {
   dragOver.value = false;
   const files = Array.from(e.dataTransfer?.files ?? []);
   const nc = files.filter(isNcFile);
   const other = files.filter((f) => !isNcFile(f));
-  if (other.length) upload(other);
+  // in der Zeichnungs-/Modell-/Dokumente-Ansicht gehören abgelegte Dateien dorthin
+  const kind = panel.value === 'zeichnung' ? 'drawing' : panel.value === 'modell' ? 'model' : panel.value === 'dokumente' ? 'other' : undefined;
+  if (other.length) upload(other, kind);
   if (nc.length) importNc(nc[0]);
 }
 
@@ -349,13 +431,144 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
       <p v-if="saveError" class="w-full text-xs text-rose-700">{{ saveError }}</p>
     </div>
 
-    <div class="flex-1 min-h-0 flex">
-      <div class="flex-1 min-w-0 overflow-auto">
-        <div class="max-w-5xl mx-auto p-3 sm:p-5 space-y-4">
-          <!-- Programme -->
+    <div class="flex-1 min-h-0 overflow-auto">
+      <input ref="fileInput" type="file" multiple class="hidden" @change="upload(Array.from(($event.target as HTMLInputElement).files ?? []), uploadKind); ($event.target as HTMLInputElement).value = ''" />
+      <div v-if="uploadProgress !== null" class="max-w-6xl mx-auto px-3 sm:px-5 pt-3 text-xs text-slate-600">
+        Lade hoch … {{ Math.round(uploadProgress * 100) }} %
+        <div class="h-1.5 bg-slate-100 rounded mt-1 overflow-hidden"><div class="h-full bg-sky-500 transition-all" :style="{ width: uploadProgress * 100 + '%' }"></div></div>
+      </div>
+
+      <!-- Übersicht: Kacheln -->
+      <div v-if="!panel" class="max-w-6xl mx-auto p-3 sm:p-5">
+        <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+          <button v-for="t in tiles" :key="t.id" class="card tile group" @click="openPanel(t.id)">
+            <div class="flex items-center gap-2.5 mb-2">
+              <span class="h-9 w-9 rounded-lg flex items-center justify-center shrink-0" :class="t.iconCls"><component :is="t.icon" class="h-5 w-5" /></span>
+              <span class="font-bold text-slate-900">{{ t.label }}</span>
+              <span v-if="t.count !== null" class="ml-auto text-xs font-bold rounded-full px-2 py-0.5" :class="t.count ? 'bg-slate-100 text-slate-700' : 'bg-slate-50 text-slate-400'">{{ t.count }}</span>
+              <ChevronRight class="h-4 w-4 text-slate-300 group-hover:text-sky-600 transition" :class="t.count === null ? 'ml-auto' : ''" />
+            </div>
+            <dl v-if="t.facts.length" class="text-sm space-y-0.5 min-w-0">
+              <div v-for="f in t.facts" :key="f[0]" class="flex gap-2 min-w-0">
+                <dt class="text-slate-400 shrink-0 w-24 truncate">{{ f[0] }}</dt>
+                <dd class="text-slate-700 truncate" :class="f[2]">{{ f[1] }}</dd>
+              </div>
+            </dl>
+            <p v-else class="text-sm text-slate-400">{{ t.empty }}</p>
+          </button>
+        </div>
+        <p class="text-xs text-slate-400 mt-4 text-center">
+          Dateien einfach auf die Seite ziehen: Zeichnungen, Modelle und Fotos werden Anhänge, NC-Dateien werden als Programm übernommen.
+        </p>
+      </div>
+
+      <!-- Detailansicht -->
+      <div v-else class="max-w-6xl mx-auto p-3 sm:p-5" :class="panel === 'zeichnung' || panel === 'modell' || (panel === 'daten' && sideDrawing) ? '!max-w-none' : ''">
+        <nav class="flex gap-1.5 overflow-x-auto pb-3 -mx-1 px-1">
+          <button class="tab-chip" title="Zurück zur Übersicht" @click="openPanel(null)"><LayoutGrid class="h-4 w-4" /> Übersicht</button>
+          <button v-for="t in tiles" :key="t.id" class="tab-chip" :class="{ active: panel === t.id }" @click="openPanel(t.id)">
+            <component :is="t.icon" class="h-4 w-4" /> {{ t.label }}
+            <span v-if="t.count" class="text-[10px] font-bold rounded-full px-1.5 bg-slate-200/70 text-slate-600">{{ t.count }}</span>
+          </button>
+        </nav>
+
+        <!-- Auftragsdaten -->
+        <div v-if="panel === 'daten'" class="flex gap-4 items-start">
+          <div class="flex-1 min-w-0">
+            <section class="card p-4">
+              <div class="flex items-center gap-2 mb-3">
+                <h2 class="font-bold mr-auto">Auftragsdaten</h2>
+                <button
+                  v-if="wide && drawings.length" class="btn-ghost !py-1 !text-xs" :title="sideDrawing ? 'Zeichnung ausblenden' : 'Zeichnung neben den Auftragsdaten zeigen – praktisch zum Abtippen'"
+                  @click="previewOpen = !previewOpen"
+                ><PanelRightOpen class="h-4 w-4" /> {{ sideDrawing ? 'Zeichnung ausblenden' : 'Zeichnung daneben' }}</button>
+              </div>
+              <form class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3" @submit.prevent="save">
+                <label><span class="label">Auftragsnummer</span><input v-model="form.number" class="input font-mono" maxlength="30" /></label>
+                <label class="lg:col-span-3"><span class="label">Bezeichnung / Teil *</span><input v-model="form.title" class="input" maxlength="150" required /></label>
+                <label><span class="label">Zeichnungsnr.</span><input v-model="form.part_number" class="input" maxlength="100" /></label>
+                <label><span class="label">Index</span><input v-model="form.drawing_index" class="input" maxlength="20" /></label>
+                <label><span class="label">Kunde</span><input v-model="form.customer" class="input" maxlength="100" /></label>
+                <label><span class="label">Bestellnr. Kunde</span><input v-model="form.customer_order" class="input" maxlength="100" /></label>
+                <div><label for="order-material" class="label">Werkstoff</label><MaterialInput id="order-material" v-model="form.material" v-model:material-id="form.material_id" /></div>
+                <label><span class="label">Stückzahl</span><input v-model.number="form.quantity" type="number" min="0" class="input" @change="form.quantity = typeof form.quantity === 'number' ? form.quantity : null" /></label>
+                <div>
+                  <label for="order-weight" class="label">Gewicht je Stück</label>
+                  <div class="relative">
+                    <input
+                      v-if="form.weight_from_model" id="order-weight" :value="modelWeightText" disabled class="input !bg-slate-50 !text-slate-600"
+                      :placeholder="modelPending ? 'wird berechnet …' : !hasModelVolume ? 'kein 3D-Modell' : 'Werkstoff wählen'" title="Volumen aus dem 3D-Modell × Dichte des Werkstoffs"
+                    />
+                    <template v-else>
+                      <input
+                        id="order-weight" v-model.number="form.weight" type="number" min="0" step="0.001" class="input pr-9"
+                        :placeholder="modelWeightText ? `Modell: ${modelWeightText}` : 'z. B. aus der Zeichnung'"
+                        @change="form.weight = typeof form.weight === 'number' ? form.weight : null"
+                      />
+                      <span class="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-400 pointer-events-none">kg</span>
+                    </template>
+                  </div>
+                  <label class="mt-1 flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+                    <input v-model="form.weight_from_model" type="checkbox" class="rounded border-slate-300" /> Gewicht aus 3D-Modell übernehmen
+                  </label>
+                </div>
+                <label>
+                  <span class="label">Liefertermin</span>
+                  <input
+                    v-model="form.due_date" type="date" class="input" @change="form.due_date = form.due_date || null"
+                    :class="{ '!border-rose-400 !text-rose-700': dueState(form.due_date, form.status) === 'overdue', '!border-amber-400': dueState(form.due_date, form.status) === 'soon' }"
+                  />
+                </label>
+                <div class="flex items-end">
+                  <button type="submit" class="btn-secondary w-full" :disabled="saving || !dirty"><Save class="h-4 w-4" /> Speichern</button>
+                </div>
+                <label class="sm:col-span-2 lg:col-span-4">
+                  <span class="label">Notizen (Spannmittel, Besonderheiten, Absprachen mit dem Kunden …)</span>
+                  <textarea v-model="form.notes" rows="3" class="input"></textarea>
+                </label>
+              </form>
+              <p class="text-[11px] text-slate-400 mt-2">
+                Angelegt von {{ order.created_by?.name ?? '–' }} am {{ formatDateTime(order.created_at) }}.
+                Zeichnungsnr., Kunde und Werkstoff stehen auch in den Programmvorlagen ({teilenummer}, {kunde}, {material}) und auf dem Rüstblatt.
+              </p>
+            </section>
+          </div>
+          <aside v-if="sideDrawing" class="w-[48%] shrink-0 h-[calc(100vh-12rem)] min-h-96 card overflow-hidden sticky top-0">
+            <DrawingPane v-model:selected="selectedDrawing" :attachments="drawings" :material="material" closable @close="previewOpen = false" />
+          </aside>
+        </div>
+
+        <!-- Zeichnung / 3D-Modell -->
+        <div v-else-if="panel === 'zeichnung' || panel === 'modell'" class="space-y-3">
           <section class="card">
             <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-slate-100">
-              <h2 class="font-bold mr-auto">Programme / Arbeitsgänge</h2>
+              <h2 class="font-bold mr-auto">{{ panel === 'zeichnung' ? 'Zeichnungen' : '3D-Modelle' }}</h2>
+              <span v-if="panel === 'modell' && modelWeightText" class="text-sm text-slate-600" :title="material ? `${material.label}, ${formatDensity(material.density)}` : ''">
+                Gewicht je Stück {{ modelWeightText }}
+              </span>
+              <button class="btn-secondary !py-1.5 !text-xs" :disabled="uploadProgress !== null" @click="pickFiles(panel === 'zeichnung' ? 'drawing' : 'model')">
+                <Upload class="h-4 w-4" /> {{ panel === 'zeichnung' ? 'Zeichnung hochladen' : 'Modell hochladen' }}
+              </button>
+            </div>
+            <AttachmentList
+              v-if="panelFiles.length" :attachments="panelFiles" :selected="panel === 'zeichnung' ? selectedDrawing : selectedModel" :extra="modelWeight"
+              @show="showAttachment" @removed="onRemoved"
+            />
+            <button v-else class="w-full px-4 py-8 text-sm text-slate-500 text-center cursor-pointer hover:bg-slate-50" @click="pickFiles(panel === 'zeichnung' ? 'drawing' : 'model')">
+              {{ panel === 'zeichnung' ? 'Noch keine Zeichnung. Technische Zeichnung (PDF oder Bild) hierher ziehen oder klicken.' : 'Noch kein 3D-Modell. STEP-/IGES-Datei hierher ziehen oder klicken.' }}
+            </button>
+          </section>
+          <div v-if="panelFiles.some((a) => previewType(a))" class="card overflow-hidden h-[calc(100vh-14rem)] min-h-96">
+            <DrawingPane v-if="panel === 'zeichnung'" v-model:selected="selectedDrawing" :attachments="drawings" :material="material" />
+            <DrawingPane v-else v-model:selected="selectedModel" :attachments="models" :material="material" />
+          </div>
+        </div>
+
+        <!-- Programme -->
+        <div v-else-if="panel === 'programme'">
+          <section class="card">
+            <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-slate-100">
+              <h2 class="font-bold mr-auto">CNC-Programme / Arbeitsgänge</h2>
               <input ref="ncInput" type="file" class="hidden" accept=".nc,.txt,.cnc,.tap,.mpf,.spf,.h,.iso,.ngc,.gcode,.anc,.min,.prg,.eia,*" @change="($event.target as HTMLInputElement).files?.[0] && importNc(($event.target as HTMLInputElement).files![0]); ($event.target as HTMLInputElement).value = ''" />
               <button class="btn-ghost !py-1.5 !text-xs" title="NC-Datei vom Rechner/USB-Stick übernehmen" @click="ncInput?.click()"><FileUp class="h-4 w-4" /> Importieren</button>
               <button class="btn-secondary !py-1.5 !text-xs" @click="newProgram = { kind: 'mazatrol' }"><FileSpreadsheet class="h-4 w-4 text-violet-600" /> Mazatrol-Blatt</button>
@@ -399,7 +612,10 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
             </p>
           </section>
 
-          <!-- Rüstpläne aller Arbeitsgänge -->
+        </div>
+
+        <!-- Rüstpläne -->
+        <div v-else-if="panel === 'ruestplaene'">
           <section v-if="toolingPrograms.length" class="card">
             <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-slate-100">
               <h2 class="font-bold mr-auto flex items-center gap-1.5"><Wrench class="h-4 w-4 text-slate-400" /> Rüstpläne</h2>
@@ -443,118 +659,26 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
               </tbody>
             </table>
           </section>
-
-          <!-- Zeichnungen & Anhänge -->
-          <section class="card">
-            <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-slate-100">
-              <h2 class="font-bold mr-auto flex items-center gap-1.5"><Paperclip class="h-4 w-4 text-slate-400" /> Zeichnungen &amp; Anhänge</h2>
-              <input ref="fileInput" type="file" multiple class="hidden" @change="upload(Array.from(($event.target as HTMLInputElement).files ?? [])); ($event.target as HTMLInputElement).value = ''" />
-              <button
-                v-if="wide && !previewOpen && order.attachments.some((a) => previewType(a))" class="btn-ghost !py-1.5 !text-xs"
-                title="Zeichnung bzw. Modell rechts neben dem Auftrag anzeigen" @click="previewOpen = true"
-              ><PanelRightOpen class="h-4 w-4" /> Vorschau einblenden</button>
-              <button class="btn-secondary !py-1.5 !text-xs" :disabled="uploadProgress !== null" @click="fileInput?.click()"><Upload class="h-4 w-4" /> Datei hochladen</button>
-            </div>
-            <div v-if="uploadProgress !== null" class="px-4 py-2 text-xs text-slate-600">
-              Lade hoch … {{ Math.round(uploadProgress * 100) }} %
-              <div class="h-1.5 bg-slate-100 rounded mt-1 overflow-hidden"><div class="h-full bg-sky-500 transition-all" :style="{ width: uploadProgress * 100 + '%' }"></div></div>
-            </div>
-            <ul v-if="sortedAttachments.length" class="divide-y divide-slate-100">
-              <li
-                v-for="a in sortedAttachments" :key="a.id" class="flex items-center gap-3 px-4 py-2 text-sm"
-                :class="wide && previewOpen && selectedDrawing === a.id ? 'bg-sky-50' : ''"
-              >
-                <button class="shrink-0 h-10 w-10 rounded border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center text-[10px] font-bold text-slate-500 uppercase cursor-pointer" :title="previewType(a) ? 'Anzeigen' : 'Öffnen'" @click="showAttachment(a)">
-                  <img v-if="previewType(a) === 'image'" :src="apiService.attachmentUrl(a.id)" alt="" loading="lazy" decoding="async" class="h-full w-full object-cover" />
-                  <template v-else>{{ a.extension.replace('.', '') || '?' }}</template>
-                </button>
-                <div class="min-w-0 flex-1">
-                  <button class="font-semibold text-slate-900 truncate max-w-full text-left hover:text-sky-700 cursor-pointer block" @click="showAttachment(a)">{{ a.name }}</button>
-                  <input
-                    :value="a.description" class="w-full text-xs text-slate-500 bg-transparent border-0 p-0 focus:ring-0 focus:outline-none placeholder:text-slate-300"
-                    placeholder="Beschreibung hinzufügen …" maxlength="200"
-                    @change="changeDescription(a, ($event.target as HTMLInputElement).value)" @keydown.enter="($event.target as HTMLInputElement).blur()"
-                  />
-                </div>
-                <select :value="a.kind" class="input !w-auto !py-1 !text-xs hidden sm:block" @change="changeKind(a, ($event.target as HTMLSelectElement).value as AttachmentKind)">
-                  <option v-for="(label, key) in ATTACHMENT_KINDS" :key="key" :value="key">{{ label }}</option>
-                </select>
-                <span
-                  v-if="modelWeight(a)" class="text-xs font-semibold text-slate-600 tabular-nums whitespace-nowrap hidden sm:block" :title="modelWeight(a)!.title"
-                >{{ modelWeight(a)!.text }}</span>
-                <span class="text-xs text-slate-400 tabular-nums w-16 text-right hidden md:block">{{ formatSize(a.size) }}</span>
-                <span class="hidden lg:inline-flex items-center gap-1 text-xs text-slate-500 w-24"><ProfileBadge :profile="a.uploaded_by" />{{ formatDate(a.created_at) }}</span>
-                <div class="whitespace-nowrap">
-                  <button v-if="previewType(a)" class="btn-ghost !p-1.5" title="Anzeigen" @click="showAttachment(a)"><Eye class="h-4 w-4" /></button>
-                  <a :href="apiService.attachmentUrl(a.id, true)" class="btn-ghost !p-1.5" title="Herunterladen"><Download class="h-4 w-4" /></a>
-                  <button class="btn-ghost !p-1.5 hover:!text-rose-600" title="Löschen" @click="removeAttachment(a)"><Trash2 class="h-4 w-4" /></button>
-                </div>
-              </li>
-            </ul>
-            <button v-else class="w-full px-4 py-6 text-sm text-slate-500 text-center cursor-pointer hover:bg-slate-50" @click="fileInput?.click()">
-              Technische Zeichnung (PDF), 3D-Modell, Fotos der Aufspannung … hierher ziehen oder klicken.
-            </button>
-          </section>
-
-          <!-- Auftragsdaten -->
-          <section class="card p-4">
-            <h2 class="font-bold mb-3">Auftragsdaten</h2>
-            <form class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3" @submit.prevent="save">
-              <label><span class="label">Auftragsnummer</span><input v-model="form.number" class="input font-mono" maxlength="30" /></label>
-              <label class="lg:col-span-3"><span class="label">Bezeichnung / Teil *</span><input v-model="form.title" class="input" maxlength="150" required /></label>
-              <label><span class="label">Zeichnungsnr.</span><input v-model="form.part_number" class="input" maxlength="100" /></label>
-              <label><span class="label">Index</span><input v-model="form.drawing_index" class="input" maxlength="20" /></label>
-              <label><span class="label">Kunde</span><input v-model="form.customer" class="input" maxlength="100" /></label>
-              <label><span class="label">Bestellnr. Kunde</span><input v-model="form.customer_order" class="input" maxlength="100" /></label>
-              <div><label for="order-material" class="label">Werkstoff</label><MaterialInput id="order-material" v-model="form.material" v-model:material-id="form.material_id" /></div>
-              <label><span class="label">Stückzahl</span><input v-model.number="form.quantity" type="number" min="0" class="input" @change="form.quantity = typeof form.quantity === 'number' ? form.quantity : null" /></label>
-              <div>
-                <label for="order-weight" class="label">Gewicht je Stück</label>
-                <div class="relative">
-                  <input
-                    v-if="form.weight_from_model" id="order-weight" :value="modelWeightText" disabled class="input !bg-slate-50 !text-slate-600"
-                    :placeholder="modelPending ? 'wird berechnet …' : !hasModelVolume ? 'kein 3D-Modell' : 'Werkstoff wählen'" title="Volumen aus dem 3D-Modell × Dichte des Werkstoffs"
-                  />
-                  <template v-else>
-                    <input
-                      id="order-weight" v-model.number="form.weight" type="number" min="0" step="0.001" class="input pr-9"
-                      :placeholder="modelWeightText ? `Modell: ${modelWeightText}` : 'z. B. aus der Zeichnung'"
-                      @change="form.weight = typeof form.weight === 'number' ? form.weight : null"
-                    />
-                    <span class="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-400 pointer-events-none">kg</span>
-                  </template>
-                </div>
-                <label class="mt-1 flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
-                  <input v-model="form.weight_from_model" type="checkbox" class="rounded border-slate-300" /> Gewicht aus 3D-Modell übernehmen
-                </label>
-              </div>
-              <label>
-                <span class="label">Liefertermin</span>
-                <input
-                  v-model="form.due_date" type="date" class="input" @change="form.due_date = form.due_date || null"
-                  :class="{ '!border-rose-400 !text-rose-700': dueState(form.due_date, form.status) === 'overdue', '!border-amber-400': dueState(form.due_date, form.status) === 'soon' }"
-                />
-              </label>
-              <div class="flex items-end">
-                <button type="submit" class="btn-secondary w-full" :disabled="saving || !dirty"><Save class="h-4 w-4" /> Speichern</button>
-              </div>
-              <label class="sm:col-span-2 lg:col-span-4">
-                <span class="label">Notizen (Spannmittel, Besonderheiten, Absprachen mit dem Kunden …)</span>
-                <textarea v-model="form.notes" rows="3" class="input"></textarea>
-              </label>
-            </form>
-            <p class="text-[11px] text-slate-400 mt-2">
-              Angelegt von {{ order.created_by?.name ?? '–' }} am {{ formatDateTime(order.created_at) }}.
-              Zeichnungsnr., Kunde und Werkstoff stehen auch in den Programmvorlagen ({teilenummer}, {kunde}, {material}) und auf dem Rüstblatt.
-            </p>
-          </section>
+          <div v-else class="card px-4 py-8 text-sm text-slate-500 text-center">
+            Noch kein Rüstplan. Rüstpläne werden im Programm angelegt (Reiter „Rüstplan“) – hier stehen sie dann für alle Arbeitsgänge zusammen.
+          </div>
         </div>
-      </div>
 
-      <!-- Zeichnungsvorschau (breite Bildschirme) -->
-      <aside v-if="wide && previewOpen && order.attachments.some((a) => previewType(a))" class="w-[44%] max-w-4xl shrink-0 border-l border-slate-200">
-        <DrawingPane v-model:selected="selectedDrawing" :attachments="order.attachments" :material="material" closable @close="previewOpen = false" />
-      </aside>
+        <!-- Sonstige Dokumente -->
+        <section v-else class="card">
+          <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-slate-100">
+            <h2 class="font-bold mr-auto">Fotos &amp; Dokumente</h2>
+            <button class="btn-secondary !py-1.5 !text-xs" :disabled="uploadProgress !== null" @click="pickFiles('other')"><Upload class="h-4 w-4" /> Datei hochladen</button>
+          </div>
+          <AttachmentList v-if="documents.length" :attachments="documents" @show="showAttachment" @removed="onRemoved" />
+          <button v-else class="w-full px-4 py-8 text-sm text-slate-500 text-center cursor-pointer hover:bg-slate-50" @click="pickFiles('other')">
+            Fotos der Aufspannung, Prüfprotokolle, Lieferscheine, Mazatrol-Sicherungen … hierher ziehen oder klicken.
+          </button>
+          <p class="px-4 py-2 text-[11px] text-slate-400 border-t border-slate-100">
+            Die Art eines Anhangs bestimmt die Kachel: „Zeichnung“ und „3D-/CAD-Modell“ haben eigene Kacheln, alles andere steht hier.
+          </p>
+        </section>
+      </div>
     </div>
 
     <div v-if="dragOver" class="fixed inset-4 z-40 border-4 border-dashed border-sky-500 rounded-2xl bg-sky-50/80 flex flex-col items-center justify-center text-sky-800 font-bold text-lg pointer-events-none">
@@ -569,3 +693,17 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
     />
   </div>
 </template>
+
+<style scoped>
+@reference "../index.css";
+.tile {
+  @apply flex flex-col justify-start w-full min-w-0 text-left p-4 cursor-pointer transition hover:border-sky-300 hover:shadow-md focus-visible:outline-2 focus-visible:outline-sky-500 min-h-36;
+}
+.tab-chip {
+  @apply shrink-0 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-600
+         cursor-pointer transition hover:text-slate-900 hover:border-slate-300 whitespace-nowrap;
+}
+.tab-chip.active {
+  @apply bg-slate-800 border-slate-800 text-white;
+}
+</style>

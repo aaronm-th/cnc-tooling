@@ -58,7 +58,9 @@ const featureList = computed(() => {
           mit Dichte sind schon angelegt. Eigene Werkstoffe (z. B. Handelsnamen) lassen sich ergänzen; unter „Weitere Bezeichnungen“
           eingetragene Namen (V2A, GG25, Ms58 …) findet die Suche im Auftrag ebenfalls.</li>
         <li><b>Auftrag anlegen</b>: Teil, Zeichnungsnummer, Kunde, Stückzahl, Termin – und die <b>technische Zeichnung</b> hochladen
-          (einfach die PDF auf die Auftragsliste oder in den Auftrag ziehen).</li>
+          (einfach die PDF auf die Auftragsliste oder in den Auftrag ziehen). Der Auftrag zeigt eine Übersicht aus Kacheln – Auftragsdaten,
+          Zeichnung, 3D-Modell, CNC-Programme, Rüstpläne, Fotos &amp; Dokumente; ein Klick auf eine Kachel zeigt nur diesen Teil.
+          Welche Kachel ein Anhang bekommt, bestimmt seine Art (Zeichnung, 3D-/CAD-Modell, sonst Fotos &amp; Dokumente).</li>
         <li><b>3D-Modelle ansehen und messen:</b> STEP-/IGES-Dateien (<code>.step .stp .iges .igs .brep</code>) am Auftrag öffnen sich in der 3D-Ansicht.
           Drehen mit der linken, Verschieben mit der rechten Maustaste, Mausrad zoomt; Doppelklick setzt den Drehpunkt.
           Werkzeuge: <b>Ø / Radius</b> – auf eine Bohrung, Welle, Fase, Rundung oder Kreiskante klicken (Kegel liefert den Winkel, Bögen den Radius,
