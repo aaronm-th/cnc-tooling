@@ -33,6 +33,9 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
   Eine Mazatrol-Datei erzeugt die App bewusst nicht (Binärformat von Mazak, je Generation verschieden)
 - **Editor** (CodeMirror 6): G-Code-Hervorhebung, Suchen/Ersetzen, Erklärung der G-/M-Codes beim Überfahren,
   Bausteine (Planen, G71/G70, Einstich, Gewinde G76, Bohrzyklen, Taschen …), Satznummern neu vergeben oder entfernen
+- **Bausteine** (eigene Seite): mitgelieferte und eigene Code-Stücke je Drehen/Fräsen/Maschine, mit Platzhaltern
+  `{Anfahren Ø:52.}`, die beim Einfügen abgefragt werden, und `{@live_tool_cw:M13}` für M-Codes aus der Code-Tabelle der Maschine;
+  im Editor markierte Zeilen lassen sich direkt als Baustein speichern
 - **Prüfung beim Tippen**: Syntaxfehler, unbekannte Codes, unpassende Kreisbögen, fehlender Vorschub/Spindel,
   G96 ohne Drehzahlbegrenzung, Koordinaten ohne Dezimalpunkt (Fanuc!), F mm/U vs. mm/min verwechselt, Werkzeuge, die im Rüstplan
   nicht belegt sind, Bohrer/Fräser ohne angetriebenen Halter, fehlendes Programmende …

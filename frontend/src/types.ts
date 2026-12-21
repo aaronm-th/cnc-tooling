@@ -162,6 +162,28 @@ export interface Material extends MaterialRef {
 
 export type MaterialData = Pick<Material, 'group' | 'number' | 'name' | 'aliases' | 'density'>;
 
+export type SnippetGroup = 'start' | 'turning' | 'grooving' | 'drilling' | 'thread' | 'milling' | 'live' | 'end' | 'other';
+
+/** NC-Baustein; Platzhalter {Bezeichnung:Vorgabe} werden beim Einfügen abgefragt, {@wirkung} kommt aus der Code-Tabelle */
+export interface Snippet {
+  id: number;
+  /** Schlüssel des Standardbausteins, leer bei eigenen */
+  key: string;
+  builtin: boolean;
+  name: string;
+  group: SnippetGroup;
+  /** '' = Drehen und Fräsen */
+  kind: '' | MachineKind;
+  machine_id: number | null;
+  needs_live: boolean;
+  description: string;
+  code: string;
+  position: number;
+  updated_at: string;
+}
+
+export type SnippetData = Pick<Snippet, 'name' | 'group' | 'kind' | 'machine_id' | 'needs_live' | 'description' | 'code'> & { position?: number };
+
 export interface OrderRef {
   id: number;
   number: string;

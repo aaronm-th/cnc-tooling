@@ -4,6 +4,9 @@ from machines.models import Machine
 from orders.models import Order
 from profiles.models import Profile
 
+from .snippets import GROUPS as SNIPPET_GROUPS
+from .snippets import KINDS as SNIPPET_KINDS
+
 
 def default_sheet():
     return {'units': []}
@@ -106,3 +109,34 @@ class Revision(models.Model):
         if self.sheet is not None:
             return len(self.sheet.get('units') or [])
         return self.code.count('\n') + 1 if self.code else 0
+
+
+class Snippet(models.Model):
+    """NC-Baustein zum Einfügen im Editor – Standardbausteine (key gesetzt) plus eigene der Werkstatt."""
+    GROUP_CHOICES = list(SNIPPET_GROUPS.items())
+    KIND_CHOICES = list(SNIPPET_KINDS.items())
+
+    key = models.CharField('Standard-Schlüssel', max_length=40, blank=True, db_index=True)
+    group = models.CharField('Gruppe', max_length=20, choices=GROUP_CHOICES, default='other')
+    kind = models.CharField('Maschinenart', max_length=10, choices=KIND_CHOICES, blank=True, default='')
+    machine = models.ForeignKey(Machine, on_delete=models.SET_NULL, null=True, blank=True, related_name='snippets',
+                                verbose_name='Nur für Maschine')
+    needs_live = models.BooleanField('Nur mit angetriebenen Werkzeugen / C-Achse', default=False)
+    name = models.CharField('Bezeichnung', max_length=100)
+    description = models.CharField('Beschreibung', max_length=300, blank=True)
+    code = models.TextField('Code')
+    position = models.IntegerField('Reihenfolge', default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['position', 'name']
+        verbose_name = 'Baustein'
+        verbose_name_plural = 'Bausteine'
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def builtin(self) -> bool:
+        return bool(self.key)

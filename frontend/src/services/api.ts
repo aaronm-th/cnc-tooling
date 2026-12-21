@@ -1,7 +1,7 @@
 import axios from 'axios';
 import type { Sheet } from '../lib/mazatrol';
 import type {
-  Attachment, AttachmentKind, CatalogTool, CatalogToolData, Material, MaterialData, ToolingSource, Machine, MachineData, Order, OrderData, OrderStatus, OrderSummary, Profile, Program,
+  Attachment, AttachmentKind, CatalogTool, CatalogToolData, Material, MaterialData, Snippet, SnippetData, ToolingSource, Machine, MachineData, Order, OrderData, OrderStatus, OrderSummary, Profile, Program,
   ProgramKind, ProgramMeta, Revision, RevisionSummary, Tool, ToolData,
 } from '../types';
 
@@ -79,6 +79,25 @@ export const apiService = {
   },
   async restoreMaterials(): Promise<Material[]> {
     return (await api.post('/materials/restore/', {})).data;
+  },
+  // --- Bausteine ---
+  async getSnippets(): Promise<Snippet[]> {
+    return (await api.get('/snippets/')).data;
+  },
+  async createSnippet(data: SnippetData): Promise<Snippet> {
+    return (await api.post('/snippets/', data)).data;
+  },
+  async updateSnippet(id: number, data: SnippetData): Promise<Snippet> {
+    return (await api.put(`/snippets/${id}/`, data)).data;
+  },
+  async deleteSnippet(id: number): Promise<void> {
+    await api.delete(`/snippets/${id}/`);
+  },
+  async restoreSnippets(): Promise<Snippet[]> {
+    return (await api.post('/snippets/restore/', {})).data;
+  },
+  async resetSnippet(id: number): Promise<Snippet> {
+    return (await api.post(`/snippets/${id}/reset/`, {})).data;
   },
   async toolingSources(params: { q?: string; machine_id?: number | null; exclude?: number } = {}): Promise<ToolingSource[]> {
     const p: Record<string, string | number> = {};

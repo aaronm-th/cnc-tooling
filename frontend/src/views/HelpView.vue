@@ -96,6 +96,25 @@ const featureList = computed(() => {
     </section>
 
     <section class="card p-5 text-sm text-slate-700 space-y-2">
+      <h2 class="font-bold text-base text-slate-900">Bausteine</h2>
+      <p>
+        Bausteine sind fertige Code-Stücke, die im Editor über „Baustein“ hinter der Cursorzeile eingefügt werden. Das Menü zeigt nur,
+        was zur Maschine passt (Drehen/Fräsen, Maschine, angetriebene Werkzeuge) und lässt sich durchsuchen.
+        Unter <RouterLink to="/bausteine" class="text-sky-700 hover:underline">Bausteine</RouterLink> lassen sich die mitgelieferten ändern und eigene anlegen;
+        schneller geht es im Editor: Zeilen markieren → „Baustein“ → „Markierung als Baustein speichern“.
+      </p>
+      <ul class="list-disc pl-5 space-y-1">
+        <li><code class="bg-slate-100 px-1 rounded">{Anfahren Ø:52.}</code> ist ein Platzhalter: Beim Einfügen fragt ein Fenster den Wert ab, „52.“ ist die Vorgabe.
+          Gleiche Bezeichnung heißt gleicher Wert. Hat die Vorgabe einen Dezimalpunkt, bekommt eine eingegebene ganze Zahl ihn auch (52 → 52.).</li>
+        <li>Platzhalter mit Werkzeug (Vorgabe wie <code class="bg-slate-100 px-1 rounded">T0202</code>) schlagen die Werkzeuge aus dem Rüstplan vor;
+          ein Platzhalter „Bezeichnung“ wird dann mit dem Werkzeugnamen gefüllt.</li>
+        <li><code class="bg-slate-100 px-1 rounded">{@live_tool_cw:M13}</code> setzt den Code aus der Code-Tabelle der Maschine ein (hier: angetriebenes Werkzeug Rechtslauf),
+          sonst den Ersatz nach dem Doppelpunkt. Bleibt die Zeile dadurch leer, fällt sie weg.</li>
+        <li>Gelöschte Standardbausteine holt „Standard wiederherstellen“ zurück, geänderte setzt der Pfeil am Baustein zurück.</li>
+      </ul>
+    </section>
+
+    <section class="card p-5 text-sm text-slate-700 space-y-2">
       <h2 class="font-bold text-base text-slate-900">Mazatrol-Einrichteblatt</h2>
       <p>
         Mazatrol-Programme sind an der Maschine in Einheiten aufgebaut (MATERIAL, BAR, CPY, THREAD … bzw. COMMON, WPC, POCKET, DRILLING …),

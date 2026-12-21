@@ -94,10 +94,13 @@ test('C-Achse ohne Einschalt-Code wird gemeldet', () => {
 });
 
 test('Bausteine für angetriebene Werkzeuge laufen ohne Meldung', async () => {
-  const { liveToolSnippets, LATHE_SNIPPETS } = await import('./textTools.ts');
+  const { fillSnippet } = await import('./snippets.ts');
+  const { readFileSync } = await import('node:fs');
+  const std = JSON.parse(readFileSync(new URL('../../../../backend/programs/standard_snippets.json', import.meta.url), 'utf-8')) as { key: string; group: string; code: string }[];
+  const live = std.filter((s) => s.group === 'live');
+  const end = std.find((s) => s.key === 'lathe_end')!;
   for (const table of [codes, CODE_PRESETS.find((p) => p.id === 'mazak_eia')!.codes('A')]) {
-    const sn = liveToolSnippets(table);
-    const src = ['G97 S500 M03', ...sn.map((s) => s.code), LATHE_SNIPPETS[LATHE_SNIPPETS.length - 1].code].join('\n');
+    const src = ['G97 S500 M03', ...live.map((s) => fillSnippet(s.code, {}, table)), fillSnippet(end.code, {}, table)].join('\n');
     const tp = interpret(src, { ...opt, codes: table });
     assert.deepEqual(msgs(tp), []);
     assert.equal(tp.hasMill, true);
