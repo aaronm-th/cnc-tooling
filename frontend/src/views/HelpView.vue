@@ -90,7 +90,7 @@ const featureList = computed(() => {
           passt ein Werkzeug aus dem Bestand, wird es vorgeschlagen. „Kopieren von …“ übernimmt den Plan eines ähnlichen Teils.
           Die Prüfung warnt bei nicht belegten Plätzen und bei angetriebenen Werkzeugen ohne angetriebenen Halter; Art und Ø steuern die Abtragsdarstellung (bei Stechwerkzeugen gilt das Feld als Schneidenbreite, Bezugspunkt ist die teileseitige Ecke, die Schneide reicht also Richtung Futter).</li>
         <li><b>Verfahrwege prüfen:</b> Simulation abspielen oder Satz für Satz durchgehen; ein Klick auf eine Bahn springt zur Zeile im Code.</li>
-        <li><b>Freigeben &amp; übertragen:</b> Status auf „Freigegeben“ setzen, Datei herunterladen (USB-Stick/Netzlaufwerk) und Rüstblatt drucken.</li>
+        <li><b>Freigeben &amp; übertragen:</b> Status auf „Freigegeben“ setzen, Datei herunterladen (USB-Stick/Netzlaufwerk) und Rüstblatt drucken – im Programm über „Mehr“ oder im Auftrag unter „Rüstpläne“ für einzelne oder alle Programme auf einmal (je Programm eine Seite); dort lässt sich auch die Werkzeugliste gesamt drucken.</li>
         <li><b>Wiederholauftrag:</b> Kommt das Teil wieder, im alten Auftrag auf „Wiederholauftrag“ klicken – Programme mit Rüstplan und Zeichnungen werden übernommen.</li>
       </ol>
     </section>

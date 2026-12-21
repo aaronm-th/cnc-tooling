@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import {
   ArrowDown, ArrowLeft, ArrowUp, Box, ChevronRight, ClipboardList, Copy, Download, FileCode2, FileSpreadsheet, FileText, FileUp,
-  FolderOpen, LayoutGrid, PanelRightOpen, Plus, Repeat2, Save, Trash2, Upload, Wrench,
+  FolderOpen, LayoutGrid, PanelRightOpen, Plus, Printer, Repeat2, Save, Trash2, Upload, Wrench,
 } from 'lucide-vue-next';
 import { apiService, errorMessage } from '../services/api';
 import { loadMachines, loadMaterials, session } from '../stores/session';
 import type { Attachment, AttachmentKind, Order, OrderData, Program, ProgramKind, ProgramSummary } from '../types';
 import {
   ORDER_STATUS, STATUS, dueState, formatDate, formatDateTime, guessProgramInfo, isNcFile,
-  TOOL_KINDS, previewType, programNumber, programRoute, readTextFile,
+  TOOL_KINDS, previewType, programNumber, programRoute, readTextFile, toolKindSize, toolSize,
 } from '../utils';
 import DrawingPane from '../components/DrawingPane.vue';
 import { formatDensity, formatWeight, weightGrams } from '../lib/step/material';
@@ -19,6 +19,9 @@ import { measureMissingVolumes } from '../lib/step/volumes';
 import NewProgramDialog from '../components/NewProgramDialog.vue';
 import ProfileBadge from '../components/ProfileBadge.vue';
 import AttachmentList from '../components/order/AttachmentList.vue';
+import SetupSheet from '../components/SetupSheet.vue';
+import { interpretOptions } from '../lib/gcode/options';
+import type { Toolpath } from '../lib/gcode/types';
 
 const props = defineProps<{ id: number }>();
 const router = useRouter();
@@ -42,6 +45,39 @@ const toolTotals = computed(() => {
   }
   return [...map.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.diameter - b.diameter || a.name.localeCompare(b.name));
 });
+
+// --- Rüstpläne drucken: dasselbe Rüstblatt wie im Programm (mit Laufzeit und „ab Zeile“), je Programm eine Seite
+const printJob = ref<null | { sheets: { program: Program; toolpath: Toolpath | null }[]; toolList: boolean }>(null);
+const printBusy = ref(false);
+const printError = ref('');
+async function printTooling(programs: ProgramSummary[], toolList = false) {
+  if (printBusy.value) return;
+  printBusy.value = true;
+  printError.value = '';
+  try {
+    await loadMachines();
+    const { interpret } = await import('../lib/gcode/interpreter');
+    const sheets = [];
+    for (const summary of programs) {
+      const program = await apiService.getProgram(summary.id);
+      const machine = session.machines.find((m) => m.id === program.machine?.id) ?? null;
+      const toolpath = program.kind === 'nc' && program.code.trim()
+        ? interpret(program.code, interpretOptions(program.stock, machine, program.tooling))
+        : null;
+      sheets.push({ program, toolpath });
+    }
+    printJob.value = { sheets, toolList };
+    await nextTick();
+    window.print();
+  } catch (e) {
+    printError.value = errorMessage(e);
+  } finally {
+    printJob.value = null;
+    printBusy.value = false;
+  }
+}
+const machineOf = (p: Program) => session.machines.find((m) => m.id === p.machine?.id) ?? null;
+
 const loadError = ref('');
 const form = reactive<OrderData>({
   number: '', title: '', customer: '', customer_order: '', part_number: '', drawing_index: '', material: '', material_id: null,
@@ -404,7 +440,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
   </div>
   <div v-else-if="!order" class="p-8 text-center text-slate-400">Lade Auftrag …</div>
 
-  <div v-else class="h-full flex flex-col" @dragover.prevent="dragOver = true" @dragleave.self="dragOver = false" @drop.prevent="onDrop">
+  <div v-else class="h-full flex flex-col" :class="{ 'print:hidden': printJob }" @dragover.prevent="dragOver = true" @dragleave.self="dragOver = false" @drop.prevent="onDrop">
     <!-- Kopfzeile -->
     <div class="shrink-0 bg-white border-b border-slate-200 px-3 py-2 flex flex-wrap items-center gap-2">
       <RouterLink to="/" class="btn-ghost !p-1.5" title="Zur Auftragsliste"><ArrowLeft class="h-4 w-4" /></RouterLink>
@@ -623,13 +659,31 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
                 <button class="px-2.5 py-1" :class="toolingView === 'programs' ? 'bg-slate-800 text-white' : 'hover:bg-slate-50'" @click="toolingView = 'programs'">je Programm</button>
                 <button class="px-2.5 py-1 border-l border-slate-200" :class="toolingView === 'tools' ? 'bg-slate-800 text-white' : 'hover:bg-slate-50'" @click="toolingView = 'tools'">Werkzeugliste gesamt</button>
               </div>
+              <button v-if="toolingView === 'programs'" class="btn-secondary !py-1.5 !text-xs" :disabled="printBusy"
+                :title="toolingPrograms.length > 1 ? 'Alle Rüstblätter drucken, je Programm eine Seite' : 'Rüstblatt drucken'" @click="printTooling(toolingPrograms)">
+                <Printer class="h-4 w-4" /> {{ printBusy ? 'Bereite vor …' : toolingPrograms.length > 1 ? `Alle drucken (${toolingPrograms.length})` : 'Drucken' }}
+              </button>
+              <button v-else class="btn-secondary !py-1.5 !text-xs" :disabled="printBusy" title="Werkzeugliste aller Programme drucken" @click="printTooling([], true)">
+                <Printer class="h-4 w-4" /> Werkzeugliste drucken
+              </button>
             </div>
+            <p v-if="printError" class="px-4 py-2 text-sm text-rose-700 border-b border-slate-100">{{ printError }}</p>
             <div v-if="toolingView === 'programs'" class="grid md:grid-cols-2 gap-x-6 gap-y-4 p-4">
-              <div v-for="p in toolingPrograms" :key="p.id">
-                <button class="font-semibold text-sm text-slate-800 hover:text-sky-700 mb-1 text-left" @click="openProgram(p)">
-                  <span class="font-mono">{{ programNumber(p) }}</span> {{ p.name }}
-                  <span v-if="p.machine" class="font-normal text-slate-500">· {{ p.machine.name }}</span>
-                </button>
+              <div v-for="p in toolingPrograms" :key="p.id" class="border border-slate-200 rounded-lg overflow-hidden">
+                <div class="flex items-start gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200">
+                  <button class="min-w-0 flex-1 text-left group" title="Programm öffnen" @click="openProgram(p)">
+                    <div class="text-[10px] uppercase tracking-wide font-semibold text-slate-400">Rüstplan für {{ p.kind === 'mazatrol' ? 'Mazatrol-Programm' : 'NC-Programm' }}</div>
+                    <div class="font-semibold text-sm text-slate-800 group-hover:text-sky-700 truncate">
+                      <span class="font-mono">{{ programNumber(p) }}</span> {{ p.name }}
+                    </div>
+                    <div class="text-[11px] text-slate-500 flex items-center gap-1 flex-wrap">
+                      <template v-if="p.machine"><span class="h-2 w-2 rounded-full" :style="{ backgroundColor: p.machine.color }"></span>{{ p.machine.name }} ·</template>
+                      v{{ p.version }} · {{ STATUS[p.status].label }} · {{ p.tooling.length }} Werkzeug{{ p.tooling.length === 1 ? '' : 'e' }}
+                    </div>
+                  </button>
+                  <button class="btn-ghost !p-1.5" :disabled="printBusy" title="Dieses Rüstblatt drucken" @click="printTooling([p])"><Printer class="h-4 w-4" /></button>
+                </div>
+                <div class="px-3 py-1.5">
                 <table class="w-full text-xs">
                   <tbody>
                     <tr v-for="s in p.tooling" :key="s.number" class="border-t border-slate-100">
@@ -637,12 +691,13 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
                       <td>
                         {{ s.name || '–' }}
                         <span v-if="s.live && p.machine?.kind !== 'mill'" class="text-violet-700">(angetr.)</span>
-                        {{ ' ' }}<span class="text-slate-500">{{ [s.diameter ? `Ø${s.diameter}` : '', s.corner_radius ? `r${s.corner_radius}` : ''].filter(Boolean).join(' ') }}</span>
+                        {{ ' ' }}<span class="text-slate-500">{{ toolSize(s) }}</span>
                       </td>
                       <td class="text-slate-500">{{ s.notes }}</td>
                     </tr>
                   </tbody>
                 </table>
+                </div>
               </div>
             </div>
             <table v-else class="w-full text-sm">
@@ -652,7 +707,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
               <tbody>
                 <tr v-for="t in toolTotals" :key="t.key" class="border-t border-slate-100">
                   <td class="px-4 py-1">{{ t.name || '–' }}<span v-if="t.live" class="text-violet-700 text-xs"> (angetrieben)</span></td>
-                  <td class="px-2 text-slate-600 text-xs">{{ [TOOL_KINDS[t.kind] && t.kind !== 'other' ? TOOL_KINDS[t.kind] : '', t.diameter ? `Ø${t.diameter}` : '', t.corner_radius ? `r${t.corner_radius}` : ''].filter(Boolean).join(' ') }}</td>
+                  <td class="px-2 text-slate-600 text-xs">{{ toolKindSize(t) }}</td>
                   <td class="px-2 text-slate-600 text-xs">{{ t.holder }}</td>
                   <td class="px-2 text-xs font-mono">{{ t.uses.join(', ') }}</td>
                 </tr>
@@ -691,6 +746,37 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
       :initial-number="newProgram.number" :initial-name="newProgram.name"
       @close="newProgram = null" @created="onProgramCreated"
     />
+  </div>
+
+  <!-- Druck: Rüstblätter bzw. Werkzeugliste (nur beim Drucken sichtbar) -->
+  <div v-if="printJob && order" class="hidden print:block">
+    <div v-for="(sh, i) in printJob.sheets" :key="sh.program.id" :style="i ? { breakBefore: 'page' } : {}">
+      <SetupSheet :program="sh.program" :code="sh.program.code" :machine="machineOf(sh.program)" :toolpath="sh.toolpath" :with-code="false" />
+    </div>
+    <div v-if="printJob.toolList" class="text-[11pt] text-black">
+      <div class="flex justify-between items-start border-b-2 border-black pb-2 mb-3">
+        <div>
+          <div class="text-[9pt] uppercase tracking-wide">Werkzeugliste</div>
+          <div class="text-xl font-bold">Auftrag {{ order.number }} – {{ order.title }}</div>
+        </div>
+        <div class="text-right text-[9pt]">
+          {{ [order.part_number, order.material].filter(Boolean).join(' · ') }}<br />Gedruckt {{ formatDateTime(new Date().toISOString()) }}
+        </div>
+      </div>
+      <p class="text-[10pt] mb-2">Programme: {{ toolingPrograms.map((p) => `${programNumber(p)} ${p.name}${p.machine ? ` (${p.machine.name})` : ''}`).join(' · ') }}</p>
+      <table class="w-full text-[10pt]">
+        <thead><tr class="text-left"><th>Werkzeug</th><th>Art / Maße</th><th>Halter / Platte</th><th>Programm / Platz</th><th class="w-8 text-center">✓</th></tr></thead>
+        <tbody>
+          <tr v-for="t in toolTotals" :key="t.key" class="border-t border-gray-300 align-top">
+            <td>{{ t.name || '–' }}<b v-if="t.live"> (angetrieben)</b></td>
+            <td>{{ toolKindSize(t) }}</td>
+            <td>{{ t.holder }}</td>
+            <td class="font-mono">{{ t.uses.join(', ') }}</td>
+            <td class="text-center"><span class="inline-block w-3.5 h-3.5 border border-black mt-0.5"></span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </div>
 </template>
 

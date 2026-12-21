@@ -9,9 +9,10 @@ import DrawingPane from '../components/DrawingPane.vue';
 import { apiService, errorMessage, isConflict } from '../services/api';
 import { loadMachines, loadSnippets, session } from '../stores/session';
 import type { Program, ProgramMeta, Snippet, SnippetData } from '../types';
-import { STATUS, TOOL_KINDS, formatDateTime, formatDay, formatDuration, previewType } from '../utils';
+import { STATUS, TOOL_KINDS, formatDateTime, formatDay, formatDuration, previewType, toolKindSize } from '../utils';
 import { useToolpath } from '../lib/gcode/useToolpath';
-import { SEG_FEED, type InterpretOptions } from '../lib/gcode/types';
+import { SEG_FEED } from '../lib/gcode/types';
+import { interpretOptions } from '../lib/gcode/options';
 import { removeNumbers, renumber, upperCase } from '../lib/gcode/textTools';
 import { SNIPPET_GROUPS, fillSnippet, placeholders, searchSnippets, snippetsFor } from '../lib/gcode/snippets';
 import SnippetForm from '../components/SnippetForm.vue';
@@ -89,27 +90,7 @@ const machineDefs = computed(() => ({ codes: machine.value?.codes ?? [], axes: m
 const dirty = computed(() => code.value !== saved.value.code || JSON.stringify(meta) !== saved.value.meta);
 
 // --- Simulation
-const options = computed<(InterpretOptions & { home: [number, number, number] }) | null>(() => {
-  if (!program.value) return null;
-  const m = machine.value;
-  const s = meta.stock;
-  const lathe = kind.value === 'lathe';
-  return {
-    kind: kind.value,
-    diameterMode: m ? m.diameter_mode : lathe,
-    latheSystem: m?.lathe_system ?? 'A',
-    decimalPointCheck: m ? m.decimal_point_check : true,
-    rapidRate: m?.rapid_rate ?? 10000,
-    maxRpm: m?.max_rpm ?? 4000,
-    // Rüstplan des Programms – nicht die Grundbelegung der Maschine
-    tools: (meta.tooling ?? []).map((t) => ({ number: t.number, name: t.name, kind: t.kind, diameter: t.diameter, corner_radius: t.corner_radius, live: t.live })),
-    axes: m?.axes ?? [],
-    codes: m?.codes ?? [],
-    subMirror: m?.features?.sub_z_mirror ?? true,
-    // Startpunkt (Werkzeugwechselposition) sinnvoll neben das Rohteil legen
-    home: lathe ? [Math.max(s.d / 2 + 40, 50), 0, (s.f || 0) + 80] : [s.x0 + s.w / 2, s.y0 + s.h / 2, 100],
-  };
-});
+const options = computed(() => (program.value ? interpretOptions(meta.stock, machine.value, meta.tooling ?? []) : null));
 const { toolpath, busy } = useToolpath(code, options);
 
 // --- 3D-Modell des Auftrags als Fertigteil in der Simulation
@@ -634,7 +615,7 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
                   <tr v-for="t in toolpath?.tools ?? []" :key="t.number" class="border-t border-slate-100 hover:bg-slate-50 cursor-pointer" @click="editor?.gotoLine(t.firstLine)">
                     <td class="py-1 font-mono font-bold">T{{ String(t.number).padStart(2, '0') }}</td>
                     <td :class="t.known ? '' : 'text-amber-700'">{{ t.name || (t.known ? '–' : 'nicht im Rüstplan') }}</td>
-                    <td class="hidden sm:table-cell text-slate-500">{{ TOOL_KINDS[t.kind] ?? '' }}{{ t.diameter ? ` Ø${t.diameter}` : '' }}</td>
+                    <td class="hidden sm:table-cell text-slate-500">{{ toolKindSize({ kind: t.kind, diameter: t.diameter, corner_radius: 0 }) }}</td>
                     <td class="text-right tabular-nums">{{ t.firstLine + 1 }}</td>
                     <td class="text-right tabular-nums">{{ formatDuration(t.cutTime) }}</td>
                   </tr>

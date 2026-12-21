@@ -9,7 +9,7 @@ import type { ToolUse } from '../lib/gcode/types';
 import {
   applyTool, baseSlots, emptySlot, slotLabel, slotOffset, slotsFromProgram, suggestCatalog, toolCalls, unusedSlots,
 } from '../lib/tooling';
-import { TOOL_KINDS, formatDateTime, formatDuration } from '../utils';
+import { TOOL_KINDS, formatDateTime, formatDuration, toolKindSize } from '../utils';
 import CatalogSelect from './CatalogSelect.vue';
 import Modal from './Modal.vue';
 
@@ -38,7 +38,7 @@ function set(list: ToolSlot[]) {
 }
 
 function describe(s: ToolSlot) {
-  return [TOOL_KINDS[s.kind] && s.kind !== 'other' ? TOOL_KINDS[s.kind] : '', s.diameter ? `Ø${s.diameter}` : '', s.corner_radius ? `r${s.corner_radius}` : '', s.holder]
+  return [toolKindSize(s), s.holder]
     .filter(Boolean).join(' · ');
 }
 

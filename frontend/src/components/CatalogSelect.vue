@@ -2,7 +2,7 @@
 // Textfeld mit Auswahl aus dem Werkzeugbestand: Tippen sucht, Freitext bleibt erlaubt
 import { computed, ref } from 'vue';
 import type { CatalogTool } from '../types';
-import { TOOL_KINDS } from '../utils';
+import { TOOL_KINDS, toolSize } from '../utils';
 
 const props = defineProps<{ modelValue: string; catalog: CatalogTool[]; placeholder?: string; autofocus?: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [string]; pick: [CatalogTool] }>();
@@ -12,7 +12,7 @@ const active = ref(0);
 const typed = ref(false);
 
 function describe(t: CatalogTool) {
-  return [TOOL_KINDS[t.kind], t.diameter ? `Ø${t.diameter}` : '', t.corner_radius ? `r${t.corner_radius}` : '', t.holder, t.live ? 'angetrieben' : '']
+  return [TOOL_KINDS[t.kind], toolSize(t), t.holder, t.live ? 'angetrieben' : '']
     .filter(Boolean).join(' · ');
 }
 
