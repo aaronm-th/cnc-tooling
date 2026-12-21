@@ -21,6 +21,12 @@ sudo docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose
 
 Der Befehl legt nur Neues an. Gibt es schon einen Auftrag mit der Zeichnungsnr. DEMO-1001, passiert nichts. Eine vorhandene Maschine „Demo-Drehzentrum“ oder vorhandene Werkzeuge gleichen Namens werden verwendet und nicht geändert. Zum Entfernen den Auftrag in der App löschen, danach Maschine und Werkzeuge.
 
+Neu anlegen, z. B. nach einem Update des Beispiels: mit `--neu` wird der Beispielauftrag gelöscht und frisch angelegt, die vier Beispielwerkzeuge im Werkzeugbestand werden auf den Stand des Beispiels gebracht. Die Maschine bleibt, wie sie ist. Eigene Änderungen am Beispielauftrag gehen dabei verloren.
+
+```bash
+sudo docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml exec backend python manage.py beispiel_anlegen --neu
+```
+
 ## Von Hand eingeben
 
 Am besten in dieser Reihenfolge: 1. Maschine, 2. Werkzeuge, 3. Auftrag, 4. Programm.

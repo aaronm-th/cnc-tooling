@@ -63,15 +63,28 @@ TOOLS = [
 class Command(BaseCommand):
     help = 'Legt den Beispielauftrag „Flanschwelle“ mit Maschine, Werkzeugen, Zeichnung, 3D-Modell und Programm an.'
 
+    def add_arguments(self, parser):
+        parser.add_argument('--neu', action='store_true',
+                            help='Vorhandenen Beispielauftrag löschen und neu anlegen; Beispielwerkzeuge im Bestand '
+                                 'auf den Stand des Beispiels bringen (die Maschine bleibt, wie sie ist).')
+
     def handle(self, *args, **options):
+        self.renew = options['neu']
         existing = Order.objects.filter(part_number=PART_NUMBER).first()
-        if existing:
-            self.stdout.write(f'Beispielauftrag gibt es schon ({existing.number} {existing.title}) – nichts geändert.')
+        if existing and not self.renew:
+            self.stdout.write(f'Beispielauftrag gibt es schon ({existing.number} {existing.title}) – nichts geändert. '
+                              'Mit --neu wird er gelöscht und neu angelegt.')
             return
         missing = [n for n in [MACHINE_FILE, PROGRAM_FILE, *[f for f, _ in FILES]] if not (DATA / n).is_file()]
         if missing:
             raise CommandError(f'Dateien fehlen in {DATA}: {", ".join(missing)}')
         with transaction.atomic():
+            if self.renew:
+                for old in Order.objects.filter(part_number=PART_NUMBER):
+                    for attachment in old.attachments.all():
+                        attachment.delete()  # einzeln, damit die Dateien mit entfernt werden (Signal)
+                    old.delete()
+                    self.stdout.write(f'Alter Beispielauftrag {old.number} gelöscht.')
             machine = self.machine()
             catalog = self.catalog()
             order = self.order()
@@ -103,6 +116,11 @@ class Command(BaseCommand):
             if tool is None:
                 tool = CatalogTool.objects.create(**fields)
                 self.stdout.write(f'Werkzeug „{tool.name}“ angelegt.')
+            elif self.renew:
+                for key, value in fields.items():
+                    setattr(tool, key, value)
+                tool.save()
+                self.stdout.write(f'Werkzeug „{tool.name}“ aktualisiert.')
             out[number] = tool
         return out
 

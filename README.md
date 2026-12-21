@@ -129,6 +129,8 @@ Auftragsliste ziehen) → im Auftrag NC-Programme bzw. Mazatrol-Blätter anlegen
 Zum Ausprobieren oder Vorführen legt `python manage.py beispiel_anlegen` (im Backend-Container) einen fertigen Beispielauftrag an:
 Flanschwelle mit Zeichnung, STEP-Modell, Maschine mit Gegenspindel und NC-Programm, siehe
 [`backend/beispiel/flanschwelle/`](backend/beispiel/flanschwelle/ANLEITUNG.md).
+Gibt es ihn schon, ändert der Befehl nichts; `python manage.py beispiel_anlegen --neu` löscht den Beispielauftrag
+und legt ihn neu an (eigene Änderungen daran gehen verloren, die Beispielwerkzeuge im Bestand werden zurückgesetzt).
 
 Beim Update von einer Version ohne Aufträge legt die Migration für jedes bestehende Programm automatisch einen Auftrag an
 (mit Zeichnungsnr., Kunde und Werkstoff des Programms).
