@@ -27,7 +27,7 @@ const list = computed(() => searchSnippets(session.snippets.filter((s) => !kindF
 const grouped = computed(() => SNIPPET_GROUPS
   .map((g) => ({ ...g, items: list.value.filter((s) => s.group === g.id).sort((a, b) => a.position - b.position || a.name.localeCompare(b.name, 'de')) }))
   .filter((g) => g.items.length));
-const machineName = (id: number | null) => session.machines.find((m) => m.id === id)?.name ?? '';
+const machineNames = (ids: number[]) => ids.map((id) => session.machines.find((m) => m.id === id)?.name).filter(Boolean).join(', ');
 const kindLabel = (k: string) => SNIPPET_KINDS.find((x) => x.id === k)?.label ?? '';
 
 /** Platzhalter im Code hervorheben (für die Vorschau in der Liste) */
@@ -45,13 +45,13 @@ function highlight(code: string): { text: string; ph: boolean }[] {
 
 const edit = ref<(SnippetData & { id?: number }) | null>(null);
 function startNew() {
-  edit.value = { name: '', group: 'other', kind: kindFilter.value, machine_id: null, needs_live: false, description: '', code: '' };
+  edit.value = { name: '', group: 'other', kind: kindFilter.value, machine_ids: [], needs_live: false, description: '', code: '' };
 }
 function startEdit(s: Snippet) {
-  edit.value = { id: s.id, name: s.name, group: s.group, kind: s.kind, machine_id: s.machine_id, needs_live: s.needs_live, description: s.description, code: s.code };
+  edit.value = { id: s.id, name: s.name, group: s.group, kind: s.kind, machine_ids: [...s.machine_ids], needs_live: s.needs_live, description: s.description, code: s.code };
 }
 function startCopy(s: Snippet) {
-  edit.value = { name: `${s.name} (eigene)`.slice(0, 100), group: s.group, kind: s.kind, machine_id: s.machine_id, needs_live: s.needs_live, description: s.description, code: s.code };
+  edit.value = { name: `${s.name} (eigene)`.slice(0, 100), group: s.group, kind: s.kind, machine_ids: [...s.machine_ids], needs_live: s.needs_live, description: s.description, code: s.code };
 }
 async function remove(s: Snippet) {
   const hint = s.builtin ? '\nStandardbausteine lassen sich über „Standard wiederherstellen“ zurückholen.' : '';
@@ -103,7 +103,9 @@ async function restore() {
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="font-semibold text-slate-800">{{ s.name }}</span>
             <span v-if="s.kind" class="chip !text-[10px]">{{ kindLabel(s.kind) }}</span>
-            <span v-if="s.machine_id" class="chip !text-[10px] bg-sky-50 border-sky-200 text-sky-700">nur {{ machineName(s.machine_id) }}</span>
+            <span v-if="s.machine_ids.length" class="chip !text-[10px] bg-sky-50 border-sky-200 text-sky-700" :title="machineNames(s.machine_ids)">
+              nur {{ s.machine_ids.length > 3 ? `${s.machine_ids.length} Maschinen` : machineNames(s.machine_ids) }}
+            </span>
             <span v-if="s.needs_live" class="chip !text-[10px] bg-violet-50 border-violet-200 text-violet-700">angetrieben / C-Achse</span>
             <span v-if="!s.builtin" class="chip !text-[10px] bg-emerald-50 border-emerald-200 text-emerald-700">eigener</span>
             <span v-if="placeholders(s.code).length" class="text-[11px] text-slate-400">{{ placeholders(s.code).length }} Platzhalter</span>

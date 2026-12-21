@@ -119,8 +119,8 @@ class Snippet(models.Model):
     key = models.CharField('Standard-Schlüssel', max_length=40, blank=True, db_index=True)
     group = models.CharField('Gruppe', max_length=20, choices=GROUP_CHOICES, default='other')
     kind = models.CharField('Maschinenart', max_length=10, choices=KIND_CHOICES, blank=True, default='')
-    machine = models.ForeignKey(Machine, on_delete=models.SET_NULL, null=True, blank=True, related_name='snippets',
-                                verbose_name='Nur für Maschine')
+    # leer = alle Maschinen (der passenden Art)
+    machines = models.ManyToManyField(Machine, blank=True, related_name='snippets', verbose_name='Nur für Maschinen')
     needs_live = models.BooleanField('Nur mit angetriebenen Werkzeugen / C-Achse', default=False)
     name = models.CharField('Bezeichnung', max_length=100)
     description = models.CharField('Beschreibung', max_length=300, blank=True)

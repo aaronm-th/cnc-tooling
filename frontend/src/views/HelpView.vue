@@ -99,7 +99,8 @@ const featureList = computed(() => {
       <h2 class="font-bold text-base text-slate-900">Bausteine</h2>
       <p>
         Bausteine sind fertige Code-Stücke, die im Editor über „Baustein“ hinter der Cursorzeile eingefügt werden. Das Menü zeigt nur,
-        was zur Maschine passt (Drehen/Fräsen, Maschine, angetriebene Werkzeuge) und lässt sich durchsuchen.
+        was zur Maschine passt (Drehen/Fräsen, angetriebene Werkzeuge) und lässt sich durchsuchen. Je Baustein lässt sich festlegen,
+        welche Maschinen ihn verwenden dürfen – z. B. drei baugleiche Drehmaschinen mit denselben M-Codes; ohne Auswahl gilt er für alle.
         Unter <RouterLink to="/bausteine" class="text-sky-700 hover:underline">Bausteine</RouterLink> lassen sich die mitgelieferten ändern und eigene anlegen;
         schneller geht es im Editor: Zeilen markieren → „Baustein“ → „Markierung als Baustein speichern“.
       </p>

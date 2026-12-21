@@ -16,7 +16,7 @@ router = Router(tags=["Bausteine"])
 
 @router.get("/", response=List[SnippetOut])
 def list_snippets(request):
-    return Snippet.objects.all()
+    return Snippet.objects.prefetch_related('machines')
 
 
 def _save(s: Snippet, data: SnippetIn) -> Snippet:
@@ -24,8 +24,12 @@ def _save(s: Snippet, data: SnippetIn) -> Snippet:
         raise HttpError(400, f'Unbekannte Gruppe: {data.group}')
     if data.kind not in KINDS:
         raise HttpError(400, f'Unbekannte Maschinenart: {data.kind}')
-    if data.machine_id and not Machine.objects.filter(id=data.machine_id).exists():
-        raise HttpError(400, 'Die Maschine gibt es nicht mehr.')
+    machine_ids = sorted(set(data.machine_ids))
+    machines = list(Machine.objects.filter(id__in=machine_ids))
+    if len(machines) != len(machine_ids):
+        raise HttpError(400, 'Eine der gewählten Maschinen gibt es nicht mehr – bitte neu laden.')
+    if data.kind and any(m.kind != data.kind for m in machines):
+        raise HttpError(400, 'Die gewählten Maschinen passen nicht zur Maschinenart des Bausteins.')
     code = data.code.replace('\r\n', '\n').strip('\n')
     if not code.strip():
         raise HttpError(400, 'Bitte Code eintragen.')
@@ -33,7 +37,6 @@ def _save(s: Snippet, data: SnippetIn) -> Snippet:
     if problem:
         raise HttpError(400, problem)
     s.name, s.group, s.kind, s.needs_live = data.name.strip(), data.group, data.kind, data.needs_live
-    s.machine_id = data.machine_id or None
     s.description, s.code = data.description.strip(), code
     if data.position is not None:
         s.position = data.position
@@ -41,6 +44,7 @@ def _save(s: Snippet, data: SnippetIn) -> Snippet:
         # neue Bausteine ans Ende
         s.position = (Snippet.objects.aggregate(m=Max('position'))['m'] or 0) + 10
     s.save()
+    s.machines.set(machines)
     return s
 
 
@@ -64,7 +68,7 @@ def delete_snippet(request, snippet_id: int):
 def restore_snippets(request):
     """Gelöschte Standardbausteine wieder anlegen; eigene und geänderte bleiben."""
     seed(Snippet)
-    return Snippet.objects.all()
+    return Snippet.objects.prefetch_related('machines')
 
 
 @router.post("/{int:snippet_id}/reset/", response=SnippetOut)
@@ -76,6 +80,6 @@ def reset_snippet(request, snippet_id: int):
         raise HttpError(400, 'Das ist kein Standardbaustein.')
     for field, value in std.items():
         setattr(s, field, value)
-    s.machine = None
     s.save()
+    s.machines.clear()
     return s

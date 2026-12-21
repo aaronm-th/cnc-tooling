@@ -107,7 +107,7 @@ export interface SnippetContext {
 export function snippetsFor(list: Snippet[], ctx: SnippetContext): Snippet[] {
   const order = new Map(SNIPPET_GROUPS.map((g, i) => [g.id, i]));
   return list
-    .filter((s) => (!s.kind || s.kind === ctx.kind) && (!s.machine_id || s.machine_id === ctx.machineId) && (!s.needs_live || ctx.live))
+    .filter((s) => (!s.kind || s.kind === ctx.kind) && (!s.machine_ids.length || (ctx.machineId !== null && s.machine_ids.includes(ctx.machineId))) && (!s.needs_live || ctx.live))
     .sort((a, b) => (order.get(a.group) ?? 99) - (order.get(b.group) ?? 99) || a.position - b.position || a.name.localeCompare(b.name, 'de'));
 }
 

@@ -35,9 +35,9 @@ test('Prüfung der Platzhalter', () => {
 
 test('Auswahl nach Maschine', () => {
   const mk = (id: number, extra: Partial<Snippet>): Snippet => ({
-    id, key: '', builtin: false, name: `S${id}`, group: 'other', kind: '', machine_id: null, needs_live: false, description: '', code: 'M30', position: id, updated_at: '', ...extra,
+    id, key: '', builtin: false, name: `S${id}`, group: 'other', kind: '', machine_ids: [], needs_live: false, description: '', code: 'M30', position: id, updated_at: '', ...extra,
   });
-  const list = [mk(1, { kind: 'mill' }), mk(2, { kind: 'lathe', group: 'end' }), mk(3, { machine_id: 7, group: 'start' }), mk(4, { needs_live: true }), mk(5, {})];
+  const list = [mk(1, { kind: 'mill' }), mk(2, { kind: 'lathe', group: 'end' }), mk(3, { machine_ids: [6, 7], group: 'start' }), mk(6, { machine_ids: [8] }), mk(4, { needs_live: true }), mk(5, {})];
   assert.deepEqual(snippetsFor(list, { kind: 'lathe', machineId: 7, live: false }).map((s) => s.id), [3, 2, 5]);
   assert.deepEqual(snippetsFor(list, { kind: 'mill', machineId: null, live: true }).map((s) => s.id), [1, 4, 5]);
 });

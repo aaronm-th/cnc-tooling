@@ -276,7 +276,7 @@ function saveSelectionAsSnippet() {
     alert('Erst im Editor die Zeilen markieren, die als Baustein gespeichert werden sollen.');
     return;
   }
-  newSnippet.value = { name: '', group: 'other', kind: kind.value, machine_id: null, needs_live: false, description: '', code };
+  newSnippet.value = { name: '', group: 'other', kind: kind.value, machine_ids: meta.machine_id ? [meta.machine_id] : [], needs_live: false, description: '', code };
 }
 
 function onPick(line: number) {

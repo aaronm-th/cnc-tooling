@@ -198,7 +198,7 @@ class SnippetIn(Schema):
     name: str = Field(..., min_length=1, max_length=100)
     group: str = 'other'
     kind: str = ''
-    machine_id: Optional[int] = None
+    machine_ids: List[int] = []
     needs_live: bool = False
     description: str = Field('', max_length=300)
     code: str = Field(..., min_length=1)
@@ -212,9 +212,13 @@ class SnippetOut(Schema):
     name: str
     group: str
     kind: str
-    machine_id: Optional[int]
+    machine_ids: List[int]
     needs_live: bool
     description: str
     code: str
     position: int
     updated_at: datetime
+
+    @staticmethod
+    def resolve_machine_ids(obj) -> List[int]:
+        return sorted(m.id for m in obj.machines.all())

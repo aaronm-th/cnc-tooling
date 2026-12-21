@@ -154,19 +154,27 @@ class SnippetApiTests(ApiTestCase):
         self.assertEqual(reset['name'], 'Programmende')
 
     def test_own_snippet_validation(self):
-        m = Machine.objects.create(name='Spinner', kind='lathe')
-        s = self.call('post', '/snippets/', {'name': 'Rückzug', 'group': 'other', 'kind': 'lathe', 'machine_id': m.id,
+        m1 = Machine.objects.create(name='Spinner 1', kind='lathe')
+        m2 = Machine.objects.create(name='Spinner 2', kind='lathe')
+        mill = Machine.objects.create(name='DMG', kind='mill')
+        s = self.call('post', '/snippets/', {'name': 'Rückzug', 'group': 'other', 'kind': 'lathe', 'machine_ids': [m2.id, m1.id, m1.id],
                                              'code': 'G00 X{X:200.} Z{Z:200.}\r\n'})
         self.assertFalse(s['builtin'])
         self.assertEqual(s['code'], 'G00 X{X:200.} Z{Z:200.}')
+        self.assertEqual(s['machine_ids'], [m1.id, m2.id])
         self.assertGreater(s['position'], 0)
+        # Fräsmaschine passt nicht zu einem Dreh-Baustein, unbekannte Maschine
+        self.call('put', f"/snippets/{s['id']}/", {**s, 'machine_ids': [m1.id, mill.id]}, status=400)
+        self.call('put', f"/snippets/{s['id']}/", {**s, 'machine_ids': [9999]}, status=400)
+        s = self.call('put', f"/snippets/{s['id']}/", {**s, 'machine_ids': [m1.id]})
+        self.assertEqual(s['machine_ids'], [m1.id])
         self.call('post', '/snippets/', {'name': 'kaputt', 'code': 'G00 X{X:200.'}, status=400)
         self.call('post', '/snippets/', {'name': 'leer', 'code': 'G00 X{:1}'}, status=400)
         self.call('post', '/snippets/', {'name': 'x', 'group': 'gibtsnicht', 'code': 'M30'}, status=400)
-        self.call('post', '/snippets/', {'name': 'x', 'code': 'M30'}, status=200)
-        m.delete()  # Baustein bleibt, gilt dann für alle Maschinen
+        self.assertEqual(self.call('post', '/snippets/', {'name': 'x', 'code': 'M30'})['machine_ids'], [])
+        m1.delete()  # Maschine weg -> Baustein gilt wieder für alle
         own = [x for x in self.call('get', '/snippets/') if x['name'] == 'Rückzug'][0]
-        self.assertIsNone(own['machine_id'])
+        self.assertEqual(own['machine_ids'], [])
 
     def test_standard_placeholders_are_valid(self):
         from .snippets import check_code, standard

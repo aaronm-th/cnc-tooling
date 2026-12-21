@@ -174,7 +174,8 @@ export interface Snippet {
   group: SnippetGroup;
   /** '' = Drehen und Fräsen */
   kind: '' | MachineKind;
-  machine_id: number | null;
+  /** leer = alle Maschinen der passenden Art */
+  machine_ids: number[];
   needs_live: boolean;
   description: string;
   code: string;
@@ -182,7 +183,7 @@ export interface Snippet {
   updated_at: string;
 }
 
-export type SnippetData = Pick<Snippet, 'name' | 'group' | 'kind' | 'machine_id' | 'needs_live' | 'description' | 'code'> & { position?: number };
+export type SnippetData = Pick<Snippet, 'name' | 'group' | 'kind' | 'machine_ids' | 'needs_live' | 'description' | 'code'> & { position?: number };
 
 export interface OrderRef {
   id: number;

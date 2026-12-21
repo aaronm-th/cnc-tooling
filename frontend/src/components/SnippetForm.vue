@@ -12,15 +12,28 @@ import type { Snippet, SnippetData } from '../types';
 const props = defineProps<{ snippet: SnippetData & { id?: number } }>();
 const emit = defineEmits<{ (e: 'close'): void; (e: 'saved', s: Snippet): void }>();
 
-const form = reactive({ ...props.snippet });
+const form = reactive({ ...props.snippet, machine_ids: [...props.snippet.machine_ids] });
 const error = ref('');
 const saving = ref(false);
 const area = ref<HTMLTextAreaElement | null>(null);
 
 const machines = computed(() => session.machines.filter((m) => !form.kind || m.kind === form.kind));
+const allMachines = computed({
+  get: () => !form.machine_ids.length,
+  set: (all: boolean) => { if (all) form.machine_ids = []; },
+});
+function toggleMachine(id: number) {
+  const i = form.machine_ids.indexOf(id);
+  if (i >= 0) form.machine_ids.splice(i, 1);
+  else form.machine_ids.push(id);
+}
+// Andere Maschinenart gewählt: nicht mehr passende Maschinen abwählen
+function onKind() {
+  form.machine_ids = form.machine_ids.filter((id) => machines.value.some((m) => m.id === id));
+}
 const found = computed(() => placeholders(form.code));
 const problem = computed(() => checkSnippetCode(form.code));
-const preview = computed(() => (problem.value ? '' : fillSnippet(form.code, {}, session.machines.find((m) => m.id === form.machine_id)?.codes ?? [])));
+const preview = computed(() => (problem.value ? '' : fillSnippet(form.code, {}, session.machines.find((m) => m.id === form.machine_ids[0])?.codes ?? [])));
 // Maschinencodes, die als {@…} sinnvoll sind (M-/G-Funktionen mit Wirkung)
 const effects = Object.entries(EFFECTS).filter(([k]) => !['builtin', 'info', 'ignore'].includes(k));
 
@@ -76,18 +89,25 @@ async function save() {
       </label>
       <label class="sm:col-span-2">
         <span class="label">Für</span>
-        <select v-model="form.kind" class="input" @change="form.machine_id = null"><option v-for="k in SNIPPET_KINDS" :key="k.id" :value="k.id">{{ k.label }}</option></select>
+        <select v-model="form.kind" class="input" @change="onKind"><option v-for="k in SNIPPET_KINDS" :key="k.id" :value="k.id">{{ k.label }}</option></select>
       </label>
-      <label class="sm:col-span-2">
-        <span class="label">Nur für Maschine</span>
-        <select v-model="form.machine_id" class="input">
-          <option :value="null">– alle –</option>
-          <option v-for="m in machines" :key="m.id" :value="m.id">{{ m.name }}</option>
-        </select>
-      </label>
-      <label class="sm:col-span-2 flex items-center gap-2 text-sm text-slate-700 sm:pt-5">
+      <label class="sm:col-span-4 flex items-center gap-2 text-sm text-slate-700 sm:pt-5">
         <input v-model="form.needs_live" type="checkbox" class="h-4 w-4" /> nur mit angetriebenen Werkzeugen / C-Achse
       </label>
+      <div class="sm:col-span-6">
+        <span class="label">Maschinen, die den Baustein verwenden dürfen</span>
+        <div class="flex flex-wrap gap-1.5">
+          <label class="machine-pick" :class="{ on: allMachines }">
+            <input v-model="allMachines" type="checkbox" class="sr-only" /> Alle{{ form.kind ? (form.kind === 'lathe' ? ' Drehmaschinen' : ' Fräsmaschinen') : '' }}
+          </label>
+          <label v-for="m in machines" :key="m.id" class="machine-pick" :class="{ on: form.machine_ids.includes(m.id) }">
+            <input type="checkbox" class="sr-only" :checked="form.machine_ids.includes(m.id)" @change="toggleMachine(m.id)" />
+            <span class="h-2 w-2 rounded-full shrink-0" :style="{ background: m.color || '#94a3b8' }"></span> {{ m.name }}
+          </label>
+          <span v-if="!machines.length" class="text-xs text-slate-400 self-center">Noch keine passenden Maschinen angelegt.</span>
+        </div>
+        <p class="text-[11px] text-slate-400 mt-1">„Alle“ gilt auch für Maschinen, die später dazukommen. Einzelne Maschinen anklicken, um den Baustein auf diese zu beschränken.</p>
+      </div>
       <label class="sm:col-span-6"><span class="label">Beschreibung</span><input v-model="form.description" class="input" maxlength="300" placeholder="optional – erscheint im Menü und beim Einfügen" /></label>
 
       <div class="sm:col-span-6">
@@ -127,3 +147,16 @@ async function save() {
     </template>
   </Modal>
 </template>
+
+<style scoped>
+@reference "../index.css";
+.machine-pick {
+  @apply flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-300 bg-white text-sm text-slate-600 cursor-pointer select-none hover:border-sky-400 transition;
+}
+.machine-pick.on {
+  @apply bg-sky-600 border-sky-600 text-white;
+}
+.machine-pick:has(input:focus-visible) {
+  @apply ring-2 ring-sky-300;
+}
+</style>
