@@ -224,8 +224,8 @@ function onDrop(e: DragEvent) {
             <td colspan="8" class="px-3 py-12 text-center text-slate-500">
               <template v-if="q || machineId || status">Keine Aufträge gefunden.</template>
               <template v-else>
-                Noch keine Aufträge. Lege einen <button class="text-sky-700 font-semibold underline cursor-pointer" @click="showNew = true">neuen Auftrag</button> an
-                oder ziehe eine Zeichnung (PDF) hierher.
+                Noch keine Aufträge – <button class="text-sky-700 font-semibold underline cursor-pointer" @click="showNew = true">neuer Auftrag</button>
+                oder Zeichnung hierher ziehen
               </template>
             </td>
           </tr>

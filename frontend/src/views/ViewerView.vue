@@ -91,11 +91,8 @@ onBeforeUnmount(close);
           @click="pick"
         >
           <Box class="h-12 w-12 text-sky-600" />
-          <span class="text-lg font-bold text-slate-800">Quick Model Viewer</span>
-          <span class="text-sm text-slate-500">
-            3D-Modell (STEP, IGES, BREP) hierher ziehen oder klicken.<br>
-            Ansehen, messen und wiegen – ohne Auftrag. Die Datei bleibt auf diesem Gerät.
-          </span>
+          <span class="text-lg font-bold text-slate-800">3D-Modell öffnen</span>
+          <span class="text-sm text-slate-500">STEP, IGES oder BREP hierher ziehen oder klicken</span>
         </button>
         <p v-if="error" class="mt-3 text-sm text-rose-700 text-center">{{ error }}</p>
       </div>

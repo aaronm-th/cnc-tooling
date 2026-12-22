@@ -320,13 +320,13 @@ function infoText(i: MeasureInfo): string {
     </div>
 
     <button v-if="!programs.length" class="w-full px-4 py-8 text-sm text-slate-500 text-center cursor-pointer hover:bg-slate-50" @click="pick">
-      Noch kein Messprogramm. DeMeet-Programm (*.amp) oder ein anderes Messprogramm hierher ziehen oder klicken.
-      Fotos, Prüfpläne und Messprotokolle lassen sich danach je Messprogramm ablegen.
+      Messprogramm (*.amp) hierher ziehen oder klicken
     </button>
-    <p class="px-4 py-2 text-[11px] text-slate-400 border-t border-slate-100">
-      Die App verwaltet die Dateien mit Versionen, öffnet sie aber nicht: Der Programminhalt von DeMeet ist vom Hersteller verschlüsselt.
-      Angezeigt wird, was die Datei offen mitbringt (Softwarestand, Speicherzeit, Pfad). Heruntergeladen wird unter dem ursprünglichen Dateinamen.
-      Unterlagen (Fotos, Prüfpläne, Messprotokolle) einfach auf das Messprogramm ziehen – eine *.amp darauf wird zur neuen Version.
+    <p
+      class="px-4 py-2 text-[11px] text-slate-400 border-t border-slate-100"
+      title="Der Programminhalt von DeMeet ist vom Hersteller verschlüsselt: angezeigt wird, was die Datei offen mitbringt (Softwarestand, Speicherzeit, Pfad). Heruntergeladen wird unter dem ursprünglichen Dateinamen."
+    >
+      Unterlagen auf ein Messprogramm ziehen – eine *.amp wird zur neuen Version.
     </p>
 
     <Modal v-if="docsFor" title="Unterlagen hinzufügen" @close="docsFor = null">

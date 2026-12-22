@@ -3,8 +3,8 @@
 import { Box, ClipboardList } from 'lucide-vue-next';
 
 const tiles = [
-  { to: '/auftraege', title: 'Aufträge', text: 'Aufträge mit Zeichnungen, 3D-Modellen, NC-Programmen, Rüstplänen und Messprogrammen', icon: ClipboardList, color: 'text-sky-600 bg-sky-50' },
-  { to: '/viewer', title: 'Quick Model Viewer', text: '3D-Modell (STEP, IGES) schnell öffnen, messen und wiegen – ohne Auftrag', icon: Box, color: 'text-emerald-600 bg-emerald-50' },
+  { to: '/auftraege', title: 'Aufträge', text: 'Zeichnungen, Modelle, Programme', icon: ClipboardList, color: 'text-sky-600 bg-sky-50' },
+  { to: '/viewer', title: 'Quick Model Viewer', text: '3D-Modell öffnen und messen', icon: Box, color: 'text-emerald-600 bg-emerald-50' },
 ];
 </script>
 

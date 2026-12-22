@@ -185,7 +185,7 @@ const tiles = computed<Tile[]>(() => {
     },
     {
       id: 'zeichnung', label: 'Zeichnung', icon: FileText, iconCls: 'bg-rose-50 text-rose-700', count: drawings.value.length,
-      facts: files(drawings.value), empty: 'Noch keine Zeichnung – technische Zeichnung (PDF) hochladen.',
+      facts: files(drawings.value), empty: 'Keine Zeichnung',
     },
     {
       id: 'modell', label: '3D-Modell', icon: Box, iconCls: 'bg-emerald-50 text-emerald-700', count: models.value.length,
@@ -194,12 +194,12 @@ const tiles = computed<Tile[]>(() => {
         ...(models.value.find((a) => a.volume) ? [['Volumen', `${(models.value.find((a) => a.volume)!.volume! / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} cm³`]] : []),
         ...(modelWeightText.value ? [['Gewicht', `${modelWeightText.value} je Stück`]] : []),
       ] as [string, string][] : [],
-      empty: 'Noch kein 3D-Modell – STEP-/IGES-Datei hochladen: Ansehen, Messen, Gewicht, Fertigteil in der Simulation.',
+      empty: 'Kein 3D-Modell',
     },
     {
       id: 'programme', label: 'CNC-Programme', icon: FileCode2, iconCls: 'bg-indigo-50 text-indigo-700', count: progs.length,
       facts: progs.slice(0, 4).map((p) => [programNumber(p), `${p.name} · ${STATUS[p.status].label}`] as [string, string]),
-      empty: 'Noch kein Programm – NC-Programm oder Mazatrol-Einrichteblatt anlegen oder NC-Datei importieren.',
+      empty: 'Keine Programme',
     },
     {
       id: 'ruestplaene', label: 'Rüstpläne', icon: Wrench, iconCls: 'bg-amber-50 text-amber-700', count: tooled.length,
@@ -208,7 +208,7 @@ const tiles = computed<Tile[]>(() => {
         ...tooled.slice(0, 3).map((p) => [programNumber(p), `${p.tooling.length} Plätze · ${p.name}`] as [string, string]),
         ...(progs.length > tooled.length ? [['Ohne Rüstplan', `${progs.length - tooled.length} Programm(e)`, 'text-amber-700']] : []),
       ] as [string, string, string?][] : [],
-      empty: progs.length ? 'Die Programme haben noch keinen Rüstplan.' : 'Rüstpläne entstehen mit den Programmen.',
+      empty: progs.length ? 'Noch kein Rüstplan' : 'Keine Rüstpläne',
     },
     {
       id: 'messprogramme', label: 'Messprogramme', icon: Ruler, iconCls: 'bg-teal-50 text-teal-700', count: o.measure_programs.length,
@@ -217,11 +217,11 @@ const tiles = computed<Tile[]>(() => {
         [m.name, m.revisions[0]?.info.software, m.documents.length ? `${m.documents.length} Unterlage${m.documents.length > 1 ? 'n' : ''}` : '']
           .filter(Boolean).join(' · '),
       ] as [string, string]),
-      empty: 'Noch kein Messprogramm – DeMeet-Programm (*.amp) hochladen: Versionen mit Änderungsnotiz, Download für die Messmaschine.',
+      empty: 'Keine Messprogramme',
     },
     {
       id: 'dokumente', label: 'Fotos & Dokumente', icon: FolderOpen, iconCls: 'bg-slate-100 text-slate-600', count: documents.value.length,
-      facts: files(documents.value), empty: 'Fotos der Aufspannung, Prüfprotokolle, Lieferscheine …',
+      facts: files(documents.value), empty: 'Keine Dateien',
     },
   ];
 });
@@ -531,7 +531,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
           </button>
         </div>
         <p class="text-xs text-slate-400 mt-4 text-center">
-          Dateien einfach auf die Seite ziehen: Zeichnungen, Modelle und Fotos werden Anhänge, NC-Dateien werden als Programm übernommen, DeMeet-Messprogramme (*.amp) landen unter „Messprogramme“.
+          Dateien einfach auf die Seite ziehen – sie landen in der passenden Kachel.
         </p>
       </div>
 
@@ -628,7 +628,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
               @show="showAttachment" @removed="onRemoved"
             />
             <button v-else class="w-full px-4 py-8 text-sm text-slate-500 text-center cursor-pointer hover:bg-slate-50" @click="pickFiles(panel === 'zeichnung' ? 'drawing' : 'model')">
-              {{ panel === 'zeichnung' ? 'Noch keine Zeichnung. Technische Zeichnung (PDF oder Bild) hierher ziehen oder klicken.' : 'Noch kein 3D-Modell. STEP-/IGES-Datei hierher ziehen oder klicken.' }}
+              {{ panel === 'zeichnung' ? 'PDF oder Bild hierher ziehen oder klicken' : 'STEP/IGES hierher ziehen oder klicken' }}
             </button>
           </section>
           <div v-if="panelFiles.some((a) => previewType(a))" class="card overflow-hidden h-[calc(100vh-14rem)] min-h-96">
@@ -681,7 +681,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
               </tbody>
             </table>
             <p v-else class="px-4 py-6 text-sm text-slate-500 text-center">
-              Noch kein Programm. Lege ein NC-Programm oder ein Mazatrol-Einrichteblatt an – oder ziehe eine NC-Datei hierher.
+              Noch kein Programm – anlegen oder NC-Datei hierher ziehen
             </p>
           </section>
 
@@ -752,7 +752,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
             </table>
           </section>
           <div v-else class="card px-4 py-8 text-sm text-slate-500 text-center">
-            Noch kein Rüstplan. Rüstpläne werden im Programm angelegt (Reiter „Rüstplan“) – hier stehen sie dann für alle Arbeitsgänge zusammen.
+            Noch kein Rüstplan – wird im Programm angelegt (Reiter „Rüstplan“)
           </div>
         </div>
 
@@ -769,7 +769,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
           </div>
           <AttachmentList v-if="documents.length" :attachments="documents" @show="showAttachment" @removed="onRemoved" />
           <button v-else class="w-full px-4 py-8 text-sm text-slate-500 text-center cursor-pointer hover:bg-slate-50" @click="pickFiles('other')">
-            Fotos der Aufspannung, Prüfprotokolle, Lieferscheine, Mazatrol-Sicherungen … hierher ziehen oder klicken.
+            Dateien hierher ziehen oder klicken
           </button>
           <p class="px-4 py-2 text-[11px] text-slate-400 border-t border-slate-100">
             Die Art eines Anhangs bestimmt die Kachel: „Zeichnung“ und „3D-/CAD-Modell“ haben eigene Kacheln, alles andere steht hier.
