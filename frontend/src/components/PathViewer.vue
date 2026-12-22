@@ -580,8 +580,12 @@ function materialSupported() {
   return showMaterial.value && (view.value === 'XZ' || view.value === 'XY');
 }
 
-function toolOf(num: number) {
-  return props.tools.find((t) => t.number === num);
+function toolOf(num: number): { kind: string; diameter: number; corner_radius: number } | undefined {
+  const t = props.tools.find((x) => x.number === num);
+  if (t) return t;
+  // nicht im Rüstplan: aus den Kommentaren geraten; sonst ein Werkzeug, das nur in Z auf der Drehmitte fährt, als Bohrer behandeln
+  const g = props.toolpath?.tools.find((x) => x.number === num && x.guessed);
+  return g ? { kind: g.kind, diameter: g.diameter, corner_radius: g.corner_radius ?? 0 } : undefined;
 }
 
 /** Abtrag der Segmente [from, to) in das Material-Canvas zeichnen */
@@ -609,9 +613,10 @@ function cutSegments(from: number, to: number) {
       const ra = tp.pts[o], rb = tp.pts[o + 3];
       if (fromMain) { za = -za - tr!.len; zb = -zb - tr!.len; }
       const tool = toolOf(tp.tool[k]);
-      const kind = tool?.kind ?? '';
+      // unbekanntes Werkzeug, das auf der Drehmitte in Z fährt: Bohrer/Zentrierer – nicht als Drehmeißel alles außen abtragen
+      const kind = tool?.kind ?? (Math.abs(ra) < 0.01 && Math.abs(rb) < 0.01 ? 'drill' : '');
       if (kind === 'drill' || kind === 'tap' || (kind === 'mill' && Math.abs(ra) < 0.01 && Math.abs(rb) < 0.01)) {
-        const r = Math.max((tool?.diameter ?? 4) / 2, 0.5);
+        const r = Math.max((tool?.diameter || 4) / 2, 0.5);
         path.rect(Math.min(za, zb), -r, Math.abs(zb - za), 2 * r);
       } else {
         // Schneidenbreite: Stechwerkzeug nach Breite (Ø-Feld), Bezug teileseitig, reicht also nach -Z;

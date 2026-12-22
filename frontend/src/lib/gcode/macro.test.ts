@@ -69,3 +69,22 @@ test('Maschinen-Datei Version 2: Grunddaten, Werkzeuge und Spindelwahl', () => {
   assert.equal(f.tools!.length, 1);
   assert.equal(f.tools![0].corner_radius, 0.8);
 });
+
+test('Werkzeug aus CAM-Kommentaren erraten, Tsugami-T-Nummer (T29029 = Werkzeug 29)', async () => {
+  const { guessTool } = await import('./toolGuess.ts');
+  assert.deepEqual(guessTool(['HAUPTSPINDEL', 'CS#1 - ZX EBENE', 'WERKZEUG ID 29: 9. DIA. BOHREN', 'OPERATION 8: BOHREN']),
+    { name: '9. DIA. BOHREN', kind: 'drill', diameter: 9, corner_radius: 0 });
+  assert.equal(guessTool(['WERKZEUG ID 3: 0.8 RAD. 55-GRAD SCHNEIDPL'])!.corner_radius, 0.8);
+  assert.equal(guessTool(['SCHWERT'])!.kind, 'grooving');
+  assert.equal(guessTool(['GEGENSPINDEL']), null);
+  const tp = interpret(`( OPERATION 8: BOHREN )
+( WERKZEUG ID 29: 9. DIA. BOHREN )
+N3G40G80
+T29029
+G97S3000M3
+G0X0.Z2.
+G1Z-48.F.15
+G0Z2.
+M30`, { kind: 'lathe', diameterMode: true, latheSystem: 'A', decimalPointCheck: true, rapidRate: 10000, maxRpm: 4000, tools: [] });
+  assert.deepEqual(tp.tools.map((t) => [t.number, t.kind, t.diameter, t.guessed]), [[29, 'drill', 9, true]]);
+});

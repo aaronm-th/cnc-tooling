@@ -2,6 +2,7 @@
 // und sammelt Hinweise/Fehler. Unterstützt den gängigen Fanuc/ISO-Sprachumfang für Drehen und Fräsen.
 // Bewusst einfach gehalten: Werkzeugkorrekturen werden nicht verrechnet, Zyklen nur angenähert.
 
+import { guessTool } from './toolGuess.ts';
 import { tokenizeLine, type MacroVars, type TokenizedLine, type Word } from './tokenizer.ts';
 import {
   SEGF_MILL, SEGF_SUB, SEG_DWELL, SEG_FEED, SEG_RAPID,
@@ -129,6 +130,7 @@ export class Interpreter {
   private diags: Diagnostic[] = [];
   private once = new Set<string>();
   private lines: TokenizedLine[] = [];
+  private texts: string[] = [];
   private nMap = new Map<number, number>();
   private lathe: boolean;
   private home: Vec;
@@ -648,6 +650,7 @@ export class Interpreter {
 
   run(src: string): Toolpath {
     const texts = src.split('\n');
+    this.texts = texts;
     const vars: MacroVars = new Map();
     this.lines = texts.map((t) => tokenizeLine(t, vars));
     this.lines.forEach((tl, i) => {
@@ -807,7 +810,10 @@ export class Interpreter {
     const text = String(digits);
     // Drehen: T0101 = Werkzeug 01, Korrektur 01; Fräsen: T5 = Werkzeug 5
     let num = digits;
-    if (this.lathe && (text.length >= 3 || raw.len >= 4)) num = Math.floor(digits / 100);
+    // geschrieben Ziffern (führende Nullen zählen): T0101 → 01|01, T29029 (Tsugami: Werkzeug|Revolver|Korrektur) → 29
+    const written = raw.len - 1 - (raw.value < 0 ? 1 : 0);
+    if (this.lathe && written === 5) num = Math.floor(digits / 1000);
+    else if (this.lathe && (text.length >= 3 || raw.len >= 4)) num = Math.floor(digits / 100);
     if (this.lathe) {
       if (num !== this.tool && num !== 0) this.activateTool(num, w);
     } else {
@@ -830,14 +836,28 @@ export class Interpreter {
     this.toolChanges++;
     if (!this.toolUses.has(num)) {
       const info = this.toolsByNumber.get(num);
+      // Nicht im Rüstplan: aus den CAM-Kommentaren davor raten (nur für die Darstellung)
+      const guess = info ? null : guessTool(this.commentsBefore(this.curLine));
       this.toolUses.set(num, {
-        number: num, firstLine: this.curLine, name: info?.name ?? '', kind: info?.kind ?? '',
-        diameter: info?.diameter ?? 0, known: !!info, cutTime: 0,
+        number: num, firstLine: this.curLine, name: info?.name ?? guess?.name ?? '', kind: info?.kind ?? guess?.kind ?? '',
+        diameter: info?.diameter ?? guess?.diameter ?? 0, known: !!info, cutTime: 0,
+        ...(guess ? { guessed: true, corner_radius: guess.corner_radius } : {}),
       });
       if (!info && this.toolsByNumber.size > 0) {
         this.diag(this.curLine, 'warning', `T${String(num).padStart(2, '0')} ist im Rüstplan nicht belegt`, w);
       }
     }
+  }
+
+  /** Kommentare der Zeilen vor einem Werkzeugwechsel (bis zur letzten Zeile mit Bewegung/Wörtern außer N/G/M/T) – nächste zuerst */
+  private commentsBefore(line: number): string[] {
+    const out: string[] = [];
+    for (let i = line; i >= 0 && i >= line - 12; i--) {
+      const t = this.texts[i] ?? '';
+      for (const m of t.matchAll(/\(([^)]*)\)/g)) out.push(m[1].trim());
+      if (i < line && this.lines[i]?.words.some((w) => !'NGMT'.includes(w.letter))) break;
+    }
+    return out;
   }
 
   private checkFeedMove(b: Block, threading = false) {
