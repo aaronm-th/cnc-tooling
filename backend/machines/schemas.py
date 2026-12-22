@@ -62,6 +62,7 @@ class CodeDef(Schema):
     code: str = Field(..., pattern=r'^\s*[GMgm]\s*\d{1,4}(\.\d{1,2})?\s*$')
     text: str = Field('', max_length=300)
     effect: Literal[CODE_EFFECTS] = 'info'  # type: ignore[valid-type]
+    spindle: Optional[Literal['main', 'sub']] = None  # Code wählt Haupt-/Gegenspindel (Simulation)
 
 
 class Features(Schema):

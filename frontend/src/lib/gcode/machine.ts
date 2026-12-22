@@ -25,6 +25,8 @@ export interface MachineCode {
   code: string;
   text: string;
   effect: CodeEffect;
+  /** Code wählt zusätzlich die Spindel, auf die sich die folgenden Sätze beziehen (Simulation) */
+  spindle?: 'main' | 'sub' | null;
 }
 
 export type AxisRole =
@@ -331,15 +333,47 @@ export function sortCodes(list: MachineCode[]) {
 }
 
 /** Austauschformat für Export/Import */
+/** Grunddaten einer Maschine in der Datei (Version 2) – alles optional, fehlende Werte bleiben beim Import Standard */
+export interface MachineFileBase {
+  location?: string;
+  diameter_mode?: boolean;
+  lathe_system?: 'A' | 'B';
+  decimal_point_check?: boolean;
+  rapid_rate?: number;
+  max_rpm?: number;
+  file_extension?: string;
+  crlf?: boolean;
+  template?: string;
+  notes?: string;
+  color?: string;
+}
+
+/** Werkzeug der Maschine in der Datei (ohne Bezug zum Werkzeugbestand – der ist je Installation verschieden) */
+export interface MachineFileTool {
+  number: number;
+  name: string;
+  kind: string;
+  diameter: number;
+  corner_radius: number;
+  holder: string;
+  cutting_speed: number;
+  feed: number;
+  notes: string;
+  live: boolean;
+}
+
+/** Maschinen-Datei: Version 1 = Achsen & Codes, Version 2 = zusätzlich Grunddaten, Programmvorlage und Werkzeuge */
 export interface MachineConfigFile {
   format: 'cnc-werkstatt-maschine';
-  version: 1;
+  version: 1 | 2;
   name: string;
   kind: MachineKind;
   control: string;
   axes: MachineAxis[];
   codes: MachineCode[];
   features: MachineFeatures;
+  machine?: MachineFileBase;
+  tools?: MachineFileTool[];
 }
 
 export function parseConfigFile(text: string): MachineConfigFile {
@@ -360,9 +394,33 @@ export function parseConfigFile(text: string): MachineConfigFile {
     }));
   const codes: MachineCode[] = (Array.isArray(data.codes) ? data.codes : [])
     .filter((x: any) => typeof x?.code === 'string' && /^[GM]\d{1,4}(\.\d{1,2})?$/.test(codeKey(x.code)))
-    .map((x: any) => ({ code: codeKey(x.code), text: String(x.text ?? ''), effect: effects.includes(x.effect) ? x.effect : 'info' }));
+    .map((x: any) => ({
+      code: codeKey(x.code), text: String(x.text ?? ''), effect: effects.includes(x.effect) ? x.effect : 'info',
+      ...(x.spindle === 'main' || x.spindle === 'sub' ? { spindle: x.spindle } : {}),
+    }));
+  const m = data.machine && typeof data.machine === 'object' ? data.machine : null;
+  let machine: MachineFileBase | undefined;
+  if (m) {
+    machine = {};
+    const str = (k: 'location' | 'file_extension' | 'template' | 'notes' | 'color') => { if (typeof m[k] === 'string') machine![k] = m[k]; };
+    const bool = (k: 'diameter_mode' | 'decimal_point_check' | 'crlf') => { if (typeof m[k] === 'boolean') machine![k] = m[k]; };
+    const int = (k: 'rapid_rate' | 'max_rpm') => { if (typeof m[k] === 'number' && m[k] >= 1) machine![k] = Math.round(m[k]); };
+    str('location'); str('file_extension'); str('template'); str('notes'); str('color');
+    bool('diameter_mode'); bool('decimal_point_check'); bool('crlf');
+    int('rapid_rate'); int('max_rpm');
+    if (m.lathe_system === 'A' || m.lathe_system === 'B') machine.lathe_system = m.lathe_system;
+  }
+  const num = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+  const tools: MachineFileTool[] | undefined = Array.isArray(data.tools)
+    ? data.tools.filter((t: any) => typeof t?.number === 'number' && typeof t?.name === 'string' && t.name.trim()).map((t: any) => ({
+      number: Math.round(t.number), name: t.name.trim(), kind: String(t.kind ?? 'other'), diameter: num(t.diameter),
+      corner_radius: num(t.corner_radius), holder: String(t.holder ?? ''), cutting_speed: num(t.cutting_speed), feed: num(t.feed),
+      notes: String(t.notes ?? ''), live: t.live === true,
+    }))
+    : undefined;
   return {
-    format: 'cnc-werkstatt-maschine', version: 1, name: String(data.name ?? ''), kind: data.kind === 'mill' ? 'mill' : 'lathe',
+    format: 'cnc-werkstatt-maschine', version: data.version === 2 ? 2 : 1, name: String(data.name ?? ''), kind: data.kind === 'mill' ? 'mill' : 'lathe',
     control: String(data.control ?? ''), axes, codes, features: { ...emptyFeatures(), ...(data.features ?? {}) },
+    ...(machine ? { machine } : {}), ...(tools ? { tools } : {}),
   };
 }

@@ -66,10 +66,11 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 - **Maschinenkonfiguration**: Achsen mit Bezeichnung, Art und Verfahrbereich (z. B. C-Achse, Gegenspindel, B-Schwenkkopf) und eine
   **G-/M-Code-Tabelle je Maschine** (Bedeutung + Wirkung, vorbelegt für Fanuc Drehen/Fräsen und Mazak EIA). Der Editor erklärt die Codes
   beim Überfahren so, wie sie an der Maschine gemeint sind, und warnt bei fremden Codes, Achsen oder Werten außerhalb des Bereichs.
-  Konfiguration von einer anderen Maschine kopieren oder als Datei exportieren/importieren.
+  Konfiguration von einer anderen Maschine kopieren. **Ganze Maschine als Datei** (`*.maschine.json`: Grunddaten, Achsen, Codes,
+  Programmvorlage, Werkzeuge) exportieren und unter „Maschine importieren“ wieder anlegen – Beispiel: `backend/beispiel/maschinen/`
 - **Angetriebene Werkzeuge & C-Achse**: C-/Y-Positionierung, Bohrbilder stirnseitig und radial (G83/G87), Polarkoordinaten- (G12.1)
   und Zylinderinterpolation (G7.1) werden simuliert – mit den Ansichten Stirnseite, Mantel (abgewickelt) und 3D
-- **Gegenspindel**: Umschalten per M-Code aus der Code-Tabelle, Teileübergabe mit verfahrender Gegenspindel (in der Drehansicht
+- **Gegenspindel**: Umschalten per Code aus der Code-Tabelle (Spalte „Spindel“, z. B. G54/G55, oder M-Code „Gegenspindel wählen“), Teileübergabe mit verfahrender Gegenspindel (in der Drehansicht
   sichtbar), Rückseitenbearbeitung in eigener Ansicht – Achsbuchstaben und Codes kommen aus der Maschinendefinition
 - **Austausch mit der Maschine**: NC-Dateien importieren (auch per Drag & Drop, Latin-1 wird erkannt) und für USB-Stick/Netzlaufwerk
   herunterladen (richtige Endung und Zeilenenden)
@@ -170,5 +171,5 @@ cd frontend && npm test     # G-Code-Interpreter, Textwerkzeuge, Diff, Mazatrol 
 ## Grenzen der Simulation
 
 Simuliert wird die programmierte Bahn der Werkzeugspitze. Werkzeug-/Schneidenradiuskorrekturen, Nullpunktverschiebungen,
-Unterprogramme (M98), Makros/Variablen und herstellerspezifische Zyklen (z. B. Siemens `CYCLE…`) werden nicht nachgerechnet,
-sondern im Reiter „Prüfung“ gemeldet. Das Einfahren an der Maschine ersetzt die App nicht.
+Unterprogramme (M98), Sprünge/Schleifen (GOTO, WHILE) und herstellerspezifische Zyklen (z. B. Siemens `CYCLE…`) werden nicht nachgerechnet,
+sondern im Reiter „Prüfung“ gemeldet. Einfache Makrovariablen (`#100=40.`) und Ausdrücke (`Z[-410.+#555]`) werden ausgerechnet. Das Einfahren an der Maschine ersetzt die App nicht.

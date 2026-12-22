@@ -2,7 +2,7 @@
 // und sammelt Hinweise/Fehler. Unterstützt den gängigen Fanuc/ISO-Sprachumfang für Drehen und Fräsen.
 // Bewusst einfach gehalten: Werkzeugkorrekturen werden nicht verrechnet, Zyklen nur angenähert.
 
-import { tokenizeLine, type TokenizedLine, type Word } from './tokenizer.ts';
+import { tokenizeLine, type MacroVars, type TokenizedLine, type Word } from './tokenizer.ts';
 import {
   SEGF_MILL, SEGF_SUB, SEG_DWELL, SEG_FEED, SEG_RAPID,
   type Bounds, type Diagnostic, type InterpretOptions, type Severity, type ToolInfo, type ToolUse, type Toolpath,
@@ -387,7 +387,7 @@ export class Interpreter {
         const def = this.codeTable.get(key);
         if (!def) {
           this.diag(i, 'warning', `${key} ist in der Code-Tabelle dieser Maschine nicht hinterlegt`, w);
-        } else if (w.letter === 'G' && (def.effect === 'info' ? !KNOWN_G.has(Math.round(w.value * 10) / 10) : !SIMULATED_EFFECTS.has(def.effect))) {
+        } else if (w.letter === 'G' && !def.spindle && (def.effect === 'info' ? !KNOWN_G.has(Math.round(w.value * 10) / 10) : !SIMULATED_EFFECTS.has(def.effect))) {
           this.diagOnce(`nosim${key}`, i, 'info', `${key} (${def.text || EFFECTS[def.effect]}) wird in der Simulation nicht dargestellt`, w);
         }
       }
@@ -648,7 +648,8 @@ export class Interpreter {
 
   run(src: string): Toolpath {
     const texts = src.split('\n');
-    this.lines = texts.map(tokenizeLine);
+    const vars: MacroVars = new Map();
+    this.lines = texts.map((t) => tokenizeLine(t, vars));
     this.lines.forEach((tl, i) => {
       if (tl.n !== null && !this.nMap.has(tl.n)) this.nMap.set(tl.n, i);
     });
@@ -689,6 +690,14 @@ export class Interpreter {
     }
     this.checkMachine(i, b);
     this.checkDecimalPoints(b);
+    // Codes, die laut Maschinentabelle eine Spindel wählen (z. B. G54 = Haupt-, G55 = Gegenspindel)
+    if (this.codeTable && this.lathe) {
+      for (const w of b.tl.words) {
+        if (w.letter !== 'G' && w.letter !== 'M') continue;
+        const sp = this.codeTable.get(codeKey(`${w.letter}${w.value}`))?.spindle;
+        if (sp) this.selectSpindle(sp === 'sub');
+      }
+    }
 
     // --- modale G-Codes ohne Bewegung
     for (const g of b.g) {

@@ -39,3 +39,22 @@ class MachineConfigTests(ApiTestCase):
         self.call('post', '/machines/', self.base(codes=[{'code': 'M3', 'effect': 'explode'}]), status=422)
         self.call('post', '/machines/', self.base(codes=[{'code': 'X3', 'effect': 'info'}]), status=422)
         self.call('post', '/machines/', self.base(axes=[{'letter': 'X', 'role': 'warp'}]), status=422)
+
+    def test_code_can_select_spindle(self):
+        m = self.call('post', '/machines/', self.base(codes=[
+            {'code': 'G55', 'text': 'Gegenspindel', 'effect': 'builtin', 'spindle': 'sub'},
+            {'code': 'M3', 'effect': 'spindle_cw'},
+        ]))
+        self.assertEqual([c.get('spindle') for c in m['codes']], ['sub', None])
+        self.call('post', '/machines/', self.base(codes=[{'code': 'G55', 'effect': 'builtin', 'spindle': 'links'}]), status=422)
+
+    def test_example_machine_file_is_valid(self):
+        import json
+        from pathlib import Path
+        from django.conf import settings
+        f = json.loads((Path(settings.BASE_DIR) / 'beispiel' / 'maschinen' / 'tsugami-tma8fe.maschine.json').read_text(encoding='utf-8'))
+        data = {'name': f['name'], 'kind': f['kind'], 'control': f['control'], **f['machine'],
+                'axes': f['axes'], 'codes': f['codes'], 'features': f['features']}
+        m = self.call('post', '/machines/', data)
+        self.assertEqual(len(m['codes']), len(f['codes']))
+        self.assertEqual(next(c for c in m['codes'] if c['code'] == 'G55')['spindle'], 'sub')
