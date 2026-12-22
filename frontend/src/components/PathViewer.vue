@@ -64,14 +64,15 @@ const firstSubSeg = computed(() => {
 /** Gegenspindel mit abgestochenem Teil: Länge L, Hauptspindel-Z wird zu -Z - L (Teil gewendet) */
 function subTransfer(): { first: number; len: number } | null {
   const tp = props.toolpath;
-  if (spindle.value !== 'sub' || props.stock.shape !== 'cylinder' || !tp || tp.subPartLength == null || firstSubSeg.value < 0) return null;
+  if (spindle.value !== 'sub' || !isLathe.value || !tp || tp.subPartLength == null || firstSubSeg.value < 0) return null;
   return { first: firstSubSeg.value, len: tp.subPartLength };
 }
 const onSpindle = (k: number) => !hasSub.value || ((props.toolpath!.flags[k] & SEGF_SUB) !== 0) === (spindle.value === 'sub');
 /** Rohteil der gezeigten Spindel: an der Gegenspindel das abgestochene Teil */
 function curStock(): Stock {
-  const s = props.stock;
-  if (spindle.value !== 'sub' || s.shape !== 'cylinder') return s;
+  // Drehen: Rohteil ist immer Stangenmaterial (auch wenn im Programm noch „Quader“ eingestellt ist)
+  const s: Stock = isLathe.value && props.stock.shape !== 'cylinder' ? { ...props.stock, shape: 'cylinder' } : props.stock;
+  if (spindle.value !== 'sub' || !isLathe.value) return s;
   return { ...s, l: props.toolpath?.subPartLength ?? s.l, f: 0 };
 }
 

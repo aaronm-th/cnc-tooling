@@ -419,6 +419,8 @@ function dragDetails(e: PointerEvent) {
 }
 
 watch(() => meta.machine_id, () => loadMachines().catch(() => {}));
+// Drehmaschine gewählt, Rohteil noch Quader: auf Rundmaterial umstellen (Ø/Länge bleiben)
+watch(() => machine.value?.kind, (k) => { if (k === 'lathe' && meta.stock.shape === 'box') meta.stock.shape = 'cylinder'; });
 const closeMenus = () => (menu.value = '');
 onMounted(() => window.addEventListener('click', closeMenus));
 onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
