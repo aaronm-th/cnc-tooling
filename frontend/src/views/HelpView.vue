@@ -58,7 +58,14 @@ const featureList = computed(() => {
           mit Dichte sind schon angelegt. Eigene Werkstoffe (z. B. Handelsnamen) lassen sich ergänzen; unter „Weitere Bezeichnungen“
           eingetragene Namen (V2A, GG25, Ms58 …) findet die Suche im Auftrag ebenfalls.</li>
         <li><b>Auftrag anlegen</b>: Teil, Zeichnungsnummer, Kunde, Stückzahl, Termin – und die <b>technische Zeichnung</b> hochladen
-          (einfach die PDF auf die Auftragsliste oder in den Auftrag ziehen).</li>
+          (einfach die PDF auf die Auftragsliste oder in den Auftrag ziehen). Der Auftrag zeigt eine Übersicht aus Kacheln – Auftragsdaten,
+          Zeichnung, 3D-Modell, CNC-Programme, Rüstpläne, Messprogramme, Fotos &amp; Dokumente; ein Klick auf eine Kachel zeigt nur diesen Teil.
+          Welche Kachel ein Anhang bekommt, bestimmt seine Art (Zeichnung, 3D-/CAD-Modell, sonst Fotos &amp; Dokumente).</li>
+        <li><b>Messprogramme:</b> DeMeet-Programme (*.amp) in der Kachel „Messprogramme“ hochladen oder einfach auf den Auftrag ziehen.
+          Ändert sich das Programm, „Neue Version“ wählen und kurz notieren, was geändert wurde – alte Versionen bleiben herunterladbar.
+          Der Inhalt ist vom Hersteller verschlüsselt und lässt sich hier nicht bearbeiten; die App verwaltet die Datei samt Versionen.
+          Fotos der Aufspannung, Prüfpläne oder Messprotokolle über die Büroklammer (oder per Ziehen auf das Messprogramm) als Unterlage
+          ablegen – für alle Versionen oder für eine bestimmte, z. B. „Messprotokoll Erstmuster“ zu Version 2.</li>
         <li><b>3D-Modelle ansehen und messen:</b> STEP-/IGES-Dateien (<code>.step .stp .iges .igs .brep</code>) am Auftrag öffnen sich in der 3D-Ansicht.
           Drehen mit der linken, Verschieben mit der rechten Maustaste, Mausrad zoomt; Doppelklick setzt den Drehpunkt.
           Werkzeuge: <b>Ø / Radius</b> – auf eine Bohrung, Welle, Fase, Rundung oder Kreiskante klicken (Kegel liefert den Winkel, Bögen den Radius,
@@ -80,15 +87,37 @@ const featureList = computed(() => {
         <li><b>Programme im Auftrag anlegen</b> – je Arbeitsgang (OP10, OP20 …) ein NC-Programm oder ein Mazatrol-Einrichteblatt.
           Vorhandene NC-Dateien lassen sich in den Auftrag ziehen.</li>
         <li><b>Im Büro schreiben:</b> Bausteine einfügen, Code anpassen. Fehler und Auffälligkeiten erscheinen sofort im Reiter „Prüfung“ und als Markierung im Editor.
-          Die Zeichnung lässt sich rechts statt der Simulation einblenden („Zeichnung“) oder in einem eigenen Fenster auf dem zweiten Bildschirm öffnen.</li>
+          Die Bereiche Code, Simulation, Zeichnung und Details (Prüfung, Rüstplan, Laufzeit, Programmdaten, Versionen) lassen sich oben einzeln
+          ein- und ausblenden; die Trennlinien dazwischen sind verschiebbar, die Details lassen sich unter oder neben die Simulation setzen.
+          Die Aufteilung merkt sich der Browser. Die Zeichnung kann auch in einem eigenen Fenster auf dem zweiten Bildschirm geöffnet werden.</li>
         <li><b>Rüstplan:</b> Im Editor unter „Rüstplan“ festlegen, welches Werkzeug auf welchem Platz sitzt. „Aus Programm übernehmen“
           legt die Plätze aus den T-Wörtern an und liest die Bezeichnung aus dem Kommentar, z. B. <code>T0505 (BOHRER D5 ANGETRIEBEN)</code> –
           passt ein Werkzeug aus dem Bestand, wird es vorgeschlagen. „Kopieren von …“ übernimmt den Plan eines ähnlichen Teils.
-          Die Prüfung warnt bei nicht belegten Plätzen und bei angetriebenen Werkzeugen ohne angetriebenen Halter; Art und Ø steuern die Abtragsdarstellung.</li>
+          Die Prüfung warnt bei nicht belegten Plätzen und bei angetriebenen Werkzeugen ohne angetriebenen Halter; Art und Ø steuern die Abtragsdarstellung (bei Stechwerkzeugen gilt das Feld als Schneidenbreite, Bezugspunkt ist die teileseitige Ecke, die Schneide reicht also Richtung Futter).</li>
         <li><b>Verfahrwege prüfen:</b> Simulation abspielen oder Satz für Satz durchgehen; ein Klick auf eine Bahn springt zur Zeile im Code.</li>
-        <li><b>Freigeben &amp; übertragen:</b> Status auf „Freigegeben“ setzen, Datei herunterladen (USB-Stick/Netzlaufwerk) und Rüstblatt drucken.</li>
-        <li><b>Wiederholauftrag:</b> Kommt das Teil wieder, im alten Auftrag auf „Wiederholauftrag“ klicken – Programme mit Rüstplan und Zeichnungen werden übernommen.</li>
+        <li><b>Freigeben &amp; übertragen:</b> Status auf „Freigegeben“ setzen, Datei herunterladen (USB-Stick/Netzlaufwerk) und Rüstblatt drucken – im Programm über „Mehr“ oder im Auftrag unter „Rüstpläne“ für einzelne oder alle Programme auf einmal (je Programm eine Seite); dort lässt sich auch die Werkzeugliste gesamt drucken.</li>
+        <li><b>Wiederholauftrag:</b> Kommt das Teil wieder, im alten Auftrag auf „Wiederholauftrag“ klicken – Programme mit Rüstplan, Zeichnungen und Messprogramme (mit Unterlagen) werden übernommen.</li>
       </ol>
+    </section>
+
+    <section class="card p-5 text-sm text-slate-700 space-y-2">
+      <h2 class="font-bold text-base text-slate-900">Bausteine</h2>
+      <p>
+        Bausteine sind fertige Code-Stücke, die im Editor über „Baustein“ hinter der Cursorzeile eingefügt werden. Das Menü zeigt nur,
+        was zur Maschine passt (Drehen/Fräsen, angetriebene Werkzeuge) und lässt sich durchsuchen. Je Baustein lässt sich festlegen,
+        welche Maschinen ihn verwenden dürfen – z. B. drei baugleiche Drehmaschinen mit denselben M-Codes; ohne Auswahl gilt er für alle.
+        Unter <RouterLink to="/bausteine" class="text-sky-700 hover:underline">Bausteine</RouterLink> lassen sich die mitgelieferten ändern und eigene anlegen;
+        schneller geht es im Editor: Zeilen markieren → „Baustein“ → „Markierung als Baustein speichern“.
+      </p>
+      <ul class="list-disc pl-5 space-y-1">
+        <li><code class="bg-slate-100 px-1 rounded">{Anfahren Ø:52.}</code> ist ein Platzhalter: Beim Einfügen fragt ein Fenster den Wert ab, „52.“ ist die Vorgabe.
+          Gleiche Bezeichnung heißt gleicher Wert. Hat die Vorgabe einen Dezimalpunkt, bekommt eine eingegebene ganze Zahl ihn auch (52 → 52.).</li>
+        <li>Platzhalter mit Werkzeug (Vorgabe wie <code class="bg-slate-100 px-1 rounded">T0202</code>) schlagen die Werkzeuge aus dem Rüstplan vor;
+          ein Platzhalter „Bezeichnung“ wird dann mit dem Werkzeugnamen gefüllt.</li>
+        <li><code class="bg-slate-100 px-1 rounded">{@live_tool_cw:M13}</code> setzt den Code aus der Code-Tabelle der Maschine ein (hier: angetriebenes Werkzeug Rechtslauf),
+          sonst den Ersatz nach dem Doppelpunkt. Bleibt die Zeile dadurch leer, fällt sie weg.</li>
+        <li>Gelöschte Standardbausteine holt „Standard wiederherstellen“ zurück, geänderte setzt der Pfeil am Baustein zurück.</li>
+      </ul>
     </section>
 
     <section class="card p-5 text-sm text-slate-700 space-y-2">
@@ -141,7 +170,7 @@ const featureList = computed(() => {
         Die Teillänge kommt aus dem letzten Abstechschnitt. Im Viewer lässt sich zwischen Haupt- und Gegenspindel umschalten, beim Abspielen wechselt die Ansicht automatisch.
         Ob die Rückseite mit gespiegeltem Z programmiert wird (Z0 an der Stirnseite, Z− zum Futter), stellt man an der Maschine unter „Ausstattung“ ein.
         An der Gegenspindel wird das Teil als Rohteil im vollen Durchmesser gezeigt, die Kontur der Vorderseite wird nicht übernommen.</p>
-      <p>Der „Abtrag“ ist eine schnelle 2D-Näherung (Drehen im Schnitt X/Z, Fräsen von oben) und zeigt, ob die Kontur ungefähr stimmt.</p>
+      <p>Der „Abtrag“ ist eine schnelle 2D-Näherung (Drehen im Schnitt X/Z, Fräsen von oben) und zeigt, ob die Kontur ungefähr stimmt. Beim Drehen wird die Schneide als Rechteck ab dem programmierten Punkt angenommen (Breite = 2 × Eckenradius bzw. Stechbreite), ohne Schneidenradiuskorrektur. Die Gegenspindel beginnt nach dem Abstechen mit dem gewendeten Teil samt Hauptspindel-Abtrag.</p>
       <p class="text-amber-800">Nicht berücksichtigt: Werkzeug- und Schneidenradiuskorrekturen, Nullpunktverschiebungen, Unterprogramme, Makros/Variablen und herstellerspezifische Zyklen (z. B. Siemens CYCLE…). Das Einfahren an der Maschine ersetzt die Simulation nicht.</p>
     </section>
 

@@ -98,3 +98,30 @@ class ToolingMigrationTests(TransactionTestCase):
         self.assertEqual(tooling[1]['catalog_id'], drill.catalog_id)
         self.assertEqual(tooling[2]['name'], 'STECHER')
         self.assertEqual(Tool.objects.count(), 3)  # Grundbelegung bleibt
+
+
+class SnippetMachinesMigrationTests(TransactionTestCase):
+    before = [('programs', '0007_bausteine')]
+    after = [('programs', '0008_bausteine_mehrere_maschinen')]
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def test_single_machine_becomes_list(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.before)
+        apps = executor.loader.project_state(self.before).apps
+        M = apps.get_model('machines', 'Machine')
+        S = apps.get_model('programs', 'Snippet')
+        lathe = M.objects.create(name='Drehbank', kind='lathe')
+        own = S.objects.create(name='Eigen', code='M30', machine=lathe)
+        general = S.objects.create(name='Allgemein', code='M30')
+
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.after)
+        S = executor.loader.project_state(self.after).apps.get_model('programs', 'Snippet')
+        self.assertEqual(list(S.objects.get(id=own.id).machines.values_list('id', flat=True)), [lathe.id])
+        self.assertEqual(S.objects.get(id=general.id).machines.count(), 0)
+        self.assertGreater(S.objects.exclude(key='').count(), 0)  # Standardbausteine aus 0007

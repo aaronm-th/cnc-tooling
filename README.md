@@ -9,7 +9,9 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 
 - **Aufträge**: Auftragsnummer (fortlaufend je Jahr, z. B. 2026-001), Teil, Zeichnungsnr. + Index, Kunde, Bestellnr., Werkstoff,
   Stückzahl, Liefertermin (überfällige rot), Status *Offen → In Arbeit → Erledigt → Archiviert*, Suche (auch nach Programmnummer)
-  und Filter nach Maschine/Status, **Wiederholauftrag** mit einem Klick (Programme und Zeichnungen werden übernommen)
+  und Filter nach Maschine/Status, **Wiederholauftrag** mit einem Klick (Programme und Zeichnungen werden übernommen).
+  Die Auftragsseite ist eine Übersicht aus Kacheln (Auftragsdaten, Zeichnung, 3D-Modell, CNC-Programme, Rüstpläne,
+  Messprogramme, Fotos & Dokumente) mit dem Wichtigsten je Bereich; ein Klick öffnet nur diesen Bereich
 - **Zeichnungen & Anhänge** je Auftrag: PDF-Zeichnungen, 3D-Modelle, Fotos der Aufspannung, Mazatrol-Sicherungen … per Drag & Drop
   (bis 100 MB je Datei). Die Zeichnung wird neben dem Auftrag, im G-Code-Editor (statt der Simulation) und neben dem
   Mazatrol-Blatt angezeigt; „In eigenem Fenster öffnen“ für den zweiten Bildschirm
@@ -31,6 +33,9 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
   Eine Mazatrol-Datei erzeugt die App bewusst nicht (Binärformat von Mazak, je Generation verschieden)
 - **Editor** (CodeMirror 6): G-Code-Hervorhebung, Suchen/Ersetzen, Erklärung der G-/M-Codes beim Überfahren,
   Bausteine (Planen, G71/G70, Einstich, Gewinde G76, Bohrzyklen, Taschen …), Satznummern neu vergeben oder entfernen
+- **Bausteine** (eigene Seite): mitgelieferte und eigene Code-Stücke je Drehen/Fräsen, freigegeben für alle oder ausgewählte Maschinen, mit Platzhaltern
+  `{Anfahren Ø:52.}`, die beim Einfügen abgefragt werden, und `{@live_tool_cw:M13}` für M-Codes aus der Code-Tabelle der Maschine;
+  im Editor markierte Zeilen lassen sich direkt als Baustein speichern
 - **Prüfung beim Tippen**: Syntaxfehler, unbekannte Codes, unpassende Kreisbögen, fehlender Vorschub/Spindel,
   G96 ohne Drehzahlbegrenzung, Koordinaten ohne Dezimalpunkt (Fanuc!), F mm/U vs. mm/min verwechselt, Werkzeuge, die im Rüstplan
   nicht belegt sind, Bohrer/Fräser ohne angetriebenen Halter, fehlendes Programmende …
@@ -45,10 +50,17 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 - **Laufzeit-Schätzung** (gesamt, je Werkzeug), Verfahrwege, Bearbeitungsbereich
 - **Versionen**: jede Speicherung mit Codeänderung wird aufgehoben, Vergleich (Diff) mit dem aktuellen Stand, zurückholen;
   Schutz vor gegenseitigem Überschreiben, wenn zwei Leute gleichzeitig dasselbe Programm bearbeiten
+- **Messprogramme** (z. B. DeMeet `*.amp`): eigene Kachel im Auftrag. Programme hochladen (oder auf den Auftrag ziehen), jede
+  Änderung als neue Version mit Änderungsnotiz, Download für die Messmaschine unter dem ursprünglichen Dateinamen, ältere Versionen
+  bleiben abrufbar. Der Programminhalt von DeMeet ist vom Hersteller verschlüsselt und wird nicht geöffnet; angezeigt wird, was die
+  Datei offen mitbringt (Softwarestand, Speicherzeit, Speicherpfad). Je Messprogramm lassen sich **Unterlagen** ablegen
+  (Fotos der Aufspannung, Prüfpläne, Messprotokolle …), für alle Versionen oder eine bestimmte; Bilder mit Vorschau, PDFs öffnen
+  im Browser. Wiederholaufträge übernehmen die Messprogramme samt Versionen und Unterlagen.
 - **Werkzeugbestand & Rüstplan**: alle Werkzeuge der Werkstatt in einem maschinenunabhängigen Bestand. Jedes Programm hat seinen
   eigenen Rüstplan (Platz, Korrektur, Werkzeug, Notiz wie Ausspannlänge) – „Aus Programm übernehmen“ legt die Plätze aus den T-Wörtern an
   und schlägt aus den Kommentaren (`T0505 (BOHRER D5 ANGETRIEBEN)`) passende Werkzeuge vor; „Kopieren von …“ übernimmt den Plan eines
-  ähnlichen Teils, Wiederholaufträge nehmen ihn mit. Der Auftrag zeigt alle Rüstpläne und eine Werkzeugliste gesamt.
+  ähnlichen Teils, Wiederholaufträge nehmen ihn mit. Der Auftrag zeigt alle Rüstpläne (je mit dem NC-Programm, für das sie gelten) und eine Werkzeugliste gesamt –
+  beides lässt sich dort direkt drucken (ein Rüstblatt je Programm bzw. die Werkzeugliste mit Abhakkästchen).
 - **Maschinen**: Steuerung, Eilgang, Drehzahlgrenze, Dateiendung, CR/LF, Programmvorlage mit Platzhaltern, Grundbelegung
   (Werkzeuge, die meist eingerüstet bleiben – füllt neue Rüstpläne vor)
 - **Maschinenkonfiguration**: Achsen mit Bezeichnung, Art und Verfahrbereich (z. B. C-Achse, Gegenspindel, B-Schwenkkopf) und eine
@@ -61,7 +73,7 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
   sichtbar), Rückseitenbearbeitung in eigener Ansicht – Achsbuchstaben und Codes kommen aus der Maschinendefinition
 - **Austausch mit der Maschine**: NC-Dateien importieren (auch per Drag & Drop, Latin-1 wird erkannt) und für USB-Stick/Netzlaufwerk
   herunterladen (richtige Endung und Zeilenenden)
-- **Rüstblatt drucken** (Auftrag, Rüstplan mit Abhakkästchen, Rohteil, Laufzeit, Notizen, optional mit Programmlisting)
+- **Rüstblatt drucken** (Programm mit Version, Auftrag, Rüstplan mit Abhakkästchen, Rohteil, Laufzeit, Notizen, optional mit Programmlisting) – im Editor oder für alle Programme auf einmal aus der Kachel „Rüstpläne“ im Auftrag
 - Profile ohne Passwort („Wer arbeitet gerade?“) wie in den anderen Apps, Django-Admin unter `/admin/`, API-Doku unter `/api/docs`
 
 ### Auf Tempo ausgelegt
@@ -127,6 +139,8 @@ Auftragsliste ziehen) → im Auftrag NC-Programme bzw. Mazatrol-Blätter anlegen
 Zum Ausprobieren oder Vorführen legt `python manage.py beispiel_anlegen` (im Backend-Container) einen fertigen Beispielauftrag an:
 Flanschwelle mit Zeichnung, STEP-Modell, Maschine mit Gegenspindel und NC-Programm, siehe
 [`backend/beispiel/flanschwelle/`](backend/beispiel/flanschwelle/ANLEITUNG.md).
+Gibt es ihn schon, ändert der Befehl nichts; `python manage.py beispiel_anlegen --neu` löscht den Beispielauftrag
+und legt ihn neu an (eigene Änderungen daran gehen verloren, die Beispielwerkzeuge im Bestand werden zurückgesetzt).
 
 Beim Update von einer Version ohne Aufträge legt die Migration für jedes bestehende Programm automatisch einen Auftrag an
 (mit Zeichnungsnr., Kunde und Werkstoff des Programms).

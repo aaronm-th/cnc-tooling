@@ -135,3 +135,48 @@ class ProgramApiTests(ApiTestCase):
         rev = self.call('get', f"/programs/revisions/{revisions[0]['id']}/")
         self.assertEqual(rev['sheet']['units'][1]['type'], 'BAR')
         self.call('get', f"/programs/{p['id']}/download/", status=400)
+
+
+class SnippetApiTests(ApiTestCase):
+    def test_standard_snippets_seeded_and_restorable(self):
+        from .snippets import standard
+        items = self.call('get', '/snippets/')
+        self.assertEqual(len(items), len(standard()))
+        self.assertTrue(all(s['builtin'] for s in items))
+        face = next(s for s in items if s['key'] == 'lathe_face')
+        self.call('delete', f"/snippets/{face['id']}/")
+        changed = next(s for s in items if s['key'] == 'lathe_end')
+        self.call('put', f"/snippets/{changed['id']}/", {**changed, 'name': 'Ende eigen', 'code': 'M30'})
+        items = self.call('post', '/snippets/restore/')
+        self.assertEqual(len(items), len(standard()))
+        self.assertEqual(next(s for s in items if s['key'] == 'lathe_end')['name'], 'Ende eigen')  # bleibt geändert
+        reset = self.call('post', f"/snippets/{changed['id']}/reset/")
+        self.assertEqual(reset['name'], 'Programmende')
+
+    def test_own_snippet_validation(self):
+        m1 = Machine.objects.create(name='Spinner 1', kind='lathe')
+        m2 = Machine.objects.create(name='Spinner 2', kind='lathe')
+        mill = Machine.objects.create(name='DMG', kind='mill')
+        s = self.call('post', '/snippets/', {'name': 'Rückzug', 'group': 'other', 'kind': 'lathe', 'machine_ids': [m2.id, m1.id, m1.id],
+                                             'code': 'G00 X{X:200.} Z{Z:200.}\r\n'})
+        self.assertFalse(s['builtin'])
+        self.assertEqual(s['code'], 'G00 X{X:200.} Z{Z:200.}')
+        self.assertEqual(s['machine_ids'], [m1.id, m2.id])
+        self.assertGreater(s['position'], 0)
+        # Fräsmaschine passt nicht zu einem Dreh-Baustein, unbekannte Maschine
+        self.call('put', f"/snippets/{s['id']}/", {**s, 'machine_ids': [m1.id, mill.id]}, status=400)
+        self.call('put', f"/snippets/{s['id']}/", {**s, 'machine_ids': [9999]}, status=400)
+        s = self.call('put', f"/snippets/{s['id']}/", {**s, 'machine_ids': [m1.id]})
+        self.assertEqual(s['machine_ids'], [m1.id])
+        self.call('post', '/snippets/', {'name': 'kaputt', 'code': 'G00 X{X:200.'}, status=400)
+        self.call('post', '/snippets/', {'name': 'leer', 'code': 'G00 X{:1}'}, status=400)
+        self.call('post', '/snippets/', {'name': 'x', 'group': 'gibtsnicht', 'code': 'M30'}, status=400)
+        self.assertEqual(self.call('post', '/snippets/', {'name': 'x', 'code': 'M30'})['machine_ids'], [])
+        m1.delete()  # Maschine weg -> Baustein gilt wieder für alle
+        own = [x for x in self.call('get', '/snippets/') if x['name'] == 'Rückzug'][0]
+        self.assertEqual(own['machine_ids'], [])
+
+    def test_standard_placeholders_are_valid(self):
+        from .snippets import check_code, standard
+        for s in standard():
+            self.assertIsNone(check_code(s['code']), s['key'])

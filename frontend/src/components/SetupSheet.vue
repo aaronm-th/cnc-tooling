@@ -4,7 +4,7 @@ import { computed } from 'vue';
 import type { ToolUse, Toolpath } from '../lib/gcode/types';
 import type { Machine, Program, ToolSlot } from '../types';
 import { slotLabel, slotOffset } from '../lib/tooling';
-import { STATUS, TOOL_KINDS, formatDateTime, formatDay, formatDuration } from '../utils';
+import { STATUS, TOOL_KINDS, formatDateTime, formatDay, formatDuration, programNumber, toolKindSize } from '../utils';
 
 const props = defineProps<{ program: Program; code: string; machine: Machine | null; toolpath: Toolpath | null; withCode: boolean }>();
 
@@ -26,8 +26,8 @@ const firstUse = (n: number) => uses.value.get(n)?.firstLine;
   <div class="hidden print:block text-[11pt] text-black">
     <div class="flex justify-between items-start border-b-2 border-black pb-2 mb-3">
       <div>
-        <div class="text-[9pt] uppercase tracking-wide">Rüstblatt</div>
-        <div class="text-xl font-bold">O{{ program.number }} – {{ program.name }}</div>
+        <div class="text-[9pt] uppercase tracking-wide">Rüstblatt für {{ program.kind === 'mazatrol' ? 'Mazatrol-Programm' : 'NC-Programm' }}</div>
+        <div class="text-xl font-bold">{{ programNumber(program) }} – {{ program.name }}</div>
       </div>
       <div class="text-right text-[9pt]">
         Version {{ program.version }} · {{ STATUS[program.status].label }}<br />
@@ -36,7 +36,11 @@ const firstUse = (n: number) => uses.value.get(n)?.firstLine;
     </div>
     <table class="w-full mb-4 text-[10pt]">
       <tbody>
-        <tr><td class="font-semibold w-40">Auftrag</td><td>{{ program.order.number }} – {{ program.order.title }}{{ program.order.quantity ? ` (${program.order.quantity} Stk.)` : '' }}{{ program.order.due_date ? `, Termin ${formatDay(program.order.due_date)}` : '' }}</td></tr>
+        <tr>
+          <td class="font-semibold w-40">Gilt für Programm</td>
+          <td><b>{{ programNumber(program) }}</b> {{ program.name }} – Version {{ program.version }} vom {{ formatDateTime(program.updated_at) }}</td>
+        </tr>
+        <tr><td class="font-semibold">Auftrag</td><td>{{ program.order.number }} – {{ program.order.title }}{{ program.order.quantity ? ` (${program.order.quantity} Stk.)` : '' }}{{ program.order.due_date ? `, Termin ${formatDay(program.order.due_date)}` : '' }}</td></tr>
         <tr><td class="font-semibold">Maschine</td><td>{{ machine?.name ?? '–' }} {{ machine?.control ? `(${machine.control})` : '' }}</td></tr>
         <tr><td class="font-semibold">Zeichnungsnr.</td><td>{{ program.order.part_number || '–' }}{{ program.order.drawing_index ? ` Index ${program.order.drawing_index}` : '' }}</td></tr>
         <tr><td class="font-semibold">Kunde</td><td>{{ program.order.customer || '–' }}</td></tr>
@@ -63,7 +67,7 @@ const firstUse = (n: number) => uses.value.get(n)?.firstLine;
             <td class="font-mono font-bold">{{ slotLabel(r.slot.number) }}</td>
             <td class="font-mono">{{ String(slotOffset(r.slot)).padStart(2, '0') }}</td>
             <td>{{ r.slot.name || '–' }}<b v-if="r.slot.live && lathe && !/angetr/i.test(r.slot.name)">&nbsp;(angetrieben)</b></td>
-            <td>{{ [TOOL_KINDS[r.slot.kind] && r.slot.kind !== 'other' ? TOOL_KINDS[r.slot.kind] : '', r.slot.diameter ? `Ø${r.slot.diameter}` : '', r.slot.corner_radius ? `r${r.slot.corner_radius}` : ''].filter(Boolean).join(' ') }}</td>
+            <td>{{ toolKindSize(r.slot) }}</td>
             <td>{{ r.slot.holder }}</td>
             <td>{{ r.slot.notes }}</td>
             <td class="text-right">{{ r.use ? r.use.firstLine + 1 : '' }}</td>

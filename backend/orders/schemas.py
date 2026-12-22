@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from ninja import Field, Schema
 
@@ -83,6 +83,49 @@ class OrderSummaryOut(Schema):
     created_at: datetime
 
 
+class MeasureRevisionOut(Schema):
+    id: int
+    version: int
+    filename: str
+    size: int
+    comment: str
+    info: Dict[str, Any]
+    uploaded_by: Optional[ProfileRef]
+    created_at: datetime
+
+
+class MeasureDocumentOut(Schema):
+    id: int
+    revision_id: Optional[int]
+    filename: str
+    size: int
+    content_type: str
+    comment: str
+    uploaded_by: Optional[ProfileRef]
+    created_at: datetime
+
+
+class MeasureDocumentPatch(Schema):
+    comment: Optional[str] = None
+    # 0 = für das ganze Programm
+    revision_id: Optional[int] = None
+
+
+class MeasureProgramOut(Schema):
+    id: int
+    name: str
+    description: str
+    revisions: List[MeasureRevisionOut]
+    documents: List[MeasureDocumentOut]
+    created_at: datetime
+    updated_at: datetime
+
+
+class MeasureProgramPatch(Schema):
+    name: Optional[str] = Field(None, min_length=1, max_length=200)
+    description: Optional[str] = Field(None, max_length=300)
+
+
 class OrderOut(Schema):
     id: int
     number: str
@@ -101,6 +144,7 @@ class OrderOut(Schema):
     notes: str
     programs: List[ProgramSummaryOut]
     attachments: List[AttachmentOut]
+    measure_programs: List[MeasureProgramOut]
     created_by: Optional[ProfileRef]
     updated_by: Optional[ProfileRef]
     updated_at: datetime

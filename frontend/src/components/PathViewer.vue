@@ -8,6 +8,7 @@ import type { Stock } from '../types';
 import type { PartGeometry } from '../lib/step/placement';
 import { rasterizeSolid, type SolidView } from '../lib/step/raster';
 import { formatDuration } from '../utils';
+import { turnCutPolygons } from '../lib/gcode/turnCut';
 
 const props = defineProps<{
   toolpath: Toolpath | null;
@@ -53,6 +54,19 @@ const spindle = ref<'main' | 'sub'>('main');
 const hasSub = computed(() => isLathe.value && !!props.toolpath?.hasSub);
 watch(hasSub, (h) => { if (!h) spindle.value = 'main'; });
 /** Segment gehört zur gezeigten Spindel? */
+/** Erster Satz an der Gegenspindel: alles davor an der Hauptspindel gehört zum übergebenen (abgestochenen) Teil */
+const firstSubSeg = computed(() => {
+  const tp = props.toolpath;
+  if (!tp?.hasSub) return -1;
+  for (let k = 0; k < tp.count; k++) if (tp.flags[k] & SEGF_SUB) return k;
+  return -1;
+});
+/** Gegenspindel mit abgestochenem Teil: Länge L, Hauptspindel-Z wird zu -Z - L (Teil gewendet) */
+function subTransfer(): { first: number; len: number } | null {
+  const tp = props.toolpath;
+  if (spindle.value !== 'sub' || props.stock.shape !== 'cylinder' || !tp || tp.subPartLength == null || firstSubSeg.value < 0) return null;
+  return { first: firstSubSeg.value, len: tp.subPartLength };
+}
 const onSpindle = (k: number) => !hasSub.value || ((props.toolpath!.flags[k] & SEGF_SUB) !== 0) === (spindle.value === 'sub');
 /** Rohteil der gezeigten Spindel: an der Gegenspindel das abgestochene Teil */
 function curStock(): Stock {
@@ -552,33 +566,34 @@ function cutSegments(from: number, to: number) {
     const BIG = 1e4;
     let path = new Path2D();
     let count = 0;
+    const tr = subTransfer();
     for (let k = from; k < to; k++) {
-      if (tp.type[k] === SEG_RAPID || tp.type[k] === SEG_DWELL || !onSpindle(k)) continue;
+      // an der Gegenspindel zuerst die Hauptspindel-Bearbeitung des übergebenen Teils (gewendet)
+      const fromMain = !!tr && k < tr.first && !(tp.flags[k] & SEGF_SUB);
+      if (tp.type[k] === SEG_RAPID || tp.type[k] === SEG_DWELL || (!fromMain && !onSpindle(k))) continue;
       const o = k * 6;
       // Fräsen/Bohren mit angetriebenem Werkzeug außerhalb der Drehmitte trägt nicht rotationssymmetrisch ab
       if (tp.flags[k] & SEGF_MILL && (Math.hypot(tp.pts[o], tp.pts[o + 1]) > 0.01 || Math.hypot(tp.pts[o + 3], tp.pts[o + 4]) > 0.01)) continue;
-      let za = tp.pts[o + 2], ra = tp.pts[o], zb = tp.pts[o + 5], rb = tp.pts[o + 3];
-      if (za > zb) { [za, zb] = [zb, za]; [ra, rb] = [rb, ra]; }
+      let za = tp.pts[o + 2], zb = tp.pts[o + 5];
+      const ra = tp.pts[o], rb = tp.pts[o + 3];
+      if (fromMain) { za = -za - tr!.len; zb = -zb - tr!.len; }
       const tool = toolOf(tp.tool[k]);
       const kind = tool?.kind ?? '';
-      const half = Math.max((tool?.corner_radius ?? 0.4), 0.2);
       if (kind === 'drill' || kind === 'tap' || (kind === 'mill' && Math.abs(ra) < 0.01 && Math.abs(rb) < 0.01)) {
         const r = Math.max((tool?.diameter ?? 4) / 2, 0.5);
-        path.rect(za, -r, zb - za, 2 * r);
-      } else if (kind === 'boring') {
-        // Innenbearbeitung: alles zwischen Achse und Schneide
-        for (const sg of [1, -1]) {
-          path.moveTo(za - half, sg * ra); path.lineTo(zb + half, sg * rb);
-          path.lineTo(zb + half, 0); path.lineTo(za - half, 0); path.closePath();
-        }
+        path.rect(Math.min(za, zb), -r, Math.abs(zb - za), 2 * r);
       } else {
-        for (const sg of [1, -1]) {
-          if (sg === 1) {
-            path.moveTo(za - half, ra); path.lineTo(za - half, BIG); path.lineTo(zb + half, BIG); path.lineTo(zb + half, rb);
-          } else {
-            path.moveTo(za - half, -ra); path.lineTo(zb + half, -rb); path.lineTo(zb + half, -BIG); path.lineTo(za - half, -BIG);
+        // Schneidenbreite: Stechwerkzeug nach Breite (Ø-Feld), Bezug teileseitig, reicht also nach -Z;
+        // Drehmeißel mit Spitze vorn (Breite aus dem Eckenradius) reicht nach +Z. Gewendet spiegelt sich die Richtung.
+        let width = kind === 'grooving' && (tool?.diameter ?? 0) > 0
+          ? -tool!.diameter
+          : Math.max(2 * (tool?.corner_radius ?? 0.4), 0.4);
+        if (fromMain) width = -width;
+        for (const poly of turnCutPolygons(za, ra, zb, rb, width, kind === 'boring', BIG)) {
+          for (const sg of [1, -1]) {
+            poly.forEach(([z, r], i) => (i ? path.lineTo(z, sg * r) : path.moveTo(z, sg * r)));
+            path.closePath();
           }
-          path.closePath();
         }
       }
       if (++count >= 400) { c.fill(path); path = new Path2D(); count = 0; }
@@ -675,7 +690,10 @@ function renderMaterial(upto: number) {
     setWorldTransform(c);
     c.fillStyle = view.value === 'XZ' ? '#94a3b8' : 'hsl(215 20% 82%)';
     const s = curStock();
-    if (view.value === 'XZ') c.fillRect(-s.l, -s.d / 2, s.l + (s.f || 0), s.d);
+    const tr = view.value === 'XZ' ? subTransfer() : null;
+    // abgestochenes Teil: Rohteil inkl. Planzugabe, gewendet; der Abtrag der Hauptspindel folgt in cutSegments
+    if (tr) c.fillRect(-tr.len - (props.stock.f || 0), -s.d / 2, tr.len + (props.stock.f || 0), s.d);
+    else if (view.value === 'XZ') c.fillRect(-s.l, -s.d / 2, s.l + (s.f || 0), s.d);
     else c.fillRect(s.x0, s.y0, s.w, s.h);
     matState = { scale, cu, cv, upto: 0, valid: true, view: view.value + spindle.value };
   }

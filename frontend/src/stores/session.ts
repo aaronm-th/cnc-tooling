@@ -1,6 +1,6 @@
 import { computed, reactive } from 'vue';
 import { apiService } from '../services/api';
-import type { CatalogTool, Machine, Material, Profile } from '../types';
+import type { CatalogTool, Machine, Material, Profile, Snippet } from '../types';
 
 const STORAGE_KEY = 'cnc_active_profile_id';
 
@@ -16,6 +16,8 @@ export const session = reactive({
   catalogLoaded: false,
   materials: [] as Material[],
   materialsLoaded: false,
+  snippets: [] as Snippet[],
+  snippetsLoaded: false,
 });
 
 export const currentProfile = computed(() => session.profiles.find((p) => p.id === session.profileId) ?? null);
@@ -66,4 +68,11 @@ export async function loadMaterials(force = false) {
   session.materials = await apiService.getMaterials();
   session.materialsLoaded = true;
   return session.materials;
+}
+
+export async function loadSnippets(force = false) {
+  if (session.snippetsLoaded && !force) return session.snippets;
+  session.snippets = await apiService.getSnippets();
+  session.snippetsLoaded = true;
+  return session.snippets;
 }

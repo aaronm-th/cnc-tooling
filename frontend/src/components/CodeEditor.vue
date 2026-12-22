@@ -230,7 +230,19 @@ function focus() {
   view?.focus();
 }
 
-defineExpose({ gotoLine, insertAtCursor, replaceAll, focus });
+/** Markierter Text, auf ganze Zeilen erweitert ('' ohne Markierung) */
+function selectedLines(): string {
+  if (!view) return '';
+  const sel = view.state.selection.main;
+  if (sel.empty) return '';
+  const doc = view.state.doc;
+  const from = doc.lineAt(sel.from).from;
+  const toLine = doc.lineAt(sel.to);
+  const to = sel.to === toLine.from && sel.to > sel.from ? toLine.from - 1 : toLine.to;
+  return doc.sliceString(from, Math.max(from, to));
+}
+
+defineExpose({ gotoLine, insertAtCursor, replaceAll, focus, selectedLines });
 </script>
 
 <template>

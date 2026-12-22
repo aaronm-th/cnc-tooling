@@ -1,7 +1,7 @@
 import axios from 'axios';
 import type { Sheet } from '../lib/mazatrol';
 import type {
-  Attachment, AttachmentKind, CatalogTool, CatalogToolData, Material, MaterialData, ToolingSource, Machine, MachineData, Order, OrderData, OrderStatus, OrderSummary, Profile, Program,
+  Attachment, AttachmentKind, CatalogTool, CatalogToolData, Material, MaterialData, MeasureProgram, Snippet, SnippetData, ToolingSource, Machine, MachineData, Order, OrderData, OrderStatus, OrderSummary, Profile, Program,
   ProgramKind, ProgramMeta, Revision, RevisionSummary, Tool, ToolData,
 } from '../types';
 
@@ -80,6 +80,25 @@ export const apiService = {
   async restoreMaterials(): Promise<Material[]> {
     return (await api.post('/materials/restore/', {})).data;
   },
+  // --- Bausteine ---
+  async getSnippets(): Promise<Snippet[]> {
+    return (await api.get('/snippets/')).data;
+  },
+  async createSnippet(data: SnippetData): Promise<Snippet> {
+    return (await api.post('/snippets/', data)).data;
+  },
+  async updateSnippet(id: number, data: SnippetData): Promise<Snippet> {
+    return (await api.put(`/snippets/${id}/`, data)).data;
+  },
+  async deleteSnippet(id: number): Promise<void> {
+    await api.delete(`/snippets/${id}/`);
+  },
+  async restoreSnippets(): Promise<Snippet[]> {
+    return (await api.post('/snippets/restore/', {})).data;
+  },
+  async resetSnippet(id: number): Promise<Snippet> {
+    return (await api.post(`/snippets/${id}/reset/`, {})).data;
+  },
   async toolingSources(params: { q?: string; machine_id?: number | null; exclude?: number } = {}): Promise<ToolingSource[]> {
     const p: Record<string, string | number> = {};
     if (params.q) p.q = params.q;
@@ -120,11 +139,13 @@ export const apiService = {
 
   // --- Anhänge ---
   async uploadAttachments(
-    orderId: number, files: File[], profileId: number | null, onProgress?: (fraction: number) => void,
+    orderId: number, files: File[], profileId: number | null, onProgress?: (fraction: number) => void, kind?: AttachmentKind,
   ): Promise<Attachment[]> {
     const form = new FormData();
     for (const f of files) form.append('files', f, f.name);
     if (profileId) form.append('profile_id', String(profileId));
+    // ohne Art: der Server rät aus der Dateiendung
+    if (kind) form.append('kind', kind);
     const res = await api.post(`/orders/${orderId}/attachments/`, form, {
       headers: { 'Content-Type': 'multipart/form-data' },
       onUploadProgress: (e) => onProgress?.(e.total ? e.loaded / e.total : 0),
@@ -145,6 +166,72 @@ export const apiService = {
   },
   attachmentUrl(id: number, download = false): string {
     return `/api/orders/attachments/${id}/file/${download ? '?download=1' : ''}`;
+  },
+
+  // --- Messprogramme ---
+  async createMeasureProgram(
+    orderId: number, file: File, profileId: number | null, opts: { name?: string; comment?: string } = {}, onProgress?: (fraction: number) => void,
+  ): Promise<MeasureProgram> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    if (profileId) form.append('profile_id', String(profileId));
+    if (opts.name) form.append('name', opts.name);
+    if (opts.comment) form.append('comment', opts.comment);
+    const res = await api.post(`/orders/${orderId}/measure-programs/`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (e) => onProgress?.(e.total ? e.loaded / e.total : 0),
+    });
+    return res.data;
+  },
+  async addMeasureRevision(
+    programId: number, file: File, profileId: number | null, comment: string, onProgress?: (fraction: number) => void,
+  ): Promise<MeasureProgram> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    if (profileId) form.append('profile_id', String(profileId));
+    if (comment) form.append('comment', comment);
+    const res = await api.post(`/orders/measure-programs/${programId}/revisions/`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (e) => onProgress?.(e.total ? e.loaded / e.total : 0),
+    });
+    return res.data;
+  },
+  async updateMeasureProgram(id: number, data: { name?: string; description?: string }): Promise<MeasureProgram> {
+    return (await api.patch(`/orders/measure-programs/${id}/`, data)).data;
+  },
+  async deleteMeasureProgram(id: number): Promise<void> {
+    await api.delete(`/orders/measure-programs/${id}/`);
+  },
+  async deleteMeasureRevision(id: number): Promise<MeasureProgram> {
+    return (await api.delete(`/orders/measure-revisions/${id}/`)).data;
+  },
+  async addMeasureDocuments(
+    programId: number, files: File[], profileId: number | null, opts: { comment?: string; revisionId?: number | null } = {},
+    onProgress?: (fraction: number) => void,
+  ): Promise<MeasureProgram> {
+    const form = new FormData();
+    for (const f of files) form.append('files', f, f.name);
+    if (profileId) form.append('profile_id', String(profileId));
+    if (opts.comment) form.append('comment', opts.comment);
+    if (opts.revisionId) form.append('revision_id', String(opts.revisionId));
+    const res = await api.post(`/orders/measure-programs/${programId}/documents/`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (e) => onProgress?.(e.total ? e.loaded / e.total : 0),
+    });
+    return res.data;
+  },
+  /** revisionId 0 = für das ganze Programm */
+  async updateMeasureDocument(id: number, data: { comment?: string; revision_id?: number }): Promise<MeasureProgram> {
+    return (await api.patch(`/orders/measure-documents/${id}/`, data)).data;
+  },
+  async deleteMeasureDocument(id: number): Promise<MeasureProgram> {
+    return (await api.delete(`/orders/measure-documents/${id}/`)).data;
+  },
+  measureDocumentUrl(id: number, download = false): string {
+    return `/api/orders/measure-documents/${id}/file/${download ? '?download=1' : ''}`;
+  },
+  measureFileUrl(revisionId: number): string {
+    return `/api/orders/measure-revisions/${revisionId}/file/`;
   },
 
   // --- Programme ---

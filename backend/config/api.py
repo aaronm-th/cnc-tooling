@@ -10,6 +10,7 @@ from orders.api import materials_router
 from orders.api import router as orders_router
 from profiles.api import router as profiles_router
 from programs.api import router as programs_router
+from programs.snippets_api import router as snippets_router
 
 api = NinjaAPI(title="CNC-Werkstatt API")
 logger = logging.getLogger('cnc.api')
@@ -36,6 +37,7 @@ api.add_router("/tools", catalog_router)
 api.add_router("/orders", orders_router)
 api.add_router("/materials", materials_router)
 api.add_router("/programs", programs_router)
+api.add_router("/snippets", snippets_router)
 
 
 @api.get("/health/", tags=["System"])

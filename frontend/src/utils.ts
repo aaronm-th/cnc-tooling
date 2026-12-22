@@ -142,3 +142,14 @@ export async function readTextFile(file: File): Promise<string> {
     return new TextDecoder('latin1').decode(buf);
   }
 }
+
+/** Maßangabe eines Werkzeugs: „Ø8 r0.4“, bei Stechwerkzeugen die Breite „b3 r0.2“ */
+export function toolSize(t: { kind: string; diameter: number; corner_radius: number }): string {
+  const d = t.diameter ? (t.kind === 'grooving' ? `b${t.diameter}` : `Ø${t.diameter}`) : '';
+  return [d, t.corner_radius ? `r${t.corner_radius}` : ''].filter(Boolean).join(' ');
+}
+
+/** Art und Maße: „Stechmeißel b3 r0.2“ */
+export function toolKindSize(t: { kind: string; diameter: number; corner_radius: number }): string {
+  return [TOOL_KINDS[t.kind] && t.kind !== 'other' ? TOOL_KINDS[t.kind] : '', toolSize(t)].filter(Boolean).join(' ');
+}

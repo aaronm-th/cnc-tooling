@@ -8,7 +8,7 @@ from machines.models import Machine
 from programs.models import Program
 from programs.tests import ApiTestCase
 
-from .models import Attachment, Order
+from .models import Attachment, MeasureRevision, Order
 
 MEDIA = tempfile.mkdtemp(prefix='cnc-test-media-')
 
@@ -225,3 +225,126 @@ class ExampleOrderCommandTests(ApiTestCase):
         self.assertEqual(Order.objects.filter(part_number='DEMO-1001').count(), 1)
         self.assertEqual(Machine.objects.filter(name='Demo-Drehzentrum').count(), 1)
         self.assertEqual(CatalogTool.objects.filter(name='Bohrer Ø5 VHM').count(), 1)
+
+
+def _amp(modified='1731237580'):
+    """Kleine Datei im Aufbau einer DeMeet-*.amp: lesbares Manifest (UTF-16) plus Programmteil."""
+    import io
+    import zipfile
+    manifest = ('<?xml version="1.0" encoding="UTF-16"?>\n<!-- AfDM, 1.5.7-6 -->\n<data><arr>'
+                '<elem idx="0"><id>creationTime</id><wstring>1731237580</wstring></elem>'
+                f'<elem idx="1"><id>modificationTime</id><wstring>{modified}</wstring></elem>'
+                '<elem idx="6"><id>savePath</id><wstring>Z:\\DeMeet\\Teil.amp</wstring></elem>'
+                '</arr><arr><elem><id>moduleId</id><uint>2</uint></elem></arr></data>')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('__manifest__.xml', '\ufeff'.encode('utf-16-le') + manifest.encode('utf-16-le'))
+        z.writestr('program.xml', b'<geheim/>')
+    return buf.getvalue()
+
+
+@override_settings(MEDIA_ROOT=MEDIA, SERVE_MEDIA_VIA_NGINX=False)
+class MeasureProgramTests(ApiTestCase):
+    def upload(self, url, filename, content, **form):
+        response = self.client.post(url, {'file': SimpleUploadedFile(filename, content), 'profile_id': self.profile.id, **form})
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
+    def test_versions_info_download_repeat_delete(self):
+        import os
+        from django.conf import settings
+        order = self.call('post', '/orders/', {'title': 'Gehäuse', 'profile_id': self.profile.id})
+        mp = self.upload(f"/api/orders/{order['id']}/measure-programs/", 'Gehaeuse Rohteil Optisch.amp', _amp())
+        self.assertEqual(mp['name'], 'Gehaeuse Rohteil Optisch')
+        v1 = mp['revisions'][0]
+        self.assertEqual(v1['version'], 1)
+        self.assertEqual(v1['info']['software'], 'AfDM 1.5.7-6')
+        self.assertEqual(v1['info']['format'], 'DeMeet')
+        self.assertEqual(v1['info']['save_path'], 'Z:\\DeMeet\\Teil.amp')
+        self.assertTrue(v1['info']['modified'].startswith('2024-11-10'))
+        self.assertEqual(v1['uploaded_by']['short'], 'MM')
+
+        mp = self.upload(f"/api/orders/measure-programs/{mp['id']}/revisions/", 'Gehaeuse Rohteil Optisch.amp', _amp('1731300000'),
+                         comment='Bohrung D8 ergänzt')
+        self.assertEqual([r['version'] for r in mp['revisions']], [2, 1])
+        self.assertEqual(mp['revisions'][0]['comment'], 'Bohrung D8 ergänzt')
+        # beliebige andere Datei: wird verwaltet, aber nicht gelesen
+        other = self.upload(f"/api/orders/{order['id']}/measure-programs/", 'Messung.txt', b'hallo', name='Calypso Flansch')
+        self.assertEqual(other['name'], 'Calypso Flansch')
+        self.assertEqual(other['revisions'][0]['info'], {})
+
+        r = self.client.get(f"/api/orders/measure-revisions/{v1['id']}/file/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('Gehaeuse Rohteil Optisch.amp', r['Content-Disposition'])
+        self.assertEqual(b''.join(r.streaming_content), _amp())
+
+        detail = self.call('get', f"/orders/{order['id']}/")
+        self.assertEqual(len(detail['measure_programs']), 2)
+        # Wiederholauftrag nimmt alle Versionen mit, die Dateien werden mitbenutzt
+        rep = self.call('post', f"/orders/{order['id']}/repeat/", {'profile_id': self.profile.id})
+        copied = next(m for m in rep['measure_programs'] if m['name'] == 'Gehaeuse Rohteil Optisch')
+        self.assertEqual([r['version'] for r in copied['revisions']], [2, 1])
+
+        # einzige Version nicht löschbar, sonst Version löschen; Datei bleibt, solange der Wiederholauftrag sie nutzt
+        self.call('delete', f"/orders/measure-revisions/{other['revisions'][0]['id']}/", status=400)
+        path = os.path.join(settings.MEDIA_ROOT, MeasureRevision.objects.get(id=v1['id']).file.name)
+        mp = self.call('delete', f"/orders/measure-revisions/{v1['id']}/")
+        self.assertEqual([r['version'] for r in mp['revisions']], [2])
+        self.assertTrue(os.path.exists(path))
+        self.call('delete', f"/orders/{rep['id']}/")
+        self.assertFalse(os.path.exists(path))
+        self.call('patch', f"/orders/measure-programs/{mp['id']}/", {'name': 'Gehäuse optisch', 'description': 'Aufspannung B'})
+        self.call('delete', f"/orders/measure-programs/{mp['id']}/")
+        self.assertEqual(len(self.call('get', f"/orders/{order['id']}/")['measure_programs']), 1)
+
+    def test_documents(self):
+        import os
+        from django.conf import settings
+        from .models import MeasureDocument
+        order = self.call('post', '/orders/', {'title': 'Gehäuse', 'profile_id': self.profile.id})
+        mp = self.upload(f"/api/orders/{order['id']}/measure-programs/", 'Teil.amp', _amp())
+        mp = self.upload(f"/api/orders/measure-programs/{mp['id']}/revisions/", 'Teil.amp', _amp('1731300000'))
+        v2 = mp['revisions'][0]
+        url = f"/api/orders/measure-programs/{mp['id']}/documents/"
+        r = self.client.post(url, {'files': [SimpleUploadedFile('Aufspannung.jpg', b'\xff\xd8bild'),
+                                             SimpleUploadedFile('Protokoll.pdf', b'%PDF-1.4')],
+                                   'profile_id': self.profile.id, 'comment': 'Erstmuster', 'revision_id': v2['id']})
+        self.assertEqual(r.status_code, 200, r.content)
+        docs = r.json()['documents']
+        self.assertEqual(sorted(d['filename'] for d in docs), ['Aufspannung.jpg', 'Protokoll.pdf'])
+        self.assertTrue(all(d['revision_id'] == v2['id'] and d['comment'] == 'Erstmuster' for d in docs))
+        jpg = next(d for d in docs if d['filename'] == 'Aufspannung.jpg')
+        self.assertEqual(jpg['content_type'], 'image/jpeg')
+        # Bilder/PDF im Browser, HTML nur als Download
+        r = self.client.get(f"/api/orders/measure-documents/{jpg['id']}/file/")
+        self.assertEqual(r['Content-Type'], 'image/jpeg')
+        self.assertTrue(r['Content-Disposition'].startswith('inline'))
+        r = self.client.post(url, {'files': [SimpleUploadedFile('notiz.html', b'<script>alert(1)</script>')]})
+        html = next(d for d in r.json()['documents'] if d['filename'] == 'notiz.html')
+        r = self.client.get(f"/api/orders/measure-documents/{html['id']}/file/")
+        self.assertEqual(r['Content-Type'], 'application/octet-stream')
+        self.assertTrue(r['Content-Disposition'].startswith('attachment'))
+        # fremde Version wird abgelehnt
+        other = self.upload(f"/api/orders/{order['id']}/measure-programs/", 'Anders.amp', _amp())
+        self.call('patch', f"/orders/measure-documents/{jpg['id']}/", {'revision_id': other['revisions'][0]['id']}, status=400)
+        prog = self.call('patch', f"/orders/measure-documents/{jpg['id']}/", {'revision_id': 0, 'comment': 'Spannmittel'})
+        doc = next(d for d in prog['documents'] if d['id'] == jpg['id'])
+        self.assertEqual((doc['revision_id'], doc['comment']), (None, 'Spannmittel'))
+        # Version löschen: Unterlage bleibt, gilt dann für das Programm
+        pdf = next(d for d in prog['documents'] if d['filename'] == 'Protokoll.pdf')
+        prog = self.call('delete', f"/orders/measure-revisions/{v2['id']}/")
+        self.assertIsNone(next(d for d in prog['documents'] if d['id'] == pdf['id'])['revision_id'])
+        # Wiederholauftrag übernimmt Unterlagen mit, Datei wird geteilt
+        rep = self.call('post', f"/orders/{order['id']}/repeat/", {'profile_id': self.profile.id})
+        copied = next(m for m in rep['measure_programs'] if m['name'] == 'Teil')
+        self.assertEqual(len(copied['documents']), 3)
+        path = os.path.join(settings.MEDIA_ROOT, MeasureDocument.objects.get(id=jpg['id']).file.name)
+        self.call('delete', f"/orders/measure-programs/{mp['id']}/")
+        self.assertTrue(os.path.exists(path))
+        self.call('delete', f"/orders/{rep['id']}/")
+        self.assertFalse(os.path.exists(path))
+
+    def test_broken_zip_has_no_info(self):
+        from .measure import read_info
+        import io
+        self.assertEqual(read_info(io.BytesIO(b'PK\x03\x04kaputt'), 'x.amp'), {})

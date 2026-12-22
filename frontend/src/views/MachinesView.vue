@@ -474,7 +474,7 @@ const unknownPlaceholders = computed(() => {
             <span class="label">Art</span>
             <select v-model="toolEdit.kind" class="input"><option v-for="(l, k) in TOOL_KINDS" :key="k" :value="k">{{ l }}</option></select>
           </label>
-          <label><span class="label">Ø (mm)</span><input v-model.number="toolEdit.diameter" type="number" step="any" min="0" class="input" /></label>
+          <label><span class="label">{{ toolEdit.kind === 'grooving' ? 'Breite (mm)' : 'Ø (mm)' }}</span><input v-model.number="toolEdit.diameter" type="number" step="any" min="0" class="input" /></label>
           <label><span class="label">Schneidenradius</span><input v-model.number="toolEdit.corner_radius" type="number" step="any" min="0" class="input" /></label>
           <label class="col-span-2"><span class="label">Halter / Platte</span><input v-model="toolEdit.holder" class="input" /></label>
           <label><span class="label">vc (m/min)</span><input v-model.number="toolEdit.cutting_speed" type="number" step="any" min="0" class="input" /></label>

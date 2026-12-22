@@ -9,7 +9,7 @@ import type { ToolUse } from '../lib/gcode/types';
 import {
   applyTool, baseSlots, emptySlot, slotLabel, slotOffset, slotsFromProgram, suggestCatalog, toolCalls, unusedSlots,
 } from '../lib/tooling';
-import { TOOL_KINDS, formatDateTime, formatDuration } from '../utils';
+import { TOOL_KINDS, formatDateTime, formatDuration, toolKindSize } from '../utils';
 import CatalogSelect from './CatalogSelect.vue';
 import Modal from './Modal.vue';
 
@@ -38,7 +38,7 @@ function set(list: ToolSlot[]) {
 }
 
 function describe(s: ToolSlot) {
-  return [TOOL_KINDS[s.kind] && s.kind !== 'other' ? TOOL_KINDS[s.kind] : '', s.diameter ? `Ø${s.diameter}` : '', s.corner_radius ? `r${s.corner_radius}` : '', s.holder]
+  return [toolKindSize(s), s.holder]
     .filter(Boolean).join(' · ');
 }
 
@@ -289,7 +289,7 @@ function copyFrom(src: ToolingSource) {
         <span class="label">Art</span>
         <select v-model="edit.slot.kind" class="input"><option v-for="(l, k) in TOOL_KINDS" :key="k" :value="k">{{ l }}</option></select>
       </label>
-      <label><span class="label">Ø (mm)</span><input v-model.number="edit.slot.diameter" type="number" step="any" min="0" class="input" /></label>
+      <label><span class="label">{{ edit.slot.kind === 'grooving' ? 'Breite (mm)' : 'Ø (mm)' }}</span><input v-model.number="edit.slot.diameter" type="number" step="any" min="0" class="input" /></label>
       <label><span class="label">r (mm)</span><input v-model.number="edit.slot.corner_radius" type="number" step="any" min="0" class="input" /></label>
       <label class="col-span-2"><span class="label">Halter / Platte</span><input v-model="edit.slot.holder" class="input" maxlength="150" /></label>
       <label v-if="lathe" class="col-span-2 flex items-center gap-2 text-sm pt-4">

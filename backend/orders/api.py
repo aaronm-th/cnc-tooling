@@ -16,11 +16,11 @@ from programs.api import copy_program
 from programs.models import Program
 from programs.schemas import AttachmentOut
 
-from . import service
+from . import measure, service
 from .materials import GROUPS, STANDARD, find_material
-from .models import Attachment, Material, Order
-from .schemas import (AttachmentPatch, MaterialIn, MaterialOut, OrderIn, OrderOut, OrderSummaryOut, ReorderIn,
-                      RepeatIn)
+from .models import Attachment, Material, MeasureDocument, MeasureProgram, MeasureRevision, Order
+from .schemas import (AttachmentPatch, MaterialIn, MaterialOut, MeasureDocumentPatch, MeasureProgramOut, MeasureProgramPatch, OrderIn,
+                      OrderOut, OrderSummaryOut, ReorderIn, RepeatIn)
 
 router = Router(tags=["Aufträge"])
 materials_router = Router(tags=["Werkstoffe"])
@@ -62,7 +62,14 @@ def _detail_qs():
     return Order.objects.select_related('created_by', 'updated_by', 'material_ref').prefetch_related(
         Prefetch('programs', queryset=Program.objects.select_related('machine', 'updated_by').defer('sheet')),
         Prefetch('attachments', queryset=Attachment.objects.select_related('uploaded_by')),
+        Prefetch('measure_programs', queryset=_measure_qs()),
     )
+
+
+def _measure_qs():
+    return MeasureProgram.objects.prefetch_related(
+        Prefetch('revisions', queryset=MeasureRevision.objects.select_related('uploaded_by')),
+        Prefetch('documents', queryset=MeasureDocument.objects.select_related('uploaded_by')))
 
 
 @router.get("/", response=List[OrderSummaryOut])
@@ -173,6 +180,17 @@ def repeat_order(request, order_id: int, data: RepeatIn):
         Attachment.objects.create(order=order, file=a.file.name, name=a.name, kind=a.kind,
                                   description=a.description, size=a.size, content_type=a.content_type,
                                   uploaded_by=a.uploaded_by, volume=a.volume)
+    for mp in source.measure_programs.prefetch_related('revisions', 'documents'):
+        copy = MeasureProgram.objects.create(order=order, name=mp.name, description=mp.description, created_by=mp.created_by)
+        revisions = {}
+        for r in mp.revisions.all():
+            revisions[r.id] = MeasureRevision.objects.create(
+                program=copy, version=r.version, file=r.file.name, filename=r.filename, size=r.size,
+                comment=r.comment, info=r.info, uploaded_by=r.uploaded_by)
+        for d in mp.documents.all():
+            MeasureDocument.objects.create(program=copy, revision=revisions.get(d.revision_id), file=d.file.name,
+                                           filename=d.filename, size=d.size, content_type=d.content_type,
+                                           comment=d.comment, uploaded_by=d.uploaded_by)
     return _detail_qs().get(id=order.id)
 
 
@@ -244,6 +262,176 @@ def attachment_file(request, attachment_id: int, download: bool = False):
         response = FileResponse(attachment.file.open('rb'), content_type=attachment.content_type or None)
     response['Content-Disposition'] = disposition
     # Zeichnungen sollen in der App (iframe) angezeigt werden dürfen
+    response['X-Frame-Options'] = 'SAMEORIGIN'
+    response['Cache-Control'] = 'private, max-age=3600'
+    return response
+
+
+# --- Messprogramme (z. B. DeMeet *.amp): Dateien mit Versionen ----------------
+
+def _measure_upload(program: MeasureProgram, f: UploadedFile, profile: Optional[Profile], comment: str) -> MeasureRevision:
+    if f.size > settings.MAX_ATTACHMENT_SIZE:
+        raise HttpError(400, f'„{f.name}“ ist zu groß (max. {settings.MAX_ATTACHMENT_SIZE // (1024 * 1024)} MB).')
+    original = (f.name or 'messprogramm').replace('\\', '/').split('/')[-1][:200]
+    last = program.revisions.order_by('-version').first()
+    rev = MeasureRevision(program=program, version=(last.version + 1) if last else 1, filename=original, size=f.size,
+                          comment=comment.strip()[:300], info=measure.read_info(f.file, original), uploaded_by=profile)
+    rev.file.save(f'v{rev.version}_{service.safe_filename(original)}', f, save=False)
+    rev.save()
+    program.save(update_fields=['updated_at'])
+    return rev
+
+
+def _touch(order: Order, profile: Optional[Profile]):
+    Order.objects.filter(id=order.id).update(updated_by=profile)
+    order.save(update_fields=['updated_at'])
+
+
+@router.post("/{int:order_id}/measure-programs/", response=MeasureProgramOut)
+@transaction.atomic
+def create_measure_program(request, order_id: int, file: File[UploadedFile], profile_id: Form[Optional[int]] = None,
+                           name: Form[str] = '', comment: Form[str] = ''):
+    order = get_object_or_404(Order, id=order_id)
+    profile = _profile(profile_id)
+    original = (file.name or 'Messprogramm').replace('\\', '/').split('/')[-1]
+    title = (name.strip() or original.rsplit('.', 1)[0].strip() or 'Messprogramm')[:200]
+    program = MeasureProgram.objects.create(order=order, name=title, created_by=profile)
+    _measure_upload(program, file, profile, comment)
+    _touch(order, profile)
+    return _measure_qs().get(id=program.id)
+
+
+@router.post("/measure-programs/{int:program_id}/revisions/", response=MeasureProgramOut)
+@transaction.atomic
+def add_measure_revision(request, program_id: int, file: File[UploadedFile], profile_id: Form[Optional[int]] = None,
+                         comment: Form[str] = ''):
+    program = get_object_or_404(MeasureProgram.objects.select_for_update().select_related('order'), id=program_id)
+    profile = _profile(profile_id)
+    _measure_upload(program, file, profile, comment)
+    _touch(program.order, profile)
+    return _measure_qs().get(id=program.id)
+
+
+@router.patch("/measure-programs/{int:program_id}/", response=MeasureProgramOut)
+def update_measure_program(request, program_id: int, data: MeasureProgramPatch):
+    program = get_object_or_404(MeasureProgram, id=program_id)
+    if data.name is not None:
+        program.name = data.name.strip()
+    if data.description is not None:
+        program.description = data.description.strip()
+    program.save()
+    return _measure_qs().get(id=program.id)
+
+
+@router.delete("/measure-programs/{int:program_id}/")
+@transaction.atomic
+def delete_measure_program(request, program_id: int):
+    program = get_object_or_404(MeasureProgram, id=program_id)
+    for doc in program.documents.all():
+        doc.delete()  # einzeln, damit die Dateien mit entfernt werden (Signal)
+    for rev in program.revisions.all():
+        rev.delete()
+    program.delete()
+    return {"success": True}
+
+
+@router.delete("/measure-revisions/{int:revision_id}/", response=MeasureProgramOut)
+@transaction.atomic
+def delete_measure_revision(request, revision_id: int):
+    rev = get_object_or_404(MeasureRevision.objects.select_related('program'), id=revision_id)
+    if rev.program.revisions.count() <= 1:
+        raise HttpError(400, 'Das ist die einzige Version – stattdessen das ganze Messprogramm löschen.')
+    program = rev.program
+    rev.delete()
+    return _measure_qs().get(id=program.id)
+
+
+@router.get("/measure-revisions/{int:revision_id}/file/")
+def measure_file(request, revision_id: int):
+    rev = get_object_or_404(MeasureRevision, id=revision_id)
+    # immer als Download unter dem ursprünglichen Namen – so lädt die Messmaschine die Datei wie gewohnt
+    disposition = content_disposition_header(True, rev.filename)
+    if settings.SERVE_MEDIA_VIA_NGINX:
+        response = HttpResponse(content_type='application/octet-stream')
+        response['X-Accel-Redirect'] = '/protected-media/' + quote(rev.file.name)
+    else:
+        if not rev.file.storage.exists(rev.file.name):
+            raise HttpError(404, 'Die Datei fehlt im Speicher.')
+        response = FileResponse(rev.file.open('rb'), content_type='application/octet-stream')
+    response['Content-Disposition'] = disposition
+    response['Cache-Control'] = 'private, no-cache'
+    return response
+
+
+# --- Unterlagen zu Messprogrammen: Fotos, Prüfpläne, Messprotokolle -----------
+
+# im Browser anzeigen dürfen nur Bilder und PDFs – alles andere (z. B. HTML) nur als Download
+INLINE_TYPES = {'application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'}
+
+
+def _program_revision(program: MeasureProgram, revision_id: Optional[int]) -> Optional[MeasureRevision]:
+    if not revision_id:
+        return None
+    rev = program.revisions.filter(id=revision_id).first()
+    if not rev:
+        raise HttpError(400, 'Diese Version gehört nicht zum Messprogramm.')
+    return rev
+
+
+@router.post("/measure-programs/{int:program_id}/documents/", response=MeasureProgramOut)
+@transaction.atomic
+def add_measure_documents(request, program_id: int, files: File[List[UploadedFile]], profile_id: Form[Optional[int]] = None,
+                          comment: Form[str] = '', revision_id: Form[Optional[int]] = None):
+    program = get_object_or_404(MeasureProgram.objects.select_related('order'), id=program_id)
+    profile = _profile(profile_id)
+    revision = _program_revision(program, revision_id)
+    for f in files:
+        if f.size > settings.MAX_ATTACHMENT_SIZE:
+            raise HttpError(400, f'„{f.name}“ ist zu groß (max. {settings.MAX_ATTACHMENT_SIZE // (1024 * 1024)} MB).')
+        original = (f.name or 'unterlage').replace('\\', '/').split('/')[-1][:200]
+        doc = MeasureDocument(program=program, revision=revision, filename=original, size=f.size,
+                              content_type=service.content_type_for(original, f.content_type)[:120],
+                              comment=comment.strip()[:300], uploaded_by=profile)
+        doc.file.save(service.safe_filename(original), f, save=False)
+        doc.save()
+    program.save(update_fields=['updated_at'])
+    _touch(program.order, profile)
+    return _measure_qs().get(id=program.id)
+
+
+@router.patch("/measure-documents/{int:document_id}/", response=MeasureProgramOut)
+def update_measure_document(request, document_id: int, data: MeasureDocumentPatch):
+    doc = get_object_or_404(MeasureDocument.objects.select_related('program'), id=document_id)
+    if data.comment is not None:
+        doc.comment = data.comment.strip()[:300]
+    if data.revision_id is not None:
+        doc.revision = _program_revision(doc.program, data.revision_id)
+    doc.save()
+    return _measure_qs().get(id=doc.program_id)
+
+
+@router.delete("/measure-documents/{int:document_id}/", response=MeasureProgramOut)
+def delete_measure_document(request, document_id: int):
+    doc = get_object_or_404(MeasureDocument, id=document_id)
+    program_id = doc.program_id
+    doc.delete()
+    return _measure_qs().get(id=program_id)
+
+
+@router.get("/measure-documents/{int:document_id}/file/")
+def measure_document_file(request, document_id: int, download: bool = False):
+    doc = get_object_or_404(MeasureDocument, id=document_id)
+    inline = not download and doc.content_type in INLINE_TYPES
+    content_type = doc.content_type if inline else 'application/octet-stream'
+    if settings.SERVE_MEDIA_VIA_NGINX:
+        response = HttpResponse(content_type=content_type)
+        response['X-Accel-Redirect'] = '/protected-media/' + quote(doc.file.name)
+    else:
+        if not doc.file.storage.exists(doc.file.name):
+            raise HttpError(404, 'Die Datei fehlt im Speicher.')
+        response = FileResponse(doc.file.open('rb'), content_type=content_type)
+    response['Content-Disposition'] = content_disposition_header(not inline, doc.filename)
+    response['X-Content-Type-Options'] = 'nosniff'
     response['X-Frame-Options'] = 'SAMEORIGIN'
     response['Cache-Control'] = 'private, max-age=3600'
     return response
