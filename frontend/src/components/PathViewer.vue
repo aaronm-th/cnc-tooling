@@ -99,8 +99,14 @@ let H = 0;
 let scale = 4;
 let cu = 0;
 let cv = 0;
-let yaw = -0.6;
-let pitch = 0.55;
+// 3D-Ansicht: Drehmatrix Welt → Ansicht (Zeilen u = rechts, v = oben, w = zum Betrachter), frei drehbar wie im Model Viewer
+const ISO_START = (() => {
+  const yaw = -0.6, pitch = 0.55, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  return [cy, -sy, 0, sy * sp, cy * sp, cp, -sy * cp, -cy * cp, sp];
+})();
+let rot = [...ISO_START];
+/** Drehpunkt (Programmkoordinaten): Mitte von Rohteil, Fertigteil und Bahn – bleibt beim Drehen stehen */
+let pivot: [number, number, number] = [0, 0, 0];
 
 // Projektion & Pfad-Blöcke
 let proj = new Float32Array(0);
@@ -156,10 +162,7 @@ function project(x: number, y: number, z: number): [number, number] {
     default: {
       // Drehen: Spindelachse waagrecht, X nach oben
       if (isLathe.value) [x, y, z] = [z, y, x];
-      const cy = Math.cos(yaw), sy = Math.sin(yaw);
-      const u = x * cy - y * sy;
-      const d = x * sy + y * cy;
-      return [u, z * Math.cos(pitch) + d * Math.sin(pitch)];
+      return [rot[0] * x + rot[1] * y + rot[2] * z, rot[3] * x + rot[4] * y + rot[5] * z];
     }
   }
 }
@@ -167,10 +170,35 @@ function project(x: number, y: number, z: number): [number, number] {
 /** 3D-Ansicht: wie project(), dazu die Tiefe w (größer = näher am Betrachter) */
 function view3(x: number, y: number, z: number): [number, number, number] {
   if (isLathe.value) [x, y, z] = [z, y, x];
-  const cy = Math.cos(yaw), sy = Math.sin(yaw);
-  const u = x * cy - y * sy;
-  const d = x * sy + y * cy;
-  return [u, z * Math.cos(pitch) + d * Math.sin(pitch), z * Math.sin(pitch) - d * Math.cos(pitch)];
+  return [rot[0] * x + rot[1] * y + rot[2] * z, rot[3] * x + rot[4] * y + rot[5] * z, rot[6] * x + rot[7] * y + rot[8] * z];
+}
+
+/** 3D-Ansicht drehen: a um die senkrechte, b um die waagrechte Bildschirmachse (das Teil folgt der Maus) */
+function rotateView(a: number, b: number) {
+  const [pu, pv] = project(...pivot);
+  const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+  // M = Rx(b) · Ry(a) in Ansichtskoordinaten, angewendet auf die Zeilen der Drehmatrix
+  const m = [ca, 0, sa, -sb * sa, cb, sb * ca, -cb * sa, -sb, cb * ca];
+  const n = new Array<number>(9);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) n[i * 3 + j] = m[i * 3] * rot[j] + m[i * 3 + 1] * rot[3 + j] + m[i * 3 + 2] * rot[6 + j];
+  // Rundungsfehler aufräumen (Zeilen orthonormal halten)
+  const norm = (o: number) => { const l = Math.hypot(n[o], n[o + 1], n[o + 2]) || 1; n[o] /= l; n[o + 1] /= l; n[o + 2] /= l; };
+  norm(0);
+  const d = n[0] * n[3] + n[1] * n[4] + n[2] * n[5];
+  n[3] -= d * n[0]; n[4] -= d * n[1]; n[5] -= d * n[2];
+  norm(3);
+  n[6] = n[1] * n[5] - n[2] * n[4]; n[7] = n[2] * n[3] - n[0] * n[5]; n[8] = n[0] * n[4] - n[1] * n[3];
+  rot = n;
+  const [qu, qv] = project(...pivot);
+  cu += qu - pu;
+  cv += qv - pv;
+}
+
+function resetIso() {
+  rot = [...ISO_START];
+  rebuild();
+  fit();
+  requestFrame();
 }
 
 function rebuild() {
@@ -388,6 +416,9 @@ function fit() {
   const tp = props.toolpath;
   if (tp?.feedBounds) boxes.push(tp.feedBounds);
   else if (tp?.bounds) boxes.push(tp.bounds);
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const b of boxes) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], b.min[k]); hi[k] = Math.max(hi[k], b.max[k]); }
+  pivot = lo.every(Number.isFinite) ? [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2) as [number, number, number] : [0, 0, 0];
   let umin = Infinity, umax = -Infinity, vmin = Infinity, vmax = -Infinity;
   for (const b of boxes) {
     for (let i = 0; i < 8; i++) {
@@ -805,6 +836,45 @@ function draw() {
   }
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (tp && at) drawReadout(c, at.pos);
+  drawAxes(c);
+}
+
+/** Achsenkreuz unten rechts (wie im Model Viewer): wohin X/Y/Z in der aktuellen Ansicht zeigen */
+const AXES = [
+  { name: 'X', dir: [1, 0, 0], color: '#ef4444' },
+  { name: 'Y', dir: [0, 1, 0], color: '#22c55e' },
+  { name: 'Z', dir: [0, 0, 1], color: '#3b82f6' },
+] as const;
+function drawAxes(c: CanvasRenderingContext2D) {
+  if (view.value === 'MANTLE') return; // abgewickelt: keine echten Achsen
+  const L = 28, cx = W - 52, cy = H - 100;
+  const axes = AXES.flatMap((a) => {
+    // Drehen ohne C/Y-Achse (Seitenansicht XZ, Stirnseite): Y kommt nicht vor
+    if (a.name === 'Y' && view.value === 'XZ') return [];
+    let u: number, v: number, w = 0;
+    if (view.value === 'ISO') [u, v, w] = view3(a.dir[0], a.dir[1], a.dir[2]);
+    else [u, v] = project(a.dir[0], a.dir[1], a.dir[2]);
+    if (Math.hypot(u, v) < 1e-6 && view.value !== 'ISO') return []; // zeigt in den Bildschirm
+    return [{ ...a, x: u * L, y: -v * L, depth: w }];
+  }).sort((p, q) => p.depth - q.depth);
+  c.save();
+  c.lineCap = 'round';
+  c.font = 'bold 9px ui-sans-serif, system-ui, sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillStyle = '#334155'; c.strokeStyle = '#64748b'; c.lineWidth = 1;
+  c.beginPath(); c.arc(cx, cy, 5, 0, Math.PI * 2); c.fill(); c.stroke();
+  for (const a of axes) {
+    const k = (L + 9) / L;
+    c.globalAlpha = a.depth < -0.3 ? 0.45 : 1;
+    c.strokeStyle = a.color; c.lineWidth = 3;
+    c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + a.x, cy + a.y); c.stroke();
+    c.fillStyle = a.color;
+    c.beginPath(); c.arc(cx + a.x * k, cy + a.y * k, 7, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#fff';
+    c.fillText(a.name, cx + a.x * k, cy + a.y * k + 0.5);
+  }
+  c.restore();
 }
 
 function drawChunk(c: CanvasRenderingContext2D, ch: { rapid: Path2D; feed: Map<number, Path2D> }, alpha: number, px: number) {
@@ -1000,7 +1070,7 @@ function drawTool(c: CanvasRenderingContext2D, p: [number, number, number], tool
       c.stroke();
     } else if (view.value === 'ISO') {
       c.beginPath(); c.arc(u, v, 4 * px, 0, Math.PI * 2); c.fill(); c.stroke();
-      c.beginPath(); c.moveTo(u, v); c.lineTo(u, v + 40 * px * Math.cos(pitch)); c.stroke();
+      c.beginPath(); c.moveTo(u, v); c.lineTo(u + 40 * px * rot[2], v + 40 * px * rot[5]); c.stroke();
     } else {
       c.globalAlpha = 0.6;
       c.fillRect(u - r, v, 2 * r, 30);
@@ -1096,8 +1166,7 @@ function onPointerMove(e: PointerEvent) {
   if (!drag.moved) return;
   interacting = true;
   if (drag.rotate) {
-    yaw += dx * 0.01;
-    pitch = Math.min(Math.PI / 2, Math.max(-Math.PI / 2, pitch + dy * 0.01));
+    rotateView(dx * 0.01, dy * 0.01);
     rebuild();
   } else {
     cu -= dx / scale;
@@ -1239,6 +1308,7 @@ watch([() => props.cursorLine, showRapid], () => {
         @pointercancel="onPointerUp"
         @wheel="onWheel"
         @dblclick="fit"
+        @contextmenu.prevent
       ></canvas>
     </div>
 
@@ -1271,7 +1341,8 @@ watch([() => props.cursorLine, showRapid], () => {
         @click="showSolid = !showSolid" title="Fertigteil als Volumenmodell (aus: nur Kanten)"
       ><Box class="h-3.5 w-3.5" />Volumen</button>
       <slot />
-      <span v-if="view === 'ISO'" class="text-[11px] text-slate-400 ml-1">Ziehen = drehen, Shift+Ziehen = verschieben</span>
+      <button v-if="view === 'ISO'" class="viewer-btn" title="Ausgangsansicht (isometrisch)" @click="resetIso">Iso</button>
+      <span v-if="view === 'ISO'" class="text-[11px] text-slate-400 ml-1 hidden sm:inline">Links drehen · Rechts verschieben · Rad zoomen</span>
     </div>
 
     <!-- Wiedergabe -->
