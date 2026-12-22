@@ -8,7 +8,7 @@ import type { Stock } from '../types';
 import type { PartGeometry } from '../lib/step/placement';
 import { rasterizeSolid, type SolidView } from '../lib/step/raster';
 import { formatDuration } from '../utils';
-import { turnCutPolygons } from '../lib/gcode/turnCut';
+import { innerToolUses, turnCutPolygons } from '../lib/gcode/turnCut';
 
 const props = defineProps<{
   toolpath: Toolpath | null;
@@ -588,6 +588,14 @@ function toolOf(num: number): { kind: string; diameter: number; corner_radius: n
   return g ? { kind: g.kind, diameter: g.diameter, corner_radius: g.corner_radius ?? 0 } : undefined;
 }
 
+/** Drehen: je Segment geschätzt innen (1) oder außen (0) – für Werkzeuge ohne Angabe im Rüstplan */
+let innerCache: { tp: unknown; inner: Uint8Array } | null = null;
+function innerSegs(): Uint8Array {
+  const tp = props.toolpath!;
+  if (innerCache?.tp !== tp) innerCache = { tp, inner: innerToolUses(tp, SEG_RAPID, SEG_DWELL, SEGF_SUB) };
+  return innerCache.inner;
+}
+
 /** Abtrag der Segmente [from, to) in das Material-Canvas zeichnen */
 function cutSegments(from: number, to: number) {
   const tp = props.toolpath;
@@ -613,6 +621,7 @@ function cutSegments(from: number, to: number) {
       const ra = tp.pts[o], rb = tp.pts[o + 3];
       if (fromMain) { za = -za - tr!.len; zb = -zb - tr!.len; }
       const tool = toolOf(tp.tool[k]);
+      const planned = props.tools.some((t) => t.number === tp.tool[k]);
       // unbekanntes Werkzeug, das auf der Drehmitte in Z fährt: Bohrer/Zentrierer – nicht als Drehmeißel alles außen abtragen
       const kind = tool?.kind ?? (Math.abs(ra) < 0.01 && Math.abs(rb) < 0.01 ? 'drill' : '');
       if (kind === 'drill' || kind === 'tap' || (kind === 'mill' && Math.abs(ra) < 0.01 && Math.abs(rb) < 0.01)) {
@@ -625,7 +634,9 @@ function cutSegments(from: number, to: number) {
           ? -tool!.diameter
           : Math.max(2 * (tool?.corner_radius ?? 0.4), 0.4);
         if (fromMain) width = -width;
-        for (const poly of turnCutPolygons(za, ra, zb, rb, width, kind === 'boring', BIG)) {
+        // innen/außen: Bohrstange laut Rüstplan; ohne Rüstplan-Eintrag (und bei Gewindemeißeln, die beides können) aus der Bahn geschätzt
+        const inner = kind === 'boring' || ((!planned || kind === 'threading') && kind !== 'grooving' && innerSegs()[k] === 1);
+        for (const poly of turnCutPolygons(za, ra, zb, rb, width, inner, BIG)) {
           for (const sg of [1, -1]) {
             poly.forEach(([z, r], i) => (i ? path.lineTo(z, sg * r) : path.moveTo(z, sg * r)));
             path.closePath();
