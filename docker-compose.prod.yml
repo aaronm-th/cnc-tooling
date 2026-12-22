@@ -20,6 +20,8 @@ services:
       - static_volume:/app/staticfiles
       # Zeichnungen und andere Anhänge der Aufträge
       - media_data:/app/media
+      # Aufträge an den Backup-Dienst (Admin-Seite „Datensicherung“); ohne Backup-Dienst bleibt es leer
+      - backup_ctl:/backup-ctl
 
   frontend:
     build:
@@ -61,13 +63,14 @@ services:
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
     volumes:
       - ./backup/backup.sh:/backup.sh:ro
+      # beschreibbar, damit eine Sicherung aus dem Admin-Bereich wiederhergestellt werden kann
       - type: volume
         source: media_data
         target: /media
-        read_only: true
         volume:
           nocopy: true
       - ${BACKUP_DIR:-./backups}:/backups
+      - backup_ctl:/backup-ctl
     depends_on:
       - db
     # Klein halten, damit eine Sicherung den Server nicht ausbremst
@@ -79,3 +82,4 @@ services:
 volumes:
   static_volume:
   media_data:
+  backup_ctl:

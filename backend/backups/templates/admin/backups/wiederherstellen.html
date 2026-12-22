@@ -1,0 +1,39 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a> ›
+  <a href="{{ back_url }}">Datensicherung</a> › Wiederherstellen
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>Sicherung vom <strong>{{ backup.created|date:"l, d.m.Y H:i" }} Uhr</strong>
+     (Datenbank {{ backup.db_size|filesizeformat }}, Dateien {{ backup.media_size|filesizeformat }}) zurückspielen.</p>
+
+  <ul>
+    <li><strong>Alle Daten und Dateien werden auf den Stand dieser Sicherung zurückgesetzt.</strong>
+        Was seitdem eingegeben oder hochgeladen wurde, ist danach nicht mehr in der App.</li>
+    <li>Vorher wird automatisch der aktuelle Stand gesichert. Schlägt das fehl, wird abgebrochen
+        und nichts verändert. So lässt sich die Wiederherstellung auch wieder rückgängig machen.</li>
+    <li>Während der Wiederherstellung kann die App kurz Fehler anzeigen. Danach musst du dich eventuell neu anmelden.</li>
+  </ul>
+
+  {% if state.busy %}
+    <p class="errornote">Es läuft gerade ein anderer Auftrag. Bitte warten, bis er fertig ist.</p>
+  {% else %}
+  <form method="post">
+    {% csrf_token %}
+    {% if error %}<p class="errornote">{{ error }}</p>{% endif %}
+    <p><label for="bestaetigung">Zur Bestätigung <strong>{{ confirm_word }}</strong> eintippen:</label><br>
+       <input type="text" name="bestaetigung" id="bestaetigung" autocomplete="off" autofocus></p>
+    <div class="submit-row" style="justify-content: flex-start">
+      <input type="submit" class="default" value="Jetzt wiederherstellen" style="background: var(--delete-button-bg)">
+      <a href="{{ back_url }}" class="button cancel-link">Abbrechen</a>
+    </div>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

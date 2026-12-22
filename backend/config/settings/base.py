@@ -17,6 +17,7 @@ INSTALLED_APPS = [
     'machines',
     'orders',
     'programs',
+    'backups',
 ]
 
 MIDDLEWARE = [
@@ -88,3 +89,6 @@ LOGGING = {
         'cnc': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
     },
 }
+
+# Austauschordner mit dem Backup-Dienst (Admin-Seite „Datensicherung“, siehe backups/service.py)
+BACKUP_CTL_DIR = Path(os.getenv('BACKUP_CTL_DIR', '/backup-ctl'))

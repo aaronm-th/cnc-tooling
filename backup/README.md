@@ -2,8 +2,8 @@
 
 Der Dienst `backup` aus `docker-compose.prod.yml` sichert jede Nacht:
 
-- die **Datenbank** als `db/cnc_JJJJ-MM-TT_HHMM.dump` (pg_dump, komprimiert)
-- die **Anhänge** (Zeichnungen, 3D-Modelle, Fotos …) als `media/anhaenge_JJJJ-MM-TT_HHMM.tar.gz`
+- die **Datenbank** als `db/cnc_JJJJ-MM-TT_HHMMSS.dump` (pg_dump, komprimiert)
+- die **Anhänge** (Zeichnungen, 3D-Modelle, Fotos …) als `media/anhaenge_JJJJ-MM-TT_HHMMSS.tar.gz`
 
 Sicherungen, die älter als 30 Tage sind, werden automatisch gelöscht.
 Aufbau und Skript sind von der Stempeluhr (`jv_stempeluhr/backup/`) übernommen.
@@ -75,6 +75,29 @@ sudo docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose
 Die Ausgabe sollte zwei Zeilen „gesichert“ zeigen. Danach liegen auf dem NAS
 unter `cnc-tooling/db` und `cnc-tooling/media` die ersten Dateien.
 
+## Im Admin-Bereich: sichern und wiederherstellen
+
+Im Django-Admin (`/admin/`) gibt es für Superuser den Punkt **Datensicherung**:
+
+- Status des Dienstes, Zeitplan und ob das NAS eingebunden ist
+- **Jetzt sichern**: legt sofort eine zusätzliche Sicherung an
+- Liste aller Sicherungen auf dem NAS mit **Wiederherstellen …** (Bestätigung durch Eintippen von `WIEDERHERSTELLEN`)
+- Protokoll des letzten Auftrags (auch der nächtlichen Sicherung)
+
+Die Seite legt nur einen Auftrag ab (Volume `backup_ctl`), die Arbeit macht der Backup-Dienst.
+Läuft er nicht (z. B. auf dem Homeserver ohne Backup), zeigt die Seite das nur an.
+
+Eine Wiederherstellung läuft so ab, dass bei einem Fehler möglichst nichts halb zurückgespielt ist:
+
+1. Sicherungsdateien vollständig lesen – beschädigt → Abbruch, nichts verändert
+2. **aktuellen Stand sichern** – klappt das nicht → Abbruch, nichts verändert
+   (diese Sicherung erscheint in der Liste; damit lässt sich die Wiederherstellung rückgängig machen)
+3. Datenbank in einer einzigen Transaktion zurückspielen (alles oder nichts)
+4. Anhänge austauschen
+
+Stammt die Sicherung von vor einem Update, bringt die Seite die Datenbank danach selbst auf den
+aktuellen Stand (Migrationen). Nach der Wiederherstellung musst du dich eventuell neu anmelden.
+
 ## Überwachen
 
 ```bash
@@ -92,25 +115,14 @@ Steht dort `FEHLER: ... .backup-ziel fehlt`, ist das NAS nicht eingebunden
 sudo docker rm -f cnc_backup
 ```
 
-## Wiederherstellen
+## Wiederherstellen über die Kommandozeile
 
-**Achtung:** Das überschreibt den aktuellen Stand. Vorher am besten selbst noch
-eine Sicherung ziehen (`exec backup sh /backup.sh`).
+Gleicher Ablauf wie im Admin-Bereich (inkl. Sicherung des aktuellen Stands vorher):
 
 ```bash
 DC="sudo docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml"
-
-# Backend anhalten, damit niemand während der Wiederherstellung schreibt
-$DC stop backend
-
-# Datenbank zurückspielen (Dateiname anpassen)
-$DC exec backup sh -c 'pg_restore -h db -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists /backups/db/cnc_2027-01-15_0230.dump'
-
-# Anhänge zurückspielen (Dateiname anpassen; der Backup-Container hat /media nur lesend)
-$DC run --rm --no-deps -v /mnt/nas-backup/cnc-tooling:/backups:ro --entrypoint sh backend \
-  -c "tar -xzf /backups/media/anhaenge_2027-01-15_0230.tar.gz -C /app/media && chown -R appuser:appgroup /app/media"
-
-$DC up -d
+$DC exec backup sh /backup.sh --list                      # vorhandene Sicherungen
+$DC exec backup sh /backup.sh --restore 2027-01-15_023000  # Stempel aus der Liste
 ```
 
-Datenbank und Anhänge gehören zusammen: immer beide vom selben Zeitpunkt zurückspielen.
+Datenbank und Anhänge gehören zusammen: es werden immer beide vom selben Zeitpunkt zurückgespielt.
