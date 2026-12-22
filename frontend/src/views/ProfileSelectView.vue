@@ -6,6 +6,7 @@ import { selectProfile, session } from '../stores/session';
 import type { Profile } from '../types';
 import Modal from '../components/Modal.vue';
 import ProfileBadge from '../components/ProfileBadge.vue';
+import QuickModelViewer from '../components/QuickModelViewer.vue';
 
 const COLORS = ['#2563eb', '#0891b2', '#059669', '#65a30d', '#d97706', '#dc2626', '#db2777', '#7c3aed', '#475569'];
 
@@ -82,6 +83,10 @@ async function remove(p: Profile) {
       <button v-if="session.profiles.length" class="btn-ghost mt-6 text-xs" @click="manage = !manage">
         {{ manage ? 'Fertig' : 'Profile verwalten' }}
       </button>
+
+      <div class="mt-10">
+        <QuickModelViewer />
+      </div>
     </div>
 
     <Modal v-if="editing" :title="editing.id ? 'Profil bearbeiten' : 'Neues Profil'" @close="editing = null">
