@@ -6,7 +6,7 @@ import {
   FolderOpen, LayoutGrid, PanelRightOpen, Plus, Printer, Repeat2, Ruler, Save, Trash2, Upload, Wrench,
 } from 'lucide-vue-next';
 import { apiService, errorMessage } from '../services/api';
-import { loadMachines, loadMaterials, session } from '../stores/session';
+import { loadMachines, loadMaterials, session, askProfile } from '../stores/session';
 import type { Attachment, AttachmentKind, Order, OrderData, Program, ProgramKind, ProgramSummary } from '../types';
 import {
   ORDER_STATUS, STATUS, dueState, formatDate, formatDateTime, guessProgramInfo, isNcFile,
@@ -262,7 +262,7 @@ async function save() {
   saving.value = true;
   saveError.value = '';
   try {
-    applyOrder(await apiService.updateOrder(props.id, { ...form, profile_id: session.profileId }));
+    applyOrder(await apiService.updateOrder(props.id, { ...form, profile_id: null }));
   } catch (e) {
     saveError.value = errorMessage(e);
   } finally {
@@ -279,7 +279,9 @@ async function repeat() {
   if (!order.value) return;
   if (!confirm('Wiederholauftrag anlegen? Teiledaten, Programme und Zeichnungen werden übernommen.')) return;
   try {
-    const o = await apiService.repeatOrder(order.value.id, session.profileId);
+    const profileId = await askProfile('Wer legt den neuen Auftrag an?');
+    if (profileId === undefined) return;
+    const o = await apiService.repeatOrder(order.value.id, profileId);
     savedForm.value = JSON.stringify(form);
     router.push({ name: 'order', params: { id: o.id } });
   } catch (e) {
@@ -311,8 +313,10 @@ function onProgramCreated(p: Program) {
 }
 
 async function duplicateProgram(p: ProgramSummary) {
+  const profileId = await askProfile('Wer legt die Kopie an?');
+  if (profileId === undefined) return;
   try {
-    await apiService.duplicateProgram(p.id, session.profileId);
+    await apiService.duplicateProgram(p.id, profileId);
     applyOrder(await apiService.getOrder(props.id), true);
   } catch (e) {
     alert(errorMessage(e));
@@ -371,7 +375,7 @@ async function upload(files: File[], kind?: AttachmentKind) {
       : [[files, kind]];
     const added: Attachment[] = [];
     for (const [list, k] of groups) {
-      if (list.length) added.push(...await apiService.uploadAttachments(order.value.id, list, session.profileId, (f) => (uploadProgress.value = f), k));
+      if (list.length) added.push(...await apiService.uploadAttachments(order.value.id, list, null, (f) => (uploadProgress.value = f), k));
     }
     order.value.attachments = [...order.value.attachments, ...added];
     const firstDrawing = added.find((a) => a.kind === 'drawing' && previewType(a));
@@ -469,14 +473,14 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
 <template>
   <div v-if="loadError" class="p-8 text-center">
     <p class="text-rose-700 mb-4">{{ loadError }}</p>
-    <RouterLink to="/" class="btn-secondary">Zur Übersicht</RouterLink>
+    <RouterLink to="/auftraege" class="btn-secondary">Zur Übersicht</RouterLink>
   </div>
   <div v-else-if="!order" class="p-8 text-center text-slate-400">Lade Auftrag …</div>
 
   <div v-else class="h-full flex flex-col" :class="{ 'print:hidden': printJob }" @dragover.prevent="dragOver = true" @dragleave.self="dragOver = false" @drop.prevent="onDrop">
     <!-- Kopfzeile -->
     <div class="shrink-0 bg-white border-b border-slate-200 px-3 py-2 flex flex-wrap items-center gap-2">
-      <RouterLink to="/" class="btn-ghost !p-1.5" title="Zur Auftragsliste"><ArrowLeft class="h-4 w-4" /></RouterLink>
+      <RouterLink to="/auftraege" class="btn-ghost !p-1.5" title="Zur Auftragsliste"><ArrowLeft class="h-4 w-4" /></RouterLink>
       <div class="min-w-0 mr-2">
         <div class="font-bold text-slate-900 truncate leading-tight"><span class="font-mono">{{ order.number }}</span> {{ order.title }}</div>
         <div class="text-[11px] text-slate-500 leading-tight truncate">

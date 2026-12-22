@@ -74,7 +74,9 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 - **Austausch mit der Maschine**: NC-Dateien importieren (auch per Drag & Drop, Latin-1 wird erkannt) und für USB-Stick/Netzlaufwerk
   herunterladen (richtige Endung und Zeilenenden)
 - **Rüstblatt drucken** (Programm mit Version, Auftrag, Rüstplan mit Abhakkästchen, Rohteil, Laufzeit, Notizen, optional mit Programmlisting) – im Editor oder für alle Programme auf einmal aus der Kachel „Rüstpläne“ im Auftrag
-- Profile ohne Passwort („Wer arbeitet gerade?“) wie in den anderen Apps, Django-Admin unter `/admin/`, API-Doku unter `/api/docs`
+- **Quick Model Viewer**: 3D-Modell ohne Auftrag öffnen, messen und wiegen (Kachel auf der Startseite, die Datei bleibt im Browser)
+- Nutzer (Profile) ohne Passwort: werden im Django-Admin unter „Profile“ angelegt und beim Anlegen/Importieren als **Ersteller**,
+  beim Speichern von Programmen als **Bearbeiter** ausgewählt – sonst braucht die App kein Profil. Django-Admin unter `/admin/`, API-Doku unter `/api/docs`
 
 ### Auf Tempo ausgelegt
 
@@ -132,7 +134,7 @@ docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod
 Danach ist die App unter `http://<server>:8140` erreichbar. Einen zufälligen `SECRET_KEY` erzeugt z. B.
 `python3 -c "import secrets; print(secrets.token_urlsafe(50))"`.
 
-Erste Schritte: Profil anlegen → unter **Werkzeuge** den Werkzeugbestand pflegen (kann auch nach und nach aus den Rüstplänen
+Erste Schritte: im Django-Admin unter „Profile“ die Nutzer anlegen → unter **Werkzeuge** den Werkzeugbestand pflegen (kann auch nach und nach aus den Rüstplänen
 wachsen) → unter **Maschinen** die Maschinen mit Steuerung und Dateiendung eintragen (bei Fanuc-Drehmaschinen das G-Code-System A/B prüfen) → **Neuer Auftrag** (oder die Zeichnung einfach auf die
 Auftragsliste ziehen) → im Auftrag NC-Programme bzw. Mazatrol-Blätter anlegen oder vorhandene NC-Dateien hineinziehen.
 

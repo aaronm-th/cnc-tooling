@@ -1,14 +1,14 @@
 <script setup lang="ts">
-// Quick Model Viewer auf der Startseite: ein 3D-Modell schnell ansehen und messen, ohne Auftrag.
+// Quick Model Viewer: ein 3D-Modell schnell ansehen und messen, ohne Auftrag.
 // Die Datei wird nur im Browser geöffnet (Blob-URL) und nicht auf den Server hochgeladen.
 import { computed, defineAsyncComponent, onBeforeUnmount, ref } from 'vue';
 import { Box, FolderOpen, X } from 'lucide-vue-next';
 import { formatOf } from '../lib/step/parse';
 import { session } from '../stores/session';
-import MaterialInput from './MaterialInput.vue';
+import MaterialInput from '../components/MaterialInput.vue';
 
 // three.js und der STEP-Leser sind groß: erst laden, wenn wirklich ein Modell geöffnet wird
-const ModelViewer = defineAsyncComponent(() => import('./ModelViewer.vue'));
+const ModelViewer = defineAsyncComponent(() => import('../components/ModelViewer.vue'));
 
 const ACCEPT = '.step,.stp,.iges,.igs,.brep';
 
@@ -57,40 +57,18 @@ onBeforeUnmount(close);
 </script>
 
 <template>
-  <input ref="input" type="file" :accept="ACCEPT" class="hidden" @change="onPicked" />
+  <div class="h-full flex flex-col" @dragover.prevent="dragging = true" @dragleave.self="dragging = false" @drop.prevent="onDrop">
+    <input ref="input" type="file" :accept="ACCEPT" class="hidden" @change="onPicked" />
 
-  <!-- Ablagefläche auf der Startseite -->
-  <button
-    type="button"
-    class="card w-full p-4 flex items-center gap-4 text-left border-dashed cursor-pointer transition hover:border-sky-400 hover:shadow-md"
-    :class="dragging ? '!border-sky-500 bg-sky-50' : ''"
-    @click="pick"
-    @dragover.prevent="dragging = true"
-    @dragleave="dragging = false"
-    @drop.prevent="onDrop"
-  >
-    <Box class="h-8 w-8 shrink-0 text-sky-600" />
-    <span class="min-w-0">
-      <span class="block font-semibold text-slate-800">Quick Model Viewer</span>
-      <span class="block text-sm text-slate-500">3D-Modell (STEP, IGES) hierher ziehen oder klicken – ansehen und messen ohne Auftrag</span>
-    </span>
-  </button>
-  <p v-if="error" class="mt-2 text-sm text-rose-700">{{ error }}</p>
-
-  <!-- Vollbild-Ansicht -->
-  <Teleport to="body">
-    <div
-      v-if="file" class="fixed inset-0 z-50 flex flex-col bg-white"
-      @dragover.prevent @drop.prevent="onDrop"
-    >
-      <div class="shrink-0 flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-slate-200 text-sm">
+    <template v-if="file">
+      <div class="shrink-0 flex flex-wrap items-center gap-2 px-3 py-1.5 bg-white border-b border-slate-200 text-sm">
         <Box class="h-4 w-4 text-sky-600 shrink-0" />
         <span class="font-semibold truncate mr-auto" :title="file.name">{{ file.name }}</span>
-        <label for="quick-material" class="text-slate-500 text-xs">Werkstoff</label>
+        <label for="viewer-material" class="text-slate-500 text-xs">Werkstoff</label>
         <div class="w-56">
-          <MaterialInput id="quick-material" v-model="materialText" v-model:material-id="materialId" />
+          <MaterialInput id="viewer-material" v-model="materialText" v-model:material-id="materialId" />
         </div>
-        <button class="btn-ghost !py-1 !text-xs" title="Anderes Modell öffnen" @click="pick">
+        <button class="btn-ghost !py-1 !text-xs" title="Anderes Modell öffnen (oder Datei hierher ziehen)" @click="pick">
           <FolderOpen class="h-4 w-4" /> Öffnen …
         </button>
         <button class="btn-ghost !p-1.5" title="Schließen" @click="close"><X class="h-4 w-4" /></button>
@@ -102,6 +80,25 @@ onBeforeUnmount(close);
           weight-hint="Gewicht: oben einen Werkstoff wählen"
         />
       </div>
+    </template>
+
+    <div v-else class="flex-1 flex items-center justify-center p-6">
+      <div class="w-full max-w-xl">
+        <button
+          type="button"
+          class="card w-full p-10 flex flex-col items-center gap-3 text-center border-2 border-dashed cursor-pointer transition hover:border-sky-400 hover:shadow-md"
+          :class="dragging ? '!border-sky-500 bg-sky-50' : ''"
+          @click="pick"
+        >
+          <Box class="h-12 w-12 text-sky-600" />
+          <span class="text-lg font-bold text-slate-800">Quick Model Viewer</span>
+          <span class="text-sm text-slate-500">
+            3D-Modell (STEP, IGES, BREP) hierher ziehen oder klicken.<br>
+            Ansehen, messen und wiegen – ohne Auftrag. Die Datei bleibt auf diesem Gerät.
+          </span>
+        </button>
+        <p v-if="error" class="mt-3 text-sm text-rose-700 text-center">{{ error }}</p>
+      </div>
     </div>
-  </Teleport>
+  </div>
 </template>

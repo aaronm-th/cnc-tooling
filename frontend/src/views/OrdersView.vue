@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { CalendarClock, FileSpreadsheet, Paperclip, Plus, Repeat2, Search, Trash2 } from 'lucide-vue-next';
 import { apiService, errorMessage } from '../services/api';
-import { loadMachines, session } from '../stores/session';
+import { loadMachines, session, askProfile } from '../stores/session';
 import type { OrderStatus, OrderSummary } from '../types';
 import { ORDER_STATUS, dueState, formatDate, formatDay, programNumber, programRoute } from '../utils';
 import NewOrderDialog from '../components/NewOrderDialog.vue';
@@ -88,8 +88,10 @@ function open(o: { id: number }) {
 
 async function repeat(o: OrderSummary) {
   if (!confirm(`Wiederholauftrag zu „${o.number} ${o.title}“ anlegen?\n\nTeiledaten, Programme und Zeichnungen werden übernommen; Stückzahl und Termin trägst du neu ein.`)) return;
+  const profileId = await askProfile('Wer legt den Wiederholauftrag an?');
+  if (profileId === undefined) return;
   try {
-    open(await apiService.repeatOrder(o.id, session.profileId));
+    open(await apiService.repeatOrder(o.id, profileId));
   } catch (e) {
     alert(errorMessage(e));
   }
