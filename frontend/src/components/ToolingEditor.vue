@@ -121,6 +121,10 @@ function applyEdit() {
     return;
   }
   s.name = s.name.trim();
+  // leere Zahlenfelder (v-model.number liefert dann "") als 0 bzw. ohne Korrektur speichern
+  s.diameter = Number(s.diameter) || 0;
+  s.corner_radius = Number(s.corner_radius) || 0;
+  if ((s.offset as unknown) === '') s.offset = null;
   const list = [...slots.value];
   if (e.index < 0) list.push(s);
   else list[e.index] = s;

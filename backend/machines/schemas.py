@@ -1,18 +1,32 @@
 from datetime import datetime
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 
 from ninja import Field, Schema
+from pydantic import BeforeValidator
+
+
+def _blank_to_zero(v):
+    # leeres Zahlenfeld im Formular kommt als "" an – wie 0 behandeln
+    return 0 if v is None or (isinstance(v, str) and not v.strip()) else v
+
+
+def _blank_to_none(v):
+    return None if isinstance(v, str) and not v.strip() else v
+
+
+# Maß ≥ 0, leer = 0 (Ø, Eckenradius, Schnittwerte)
+Measure = Annotated[float, BeforeValidator(_blank_to_zero), Field(ge=0)]
 
 
 class ToolIn(Schema):
     number: int = Field(..., ge=0, le=9999)
     name: str = Field(..., min_length=1, max_length=150)
     kind: str = 'turning'
-    diameter: float = Field(0, ge=0)
-    corner_radius: float = Field(0, ge=0)
+    diameter: Measure = 0
+    corner_radius: Measure = 0
     holder: str = ''
-    cutting_speed: float = Field(0, ge=0)
-    feed: float = Field(0, ge=0)
+    cutting_speed: Measure = 0
+    feed: Measure = 0
     notes: str = ''
     live: bool = False
     catalog_id: Optional[int] = None
@@ -26,11 +40,11 @@ class ToolOut(ToolIn):
 class CatalogToolIn(Schema):
     name: str = Field(..., min_length=1, max_length=150)
     kind: str = 'turning'
-    diameter: float = Field(0, ge=0)
-    corner_radius: float = Field(0, ge=0)
+    diameter: Measure = 0
+    corner_radius: Measure = 0
     holder: str = Field('', max_length=150)
-    cutting_speed: float = Field(0, ge=0)
-    feed: float = Field(0, ge=0)
+    cutting_speed: Measure = 0
+    feed: Measure = 0
     live: bool = False
     notes: str = Field('', max_length=255)
 

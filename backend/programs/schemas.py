@@ -1,7 +1,10 @@
 from datetime import date, datetime
-from typing import Any, List, Literal, Optional
+from typing import Annotated, Any, List, Literal, Optional
 
 from ninja import Field, Schema
+from pydantic import BeforeValidator
+
+from machines.schemas import Measure, _blank_to_none
 
 
 class Stock(Schema):
@@ -94,12 +97,12 @@ class OrderRef(Schema):
 class ToolSlot(Schema):
     """Eintrag im Rüstplan: Platz/T-Nummer mit Werkzeug aus dem Bestand oder Freitext."""
     number: int = Field(..., ge=0, le=9999)
-    offset: Optional[int] = Field(None, ge=0, le=9999)
+    offset: Annotated[Optional[Annotated[int, Field(ge=0, le=9999)]], BeforeValidator(_blank_to_none)] = None
     catalog_id: Optional[int] = None
     name: str = Field('', max_length=150)
     kind: str = 'other'
-    diameter: float = Field(0, ge=0)
-    corner_radius: float = Field(0, ge=0)
+    diameter: Measure = 0
+    corner_radius: Measure = 0
     holder: str = Field('', max_length=150)
     live: bool = False
     notes: str = Field('', max_length=255)
