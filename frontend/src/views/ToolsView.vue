@@ -5,7 +5,8 @@ import { Check, Copy, Pencil, Plus, Search, Trash2, X } from 'lucide-vue-next';
 import { apiService, errorMessage } from '../services/api';
 import { loadCatalog, session } from '../stores/session';
 import type { CatalogTool, CatalogToolData } from '../types';
-import { TOOL_KINDS } from '../utils';
+import { TOOL_KINDS, toolFieldHelp, toolFieldHints } from '../utils';
+import OptionalNumber from '../components/OptionalNumber.vue';
 
 const loading = ref(true);
 const loadError = ref('');
@@ -108,13 +109,14 @@ async function remove(t: CatalogTool) {
           <span class="label">Art</span>
           <select v-model="edit.kind" class="input"><option v-for="(l, k) in TOOL_KINDS" :key="k" :value="k">{{ l }}</option></select>
         </label>
-        <label><span class="label">{{ edit.kind === 'grooving' ? 'Breite (mm)' : 'Ø (mm)' }}</span><input v-model.number="edit.diameter" type="number" step="any" min="0" class="input" /></label>
-        <label><span class="label">Schneidenradius</span><input v-model.number="edit.corner_radius" type="number" step="any" min="0" class="input" /></label>
+        <label><span class="label">{{ toolFieldHints(edit.kind).d.label }}</span><OptionalNumber v-model="edit.diameter" v-bind="toolFieldHints(edit.kind).d" /></label>
+        <label><span class="label">{{ toolFieldHints(edit.kind).r.label }}</span><OptionalNumber v-model="edit.corner_radius" v-bind="toolFieldHints(edit.kind).r" /></label>
         <label class="flex items-center gap-2 text-sm pt-4"><input v-model="edit.live" type="checkbox" class="h-4 w-4" /> angetrieben</label>
         <label class="col-span-2 lg:col-span-3"><span class="label">Halter / Platte</span><input v-model="edit.holder" class="input" maxlength="150" /></label>
-        <label><span class="label">vc (m/min)</span><input v-model.number="edit.cutting_speed" type="number" step="any" min="0" class="input" /></label>
-        <label><span class="label">f (mm/U bzw. fz)</span><input v-model.number="edit.feed" type="number" step="any" min="0" class="input" /></label>
+        <label><span class="label">vc (m/min)</span><OptionalNumber v-model="edit.cutting_speed" placeholder="optional" /></label>
+        <label><span class="label">f (mm/U bzw. fz)</span><OptionalNumber v-model="edit.feed" placeholder="optional" /></label>
         <label class="col-span-2 lg:col-span-3"><span class="label">Notiz</span><input v-model="edit.notes" class="input" maxlength="255" placeholder="z. B. Lagerort, Hersteller-Nr." /></label>
+        <p class="col-span-2 sm:col-span-4 lg:col-span-8 -mt-1 text-xs text-slate-500">{{ toolFieldHelp(edit.kind) }} * = Pflichtfeld</p>
         <div class="col-span-2 sm:col-span-4 lg:col-span-8 flex items-center justify-end gap-2">
           <span v-if="error" class="text-sm text-rose-700 mr-auto">{{ error }}</span>
           <button type="button" class="btn-secondary !py-1.5" @click="edit = null"><X class="h-4 w-4" /> Abbrechen</button>

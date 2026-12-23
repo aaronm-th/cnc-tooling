@@ -9,7 +9,8 @@ import {
 import { apiService, errorMessage } from '../services/api';
 import { loadCatalog, loadMachines, session } from '../stores/session';
 import type { CatalogTool, Machine, MachineData, Tool, ToolData } from '../types';
-import { TOOL_KINDS } from '../utils';
+import { TOOL_KINDS, toolFieldHelp, toolFieldHints } from '../utils';
+import OptionalNumber from '../components/OptionalNumber.vue';
 
 const COLORS = ['#0ea5e9', '#22c55e', '#f59e0b', '#ef4444', '#a855f7', '#ec4899', '#14b8a6', '#64748b'];
 
@@ -523,7 +524,7 @@ const unknownPlaceholders = computed(() => {
         </div>
 
         <form v-if="toolEdit" class="mt-3 border border-sky-200 bg-sky-50/50 rounded-lg p-3 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2" @submit.prevent="saveTool">
-          <label><span class="label">T-Nr.</span><input v-model.number="toolEdit.number" type="number" min="0" class="input font-mono" required /></label>
+          <label><span class="label">T-Nr. *</span><input v-model.number="toolEdit.number" type="number" min="0" class="input font-mono" required /></label>
           <label class="col-span-2">
             <span class="label">Bezeichnung * <span v-if="toolEdit.catalog_id" class="normal-case text-sky-700">(aus dem Bestand)</span></span>
             <CatalogSelect v-model="toolEdit.name" :catalog="session.catalog" autofocus @pick="pickTool" @update:model-value="onToolName" />
@@ -532,14 +533,15 @@ const unknownPlaceholders = computed(() => {
             <span class="label">Art</span>
             <select v-model="toolEdit.kind" class="input"><option v-for="(l, k) in TOOL_KINDS" :key="k" :value="k">{{ l }}</option></select>
           </label>
-          <label><span class="label">{{ toolEdit.kind === 'grooving' ? 'Breite (mm)' : 'Ø (mm)' }}</span><input v-model.number="toolEdit.diameter" type="number" step="any" min="0" class="input" /></label>
-          <label><span class="label">Schneidenradius</span><input v-model.number="toolEdit.corner_radius" type="number" step="any" min="0" class="input" /></label>
+          <label><span class="label">{{ toolFieldHints(toolEdit.kind).d.label }}</span><OptionalNumber v-model="toolEdit.diameter" v-bind="toolFieldHints(toolEdit.kind).d" /></label>
+          <label><span class="label">{{ toolFieldHints(toolEdit.kind).r.label }}</span><OptionalNumber v-model="toolEdit.corner_radius" v-bind="toolFieldHints(toolEdit.kind).r" /></label>
           <label class="col-span-2"><span class="label">Halter / Platte</span><input v-model="toolEdit.holder" class="input" /></label>
-          <label><span class="label">vc (m/min)</span><input v-model.number="toolEdit.cutting_speed" type="number" step="any" min="0" class="input" /></label>
-          <label><span class="label">{{ form.kind === 'lathe' ? 'f (mm/U)' : 'fz (mm)' }}</span><input v-model.number="toolEdit.feed" type="number" step="any" min="0" class="input" /></label>
+          <label><span class="label">vc (m/min)</span><OptionalNumber v-model="toolEdit.cutting_speed" placeholder="optional" /></label>
+          <label><span class="label">{{ form.kind === 'lathe' ? 'f (mm/U)' : 'fz (mm)' }}</span><OptionalNumber v-model="toolEdit.feed" placeholder="optional" /></label>
           <label class="col-span-2 sm:col-span-3 lg:col-span-4"><span class="label">Notiz</span><input v-model="toolEdit.notes" class="input" maxlength="255" /></label>
           <label v-if="form.kind === 'lathe'" class="col-span-2 flex items-center gap-2 text-sm"><input v-model="toolEdit.live" type="checkbox" class="h-4 w-4" /> angetriebener Halter</label>
           <label v-if="!toolEdit.catalog_id" class="col-span-2 flex items-center gap-2 text-sm"><input v-model="addToCatalog" type="checkbox" class="h-4 w-4" /> in den Werkzeugbestand aufnehmen</label>
+          <p class="col-span-2 sm:col-span-4 lg:col-span-8 -mt-1 text-xs text-slate-500">{{ toolFieldHelp(toolEdit.kind) }} * = Pflichtfeld</p>
           <div class="col-span-2 sm:col-span-4 lg:col-span-8 flex items-center justify-end gap-2">
             <span v-if="toolError" class="text-sm text-rose-700 mr-auto">{{ toolError }}</span>
             <button type="button" class="btn-secondary !py-1.5" @click="cancelTool"><X class="h-4 w-4" /> Abbrechen</button>
