@@ -2,6 +2,7 @@
 // und sammelt Hinweise/Fehler. Unterstützt den gängigen Fanuc/ISO-Sprachumfang für Drehen und Fräsen.
 // Bewusst einfach gehalten: Werkzeugkorrekturen werden nicht verrechnet, Zyklen nur angenähert.
 
+import { SIZE_REQUIRED_KINDS } from '../toolKinds.ts';
 import { guessTool } from './toolGuess.ts';
 import { tokenizeLine, type MacroVars, type TokenizedLine, type Word } from './tokenizer.ts';
 import {
@@ -853,6 +854,10 @@ export class Interpreter {
       });
       if (!info && this.toolsByNumber.size > 0) {
         this.diag(this.curLine, 'warning', `T${String(num).padStart(2, '0')} ist im Rüstplan nicht belegt`, w);
+      }
+      if (info && SIZE_REQUIRED_KINDS.includes(info.kind) && !(info.diameter > 0)) {
+        const what = info.kind === 'grooving' ? 'keine Breite' : 'keinen Durchmesser';
+        this.diag(this.curLine, 'warning', `T${String(num).padStart(2, '0')} hat im Rüstplan ${what} – bitte eintragen, die Simulation nimmt sonst einen Ersatzwert an`, w);
       }
     }
   }

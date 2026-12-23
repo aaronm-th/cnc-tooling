@@ -1,3 +1,4 @@
+import { SIZE_REQUIRED_KINDS } from './lib/toolKinds';
 import type { AttachmentKind, OrderStatus, ProgramKind, ProgramStatus, Stock } from './types';
 
 export function formatDuration(seconds: number): string {
@@ -150,49 +151,11 @@ export function toolSize(t: { kind: string; diameter: number; corner_radius: num
 }
 
 /** Art und Maße: „Stechmeißel b3 r0.2“ */
-export interface ToolFieldHint { label: string; placeholder: string; title: string }
+export { SIZE_REQUIRED_KINDS };
 
-/** Beschriftung und Hinweise für die Maßfelder eines Werkzeugs je nach Art (was die Simulation davon nutzt) */
-export function toolFieldHints(kind: string): { d: ToolFieldHint; r: ToolFieldHint } {
-  const opt = 'optional';
-  const unused = 'entfällt';
-  switch (kind) {
-    case 'drill':
-    case 'tap':
-      return {
-        d: { label: 'Ø (mm)', placeholder: 'empfohlen', title: 'Bohrerdurchmesser – die Simulation zeichnet die Bohrung damit (leer: 4 mm)' },
-        r: { label: 'r (mm)', placeholder: unused, title: 'Eckenradius – bei Bohrern ohne Bedeutung' },
-      };
-    case 'grooving':
-      return {
-        d: { label: 'Breite (mm)', placeholder: 'empfohlen', title: 'Plattenbreite – bestimmt die Einstichbreite in der Simulation' },
-        r: { label: 'r (mm)', placeholder: opt, title: 'Eckenradius – nur zur Info' },
-      };
-    case 'turning':
-    case 'boring':
-      return {
-        d: { label: 'Ø (mm)', placeholder: opt, title: kind === 'boring'
-          ? 'Nur zur Info für den Einrichter, z. B. kleinster Bohrungs-Ø oder Schaft-Ø – die Simulation nutzt es nicht'
-          : 'Nur zur Info – die Simulation nutzt es nicht' },
-        r: { label: 'r (mm)', placeholder: opt, title: 'Eckenradius der Platte – Breite der Schneidenspur in der Simulation (leer: 0,4 mm)' },
-      };
-    case 'threading':
-      return {
-        d: { label: 'Ø (mm)', placeholder: unused, title: 'Bei Gewindemeißeln ohne Bedeutung' },
-        r: { label: 'r (mm)', placeholder: unused, title: 'Bei Gewindemeißeln ohne Bedeutung' },
-      };
-    default:
-      return {
-        d: { label: 'Ø (mm)', placeholder: opt, title: 'Werkzeugdurchmesser – nur zur Info (Rüstblatt)' },
-        r: { label: 'r (mm)', placeholder: opt, title: 'Eckenradius – nur zur Info' },
-      };
-  }
-}
-
-/** Einzeilige Erklärung der Maßfelder für die gewählte Art (auch auf dem Tablet sichtbar, wo es keine Tooltips gibt) */
-export function toolFieldHelp(kind: string): string {
-  const h = toolFieldHints(kind);
-  return `${h.d.label.replace(' (mm)', '')}: ${h.d.title}. ${h.r.label.replace(' (mm)', '')}: ${h.r.title}.`;
+/** Beschriftung des Maßfelds (Ø bzw. Breite) je Art, mit * wenn Pflicht */
+export function toolSizeLabel(kind: string): string {
+  return `${kind === 'grooving' ? 'Breite (mm)' : 'Ø (mm)'}${SIZE_REQUIRED_KINDS.includes(kind) ? ' *' : ''}`;
 }
 
 export function toolKindSize(t: { kind: string; diameter: number; corner_radius: number }): string {

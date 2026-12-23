@@ -9,7 +9,7 @@ import type { ToolUse } from '../lib/gcode/types';
 import {
   applyTool, baseSlots, emptySlot, slotLabel, slotOffset, slotsFromProgram, suggestCatalog, toolCalls, unusedSlots,
 } from '../lib/tooling';
-import { TOOL_KINDS, formatDateTime, formatDuration, toolFieldHelp, toolFieldHints, toolKindSize } from '../utils';
+import { TOOL_KINDS, formatDateTime, formatDuration, SIZE_REQUIRED_KINDS, toolSizeLabel, toolKindSize } from '../utils';
 import OptionalNumber from './OptionalNumber.vue';
 import CatalogSelect from './CatalogSelect.vue';
 import Modal from './Modal.vue';
@@ -282,7 +282,7 @@ function copyFrom(src: ToolingSource) {
       <label>
         <span class="label">Korr.</span>
         <input
-          :value="edit.slot.offset ?? ''" type="number" min="0" max="9999" class="input font-mono" :placeholder="String(edit.slot.number)" title="Korrekturnummer – leer: wie der Platz"
+          :value="edit.slot.offset ?? ''" type="number" min="0" max="9999" class="input font-mono" :placeholder="String(edit.slot.number)"
           @input="edit.slot.offset = ($event.target as HTMLInputElement).value === '' ? null : Number(($event.target as HTMLInputElement).value)"
         />
       </label>
@@ -294,13 +294,12 @@ function copyFrom(src: ToolingSource) {
         <span class="label">Art</span>
         <select v-model="edit.slot.kind" class="input"><option v-for="(l, k) in TOOL_KINDS" :key="k" :value="k">{{ l }}</option></select>
       </label>
-      <label><span class="label">{{ toolFieldHints(edit.slot.kind).d.label }}</span><OptionalNumber v-model="edit.slot.diameter" v-bind="toolFieldHints(edit.slot.kind).d" /></label>
-      <label><span class="label">{{ toolFieldHints(edit.slot.kind).r.label }}</span><OptionalNumber v-model="edit.slot.corner_radius" v-bind="toolFieldHints(edit.slot.kind).r" /></label>
+      <label><span class="label">{{ toolSizeLabel(edit.slot.kind) }}</span><OptionalNumber v-model="edit.slot.diameter" :required="SIZE_REQUIRED_KINDS.includes(edit.slot.kind)" /></label>
+      <label><span class="label">r (mm)</span><OptionalNumber v-model="edit.slot.corner_radius" /></label>
       <label class="col-span-2"><span class="label">Halter / Platte</span><input v-model="edit.slot.holder" class="input" maxlength="150" /></label>
       <label v-if="lathe" class="col-span-2 flex items-center gap-2 text-sm pt-4">
         <input v-model="edit.slot.live" type="checkbox" class="h-4 w-4" /> angetriebener Halter
       </label>
-      <p class="col-span-4 sm:col-span-8 -mt-1 text-xs text-slate-500">{{ toolFieldHelp(edit.slot.kind) }} * = Pflichtfeld</p>
       <label class="col-span-4 sm:col-span-8">
         <span class="label">Notiz (z. B. Ausspannlänge, Halterposition)</span>
         <input v-model="edit.slot.notes" class="input" maxlength="255" />
