@@ -502,6 +502,14 @@ export class Interpreter {
       const use = this.toolUses.get(this.tool);
       if (use) use.cutTime += dt;
     }
+    if (this.lathe && !rapid && !this.liveToolOn && Math.abs(a[0]) > 0.6 && Math.abs(b[0]) > 0.6 && Math.abs(b[2] - a[2]) > 0.5) {
+      // Drehen: Bohrer/Gewindebohrer (stehend) arbeiten nur auf der Drehmitte – sonst ist die Art im Rüstplan vermutlich falsch
+      const info = this.toolsByNumber.get(this.tool);
+      if (info && (info.kind === 'drill' || info.kind === 'tap')) {
+        this.diagOnce(`kind${this.tool}`, this.curLine, 'warning',
+          `T${String(this.tool).padStart(2, '0')} steht im Rüstplan als ${info.kind === 'drill' ? 'Bohrer' : 'Gewindebohrer'}, fährt aber außerhalb der Drehmitte längs – Art im Rüstplan prüfen (Bohrstange/Drehmeißel?)`);
+      }
+    }
     if (this.lathe && !this.sub && !rapid && b[0] <= 0.5 && a[0] > b[0] + 1 && a[1] === 0 && b[1] === 0 && c0 === 0 && c1 === 0) {
       this.lastCutZ = b[2]; // Abstechen: Länge des Teils für die Gegenspindel
     }

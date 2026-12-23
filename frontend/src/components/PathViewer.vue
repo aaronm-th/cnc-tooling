@@ -623,11 +623,14 @@ function cutSegments(from: number, to: number) {
       if (fromMain) { za = -za - tr!.len; zb = -zb - tr!.len; }
       const tool = toolOf(tp.tool[k]);
       // Rüstplan-Eintrag mit Art (bei „Sonstiges“ wird wie ohne Eintrag aus der Bahn geschätzt)
-      const planned = props.tools.some((t) => t.number === tp.tool[k] && t.kind !== 'other');
+      let planned = props.tools.some((t) => t.number === tp.tool[k] && t.kind !== 'other');
       // Werkzeug ohne Rüstplan-Eintrag, das (nahezu) auf der Drehmitte in Z fährt: Bohrer/Zentrierer – nicht als
       // Drehmeißel alles außen abtragen. Etwas Spiel, weil Bohrer oft mit kleinem Versatz programmiert sind (z. B. X0.5).
       const nearAxis = Math.abs(ra) < 0.6 && Math.abs(rb) < 0.6 && Math.abs(zb - za) > 0.01;
-      const kind = planned ? tool!.kind : nearAxis ? 'drill' : tool?.kind && tool.kind !== 'other' ? tool.kind : '';
+      let kind = planned ? tool!.kind : nearAxis ? 'drill' : tool?.kind && tool.kind !== 'other' ? tool.kind : '';
+      // Bohrer laut Rüstplan, der außerhalb der Mitte dreht (Art falsch eingetragen): wie ohne Eintrag schätzen
+      const offAxis = !(tp.flags[k] & SEGF_MILL) && Math.abs(ra) > 0.6 && Math.abs(rb) > 0.6;
+      if (planned && offAxis && (kind === 'drill' || kind === 'tap')) { kind = ''; planned = false; }
       if (kind === 'drill' || kind === 'tap' || (kind === 'mill' && Math.abs(ra) < 0.01 && Math.abs(rb) < 0.01)) {
         const r = Math.max((tool?.diameter || 4) / 2, 0.5);
         path.rect(Math.min(za, zb), -r, Math.abs(zb - za), 2 * r);
