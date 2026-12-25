@@ -128,13 +128,15 @@ async function save() {
         <p class="text-[11px] text-slate-500 mt-1">
           <code class="bg-slate-100 px-1 rounded">{Bezeichnung:Vorgabe}</code> wird beim Einfügen abgefragt (gleiche Bezeichnung = gleicher Wert),
           <code class="bg-slate-100 px-1 rounded">{@wirkung}</code> kommt aus der Code-Tabelle der Maschine.
+          Rechnen: <code class="bg-slate-100 px-1 rounded">{=Startwinkel C + i * 360 / Anzahl}</code>;
+          Zeile wiederholen: <code class="bg-slate-100 px-1 rounded">{*Anzahl - 1}</code> am Zeilenanfang (i = 1, 2, 3 …).
         </p>
         <p v-if="problem" class="text-xs text-rose-700 mt-1">{{ problem }}</p>
         <div v-else-if="found.length" class="flex flex-wrap gap-1 mt-1.5">
           <span v-for="p in found" :key="p.name" class="chip !text-[11px] bg-sky-50 border-sky-200 text-sky-800">{{ p.name }}<template v-if="p.value"> = {{ p.value }}</template></span>
         </div>
       </div>
-      <div v-if="preview && (found.length || form.code.includes('{@'))" class="sm:col-span-6">
+      <div v-if="preview && (found.length || /\{[@=*]/.test(form.code))" class="sm:col-span-6">
         <span class="label">Vorschau mit Vorgaben</span>
         <pre class="bg-slate-900 text-slate-100 rounded-lg p-2.5 text-xs overflow-x-auto">{{ preview }}</pre>
       </div>

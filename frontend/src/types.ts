@@ -97,10 +97,59 @@ export interface Machine {
   features: MachineFeatures;
   tools: Tool[];
   program_count: number;
+  /** FTP zur Steuerung eingerichtet und eingeschaltet */
+  ftp_enabled: boolean;
   updated_at: string;
 }
 
-export type MachineData = Omit<Machine, 'id' | 'tools' | 'program_count' | 'updated_at'>;
+export type MachineData = Omit<Machine, 'id' | 'tools' | 'program_count' | 'updated_at' | 'ftp_enabled'>;
+
+/** FTP-Zugang zur Steuerung; das Kennwort kommt nie zurück (nur has_password) */
+export interface FtpSettings {
+  enabled: boolean;
+  host: string;
+  port: number;
+  username: string;
+  has_password: boolean;
+  directory: string;
+  passive: boolean;
+  timeout: number;
+}
+/** zum Speichern/Testen: password undefined/null = gespeichertes behalten */
+export type FtpSettingsData = Omit<FtpSettings, 'has_password'> & { password?: string | null };
+
+export interface FtpEntry {
+  name: string;
+  is_dir: boolean;
+  size: number;
+  modified: string | null;
+}
+export interface FtpListing {
+  path: string;
+  entries: FtpEntry[];
+}
+
+export interface SendCheck {
+  path: string;
+  exists: boolean;
+  size: number;
+  modified: string | null;
+  identical: boolean;
+  version_match: number | null;
+  machine_code: string | null;
+}
+
+export interface Transfer {
+  id: number;
+  direction: 'send' | 'fetch';
+  machine_id: number | null;
+  machine_name: string;
+  path: string;
+  version: number | null;
+  size: number;
+  by: Profile | null;
+  at: string;
+}
 
 export interface Stock {
   shape: 'cylinder' | 'box';

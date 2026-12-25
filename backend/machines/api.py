@@ -6,8 +6,10 @@ from django.shortcuts import get_object_or_404
 from ninja import Router
 from ninja.errors import HttpError
 
-from .models import CatalogTool, Machine, Tool
-from .schemas import CatalogToolIn, CatalogToolOut, MachineIn, MachineOut, ToolIn, ToolOut
+from . import ftp as ftp_service
+from .models import CatalogTool, Machine, MachineFtp, Tool
+from .schemas import (CatalogToolIn, CatalogToolOut, FtpFileOut, FtpIn, FtpListing, FtpOut, FtpTestOut, MachineIn,
+                      MachineOut, ToolIn, ToolOut)
 
 router = Router(tags=["Maschinen"])
 catalog_router = Router(tags=["Werkzeugbestand"])
@@ -17,7 +19,7 @@ TOOL_KINDS = {k for k, _ in Tool.KIND_CHOICES}
 
 
 def _machines():
-    return Machine.objects.prefetch_related('tools').annotate(program_count=Count('programs'))
+    return Machine.objects.prefetch_related('tools').select_related('ftp').annotate(program_count=Count('programs'))
 
 
 def _check_machine(data: MachineIn):
@@ -89,6 +91,89 @@ def delete_machine(request, machine_id: int):
     # Programme bleiben erhalten, sie verlieren nur die Maschinenzuordnung
     get_object_or_404(Machine, id=machine_id).delete()
     return {"success": True}
+
+
+# --- FTP zur Steuerung ---
+
+def ftp_config(machine_id: int) -> MachineFtp:
+    machine = get_object_or_404(Machine, id=machine_id)
+    return MachineFtp.objects.filter(machine=machine).first() or MachineFtp(machine=machine)
+
+
+def _ftp_out(cfg: MachineFtp) -> dict:
+    return {'enabled': cfg.enabled, 'host': cfg.host, 'port': cfg.port, 'username': cfg.username,
+            'has_password': bool(cfg.password), 'directory': cfg.directory, 'passive': cfg.passive, 'timeout': cfg.timeout}
+
+
+def _apply_ftp(cfg: MachineFtp, data: FtpIn) -> MachineFtp:
+    for attr in ('enabled', 'port', 'passive', 'timeout'):
+        setattr(cfg, attr, getattr(data, attr))
+    cfg.host = data.host.strip()
+    cfg.username = data.username.strip()
+    cfg.directory = data.directory.strip()
+    if data.password is not None:
+        cfg.password = data.password
+    return cfg
+
+
+def usable_ftp(machine_id: int) -> MachineFtp:
+    cfg = ftp_config(machine_id)
+    if not cfg.pk or not cfg.enabled or not cfg.host:
+        raise HttpError(400, 'Für diese Maschine ist kein FTP-Zugang eingerichtet (Maschinen → FTP).')
+    return cfg
+
+
+def ftp_call(fn, *args):
+    try:
+        return fn(*args)
+    except ftp_service.FtpError as e:
+        raise HttpError(502, str(e))
+
+
+@router.get("/{int:machine_id}/ftp/", response=FtpOut)
+def get_ftp(request, machine_id: int):
+    return _ftp_out(ftp_config(machine_id))
+
+
+@router.put("/{int:machine_id}/ftp/", response=FtpOut)
+def update_ftp(request, machine_id: int, data: FtpIn):
+    cfg = _apply_ftp(ftp_config(machine_id), data)
+    if cfg.enabled and not cfg.host:
+        raise HttpError(400, 'Für FTP bitte die Adresse der Steuerung eintragen.')
+    cfg.save()
+    return _ftp_out(cfg)
+
+
+@router.post("/{int:machine_id}/ftp/test/", response=FtpTestOut)
+def test_ftp(request, machine_id: int, data: FtpIn):
+    """Verbindung mit den Angaben aus dem Formular prüfen (noch nicht gespeichert; Kennwort leer = gespeichertes)."""
+    cfg = _apply_ftp(ftp_config(machine_id), data)
+    try:
+        listing = ftp_service.list_dir(cfg)
+    except ftp_service.FtpError as e:
+        return {'ok': False, 'message': str(e)}
+    n = len(listing['entries'])
+    return {'ok': True, 'path': listing['path'], 'entries': n,
+            'message': f'Verbunden. Ordner {listing["path"]}: {n} {"Eintrag" if n == 1 else "Einträge"}.'}
+
+
+@router.get("/{int:machine_id}/ftp/list/", response=FtpListing)
+def list_ftp(request, machine_id: int, path: str = ''):
+    """Ordner an der Steuerung anzeigen (gespeicherter Zugang)."""
+    return ftp_call(ftp_service.list_dir, usable_ftp(machine_id), path)
+
+
+@router.post("/{int:machine_id}/ftp/browse/", response=FtpListing)
+def browse_ftp(request, machine_id: int, data: FtpIn, path: str = ''):
+    """Wie list, aber mit den Angaben aus dem Formular – für die Ordnerwahl beim Einrichten."""
+    return ftp_call(ftp_service.list_dir, _apply_ftp(ftp_config(machine_id), data), path)
+
+
+@router.get("/{int:machine_id}/ftp/file/", response=FtpFileOut)
+def fetch_ftp_file(request, machine_id: int, path: str):
+    cfg = usable_ftp(machine_id)
+    full, data = ftp_call(ftp_service.download, cfg, path)
+    return {'path': full, 'name': full.rsplit('/', 1)[-1], 'size': len(data), 'code': ftp_service.decode(data)}
 
 
 # --- Werkzeuge ---

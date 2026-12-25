@@ -10,11 +10,12 @@ import Modal from './Modal.vue';
 import ProfileSelect from './ProfileSelect.vue';
 import StockFields from './StockFields.vue';
 
-const props = defineProps<{ order: Order; initialCode?: string; initialNumber?: string; initialName?: string; initialKind?: ProgramKind }>();
+const props = defineProps<{ order: Order; initialCode?: string; initialNumber?: string; initialName?: string; initialKind?: ProgramKind; initialMachineId?: number | null }>();
 const emit = defineEmits<{ (e: 'close'): void; (e: 'created', p: Program): void }>();
 
 const lastMachine = parseInt(localStorage.getItem('cnc_last_machine') ?? '', 10);
-const startMachine = session.machines.find((m) => m.id === lastMachine) ?? session.machines[0] ?? null;
+const startMachine = session.machines.find((m) => m.id === props.initialMachineId)
+  ?? session.machines.find((m) => m.id === lastMachine) ?? session.machines[0] ?? null;
 const opCount = props.order.programs.length;
 
 const form = reactive<ProgramMeta & { use_template: boolean }>({

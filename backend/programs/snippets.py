@@ -21,7 +21,7 @@ GROUPS = {
 KINDS = {'': 'Drehen und Fräsen', 'lathe': 'Drehen', 'mill': 'Fräsen'}
 
 STANDARD_FILE = Path(__file__).with_name('standard_snippets.json')
-PLACEHOLDER = re.compile(r'\{(@?)([^{}:]*)(?::([^{}]*))?\}')
+PLACEHOLDER = re.compile(r'\{([@=*]?)([^{}:]*)(?::([^{}]*))?\}')
 
 
 def standard() -> list[dict]:

@@ -11,6 +11,7 @@ import { loadCatalog, loadMachines, session } from '../stores/session';
 import type { CatalogTool, Machine, MachineData, Tool, ToolData } from '../types';
 import { TOOL_KINDS, SIZE_REQUIRED_KINDS, toolSizeLabel } from '../utils';
 import OptionalNumber from '../components/OptionalNumber.vue';
+import MachineFtpSettings from '../components/ftp/MachineFtpSettings.vue';
 
 const COLORS = ['#0ea5e9', '#22c55e', '#f59e0b', '#ef4444', '#a855f7', '#ec4899', '#14b8a6', '#64748b'];
 
@@ -480,6 +481,8 @@ const unknownPlaceholders = computed(() => {
         </div>
         <p v-if="error" class="text-sm text-rose-700 mt-3 whitespace-pre-line">{{ error }}</p>
       </form>
+
+      <MachineFtpSettings v-if="selected" :machine-id="selected.id" :extension="selected.file_extension" />
 
       <!-- Werkzeugliste -->
       <div v-if="selected" class="card p-4 sm:p-5">

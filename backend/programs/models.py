@@ -140,3 +140,25 @@ class Snippet(models.Model):
     @property
     def builtin(self) -> bool:
         return bool(self.key)
+
+
+class Transfer(models.Model):
+    """Protokoll der FTP-Übertragungen: welche Version wann als welche Datei an die Maschine ging bzw. von ihr kam."""
+    SEND = 'send'
+    FETCH = 'fetch'
+    DIRECTION_CHOICES = [(SEND, 'An Maschine gesendet'), (FETCH, 'Von Maschine geholt')]
+
+    program = models.ForeignKey(Program, on_delete=models.CASCADE, related_name='transfers')
+    machine = models.ForeignKey(Machine, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    machine_name = models.CharField(max_length=100, blank=True)
+    direction = models.CharField(max_length=10, choices=DIRECTION_CHOICES, default=SEND)
+    path = models.CharField('Datei an der Maschine', max_length=400)
+    version = models.PositiveIntegerField(null=True, blank=True)
+    size = models.PositiveIntegerField(default=0)
+    by = models.ForeignKey(Profile, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-at', '-id']
+        verbose_name = 'Übertragung'
+        verbose_name_plural = 'Übertragungen'
