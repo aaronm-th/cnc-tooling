@@ -157,6 +157,9 @@ export class Interpreter {
   private returnInitial = true; // G98 (Fräsen)
   private ended = false;
   private compWarned = false;
+  /** Fräserradiuskorrektur (G41/G42 in G17): offene Kette ab Segment `start`, Seite +1 links / -1 rechts */
+  private comp: { start: number; side: 1 | -1; r: number } | null = null;
+  private compEndPending = false;
   private capture: Vec[] | null = null;
   private curLine = 0;
   private depth = 0;
@@ -743,13 +746,8 @@ export class Interpreter {
         case 17: case 18: case 19: this.plane = g; break;
         case 20: this.inch = true; this.diagOnce('inch', i, 'info', 'Zoll-Programm (G20): Anzeige in mm umgerechnet'); break;
         case 21: this.inch = false; break;
-        case 40: break;
-        case 41: case 42:
-          if (!this.compWarned) {
-            this.compWarned = true;
-            this.diag(i, 'info', 'Schneidenradiuskorrektur (G41/G42) wird in der Simulation nicht verrechnet – angezeigt wird die programmierte Bahn');
-          }
-          break;
+        case 40: if (this.comp) this.compEndPending = true; break;
+        case 41: case 42: this.startComp(i, g === 41 ? 1 : -1); break;
         case 96: this.css = true; break;
         case 97: this.css = false; break;
       }
@@ -816,7 +814,10 @@ export class Interpreter {
     if (this.spindleOn) this.maxRpmSeen = Math.max(this.maxRpmSeen, this.css ? (this.rpmLimit || this.opt.maxRpm) : this.rpm);
 
     let skipTo: number | undefined;
+    const segsBefore = this.buf.count;
     if (!tl.unsupported) skipTo = this.execMotion(b);
+    // G40 ohne Bewegung: abgewählt wird mit dem nächsten Verfahrsatz
+    if (this.compEndPending && this.buf.count > segsBefore) { this.compEndPending = false; this.finishComp(true); }
 
     if (end) this.ended = true;
     return skipTo;
@@ -836,6 +837,102 @@ export class Interpreter {
       if (cycleParams && w.letter === 'R') continue;
       this.diag(this.curLine, 'warning',
         `${w.letter}${w.value} ohne Dezimalpunkt – viele Steuerungen (Fanuc) lesen das als ${(w.value / 1000).toFixed(3)} mm. Gemeint ist wohl ${w.letter}${w.value}.`, w);
+    }
+  }
+
+  // ---------------------------------------------------------------- Fräserradiuskorrektur
+
+  /** G41/G42: ab hier wird die Bahn (in G17) um den Fräserradius versetzt – verrechnet beim Abwählen (G40) */
+  private startComp(i: number, side: 1 | -1) {
+    if (this.capture) return;
+    if (this.plane !== 17) {
+      if (!this.compWarned) {
+        this.compWarned = true;
+        this.diag(i, 'info', this.lathe
+          ? 'Schneidenradiuskorrektur beim Drehen (G41/G42) wird nicht verrechnet – angezeigt wird die programmierte Bahn'
+          : 'Radiuskorrektur außerhalb der Ebene G17 wird nicht verrechnet – angezeigt wird die programmierte Bahn');
+      }
+      return;
+    }
+    if (this.comp?.side === side) return;
+    if (this.comp) this.finishComp(false);
+    const d = this.toolUses.get(this.tool)?.diameter ?? 0;
+    const T = `T${String(this.tool).padStart(2, '0')}`;
+    if (!(d > 0)) {
+      this.diagOnce(`compNoD${this.tool}`, i, 'warning', `Radiuskorrektur (G${side === 1 ? 41 : 42}): ${T} hat keinen Durchmesser im Rüstplan – angezeigt wird die programmierte Bahn`);
+      return;
+    }
+    this.diagOnce(`comp${this.tool}`, i, 'info', `Radiuskorrektur G${side === 1 ? 41 : 42} verrechnet mit dem Radius von ${T} (r ${+(d / 2).toFixed(3)} mm) – angezeigt wird die Fräsermittelpunktbahn`);
+    this.comp = { start: this.buf.count, side, r: d / 2 };
+  }
+
+  /**
+   * Versetzt die Segmente der offenen Kette (Werkstückkoordinaten XY) auf die Fräsermittelpunktbahn.
+   * Anfahrsatz: vom unkorrigierten Startpunkt senkrecht zum nächsten Element; Abwahlsatz (G40, cancel): zurück
+   * auf den unkorrigierten Endpunkt. Ecken: Schnittpunkt der versetzten Geraden (Gehrung, bei spitzen Ecken begrenzt).
+   */
+  private finishComp(cancel: boolean) {
+    const c = this.comp;
+    this.comp = null;
+    this.compEndPending = false;
+    if (!c) return;
+    const buf = this.buf;
+    const s0 = c.start, s1 = buf.count;
+    if (s1 <= s0) return;
+    const P = buf.pts;
+    // Richtung (Normale links) je Segment mit Bewegung in XY; Anfahrsatz (erster Satz mit XY-Bewegung) und
+    // Abwahlsatz geben keine Richtung vor
+    const lastLine = buf.line[s1 - 1];
+    let startLine = -1;
+    for (let k = s0; k < s1 && startLine < 0; k++) {
+      const o = k * 6;
+      if (Math.hypot(P[o + 3] - P[o], P[o + 4] - P[o + 1]) >= 1e-6) startLine = buf.line[k];
+    }
+    const nx = new Float64Array(s1 - s0), ny = new Float64Array(s1 - s0), has = new Uint8Array(s1 - s0);
+    for (let k = s0; k < s1; k++) {
+      const o = k * 6;
+      const dx = P[o + 3] - P[o], dy = P[o + 4] - P[o + 1];
+      const l = Math.hypot(dx, dy);
+      if (l < 1e-6 || buf.line[k] === startLine || (cancel && buf.line[k] === lastLine)) continue;
+      nx[k - s0] = (-dy / l) * c.side;
+      ny[k - s0] = (dx / l) * c.side;
+      has[k - s0] = 1;
+    }
+    // Versatz je Knoten (Ende von Segment k): letzte Richtung davor, nächste danach
+    const n = s1 - s0;
+    const prevIdx = new Int32Array(n), nextIdx = new Int32Array(n);
+    let last = -1;
+    for (let j = 0; j < n; j++) { if (has[j]) last = j; prevIdx[j] = last; }
+    last = -1;
+    for (let j = n - 1; j >= 0; j--) { nextIdx[j] = last; if (has[j]) last = j; }
+    const off = new Float64Array(2 * n);
+    for (let j = 0; j < n; j++) {
+      if (cancel && j === n - 1) continue; // Endpunkt der Abwahl bleibt unkorrigiert
+      const a = prevIdx[j], b = nextIdx[j];
+      let ox = 0, oy = 0;
+      if (a >= 0 && b >= 0) {
+        const mx = nx[a] + nx[b], my = ny[a] + ny[b];
+        const ml = Math.hypot(mx, my);
+        if (ml < 1e-6) { ox = nx[a]; oy = ny[a]; } // Umkehr
+        else {
+          const len = Math.min(2 / ml, 3); // 1/cos(halber Winkel), gekappt
+          ox = (mx / ml) * len; oy = (my / ml) * len;
+        }
+      } else if (a >= 0) { ox = nx[a]; oy = ny[a]; }
+      else if (b >= 0) { ox = nx[b]; oy = ny[b]; }
+      off[2 * j] = ox * c.r; off[2 * j + 1] = oy * c.r;
+    }
+    let gouge = -1;
+    for (let k = s0; k < s1; k++) {
+      const j = k - s0, o = k * 6;
+      const dx0 = P[o + 3] - P[o], dy0 = P[o + 4] - P[o + 1];
+      if (j > 0) { P[o] += off[2 * (j - 1)]; P[o + 1] += off[2 * (j - 1) + 1]; }
+      P[o + 3] += off[2 * j]; P[o + 4] += off[2 * j + 1];
+      // läuft der versetzte Weg gegen die Kontur, ist sie zu eng für den Fräser (Innenradius kleiner als Fräserradius)
+      if (gouge < 0 && has[j] && (P[o + 3] - P[o]) * dx0 + (P[o + 4] - P[o + 1]) * dy0 < -1e-9) gouge = buf.line[k];
+    }
+    if (gouge >= 0) {
+      this.diag(gouge, 'warning', `Radiuskorrektur: Kontur ist hier enger als der Fräserradius (r ${+c.r.toFixed(3)} mm) – die Steuerung würde abbrechen oder die Kontur verletzen`);
     }
   }
 
@@ -867,6 +964,7 @@ export class Interpreter {
 
   private activateTool(num: number, w?: Word) {
     if (this.capture) return;
+    if (this.comp) this.finishComp(false);
     this.tool = num;
     this.toolChanges++;
     if (!this.toolUses.has(num)) {
@@ -1394,6 +1492,7 @@ export class Interpreter {
   // ---------------------------------------------------------------- Ergebnis
 
   private result(start: Vec, lineCount: number): Toolpath {
+    if (this.comp) this.finishComp(false);
     const seg = this.buf.trimmed();
     const n = this.buf.count;
     const lineFirst = new Int32Array(lineCount).fill(-1);

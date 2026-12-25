@@ -149,10 +149,11 @@ const SOLID_LIVE_TRIS = 40000;
 
 // ---------------------------------------------------------------- Projektion
 
-function project(x: number, y: number, z: number): [number, number] {
+function project(x: number, y: number, z: number, section = false): [number, number] {
   switch (view.value) {
-    // Drehen: Abstand von der Drehachse (bei C-/Y-Bahnen außerhalb der X-Ebene)
-    case 'XZ': return [z, y === 0 && !props.toolpath?.hasMill ? x : Math.hypot(x, y)];
+    // Drehen: Abstand von der Drehachse (bei C-/Y-Bahnen außerhalb der X-Ebene); Fräser in Z (stirnseitig) wie der
+    // Abtrag als Schnitt in der Ebene Y=0, also mit Vorzeichen – unterhalb der Drehmitte wird unten gezeichnet
+    case 'XZ': return [z, section || (y === 0 && !props.toolpath?.hasMill) ? x : Math.hypot(x, y)];
     // Blick auf die Stirnseite (von der Z+-Seite), C0 liegt rechts
     case 'FACE': return [x, y];
     // Mantel abgewickelt: Umfangsweg auf dem Rohteilradius über Z, C0 in der Mitte
@@ -215,8 +216,9 @@ function rebuild() {
   proj = new Float32Array(n * 4);
   for (let k = 0; k < n; k++) {
     const o = k * 6;
-    const a = project(tp.pts[o], tp.pts[o + 1], tp.pts[o + 2]);
-    const b = project(tp.pts[o + 3], tp.pts[o + 4], tp.pts[o + 5]);
+    const axial = (tp.flags[k] & (SEGF_MILL | SEGF_AXIAL)) === (SEGF_MILL | SEGF_AXIAL);
+    const a = project(tp.pts[o], tp.pts[o + 1], tp.pts[o + 2], axial);
+    const b = project(tp.pts[o + 3], tp.pts[o + 4], tp.pts[o + 5], axial);
     proj[k * 4] = a[0]; proj[k * 4 + 1] = a[1]; proj[k * 4 + 2] = b[0]; proj[k * 4 + 3] = b[1];
     // Abwicklung: Segmente über die Naht (±180°) nicht quer übers Bild ziehen
     if (view.value === 'MANTLE' && Math.abs(b[1] - a[1]) > Math.PI * mantleR()) proj[k * 4] = NaN;
@@ -1111,13 +1113,21 @@ function drawLatheStock(c: CanvasRenderingContext2D, px: number) {
 }
 
 function drawTool(c: CanvasRenderingContext2D, p: [number, number, number], toolNum: number, px: number, flags = 0) {
-  const [u, v] = project(p[0], p[1], p[2]);
+  const axial = isLathe.value && (flags & (SEGF_MILL | SEGF_AXIAL)) === (SEGF_MILL | SEGF_AXIAL);
+  const [u, v] = project(p[0], p[1], p[2], axial);
   const tool = toolOf(toolNum);
   c.setLineDash([]);
   c.fillStyle = '#f97316';
   c.strokeStyle = '#fff7ed';
   c.lineWidth = 1.5 * px;
-  if (view.value === 'XZ') {
+  if (view.value === 'XZ' && axial) {
+    // Fräser in Z von der Seite: Schneide an der Spitze, Schaft nach +Z (aus dem Teil heraus)
+    const r = Math.max((tool?.diameter || 6) / 2, 3 * px);
+    c.globalAlpha = 0.5;
+    c.fillRect(u, v - r, Math.max(3 * r, 20 * px), 2 * r);
+    c.globalAlpha = 1;
+    c.strokeRect(u, v - r, Math.max(3 * r, 20 * px), 2 * r);
+  } else if (view.value === 'XZ') {
     // Schneidplatte als kleines Dreieck nach außen
     const sz = 6 * px;
     c.beginPath();
