@@ -27,7 +27,7 @@ const D2R = Math.PI / 180;
 /** Drehen: Bohrzyklen stirnseitig (in Z) und radial (in X, mit angetriebenem Werkzeug) */
 const SIDE_DRILL_LATHE = new Set([87, 88, 89]);
 const DRILL_CYCLES_MILL = new Set([73, 74, 76, 81, 82, 83, 84, 85, 86, 87, 88, 89]);
-const DRILL_CYCLES_LATHE = new Set([83, 84, 85, 87, 88, 89]);
+const DRILL_CYCLES_LATHE = new Set([83, 84, 85, 86, 87, 88, 89]);
 const DECIMAL_LETTERS = new Set(['X', 'Y', 'Z', 'U', 'W', 'I', 'J', 'R']);
 /** Buchstaben, die Achsen sein können (für die Prüfung gegen die Achsen der Maschine) */
 const AXIS_CANDIDATES = new Set(['X', 'Y', 'Z', 'A', 'B', 'C', 'U', 'V', 'W']);

@@ -15,7 +15,7 @@
     "crlf": true,
     "template": "",
     "color": "#0ea5e9",
-    "notes": "Aus Beispielprogramm O3732 abgeleitet. Mit „(vermutet)“ markierte Codes, Eilgang und Höchstdrehzahl bitte mit dem Maschinenhandbuch abgleichen."
+    "notes": "Code-Tabelle mit dem Maschinenhandbuch (Kap. 6.12 G-Codes, 6.13 M-Codes) abgeglichen. Eilgang und Höchstdrehzahl bitte noch aus dem Handbuch bzw. Typenschild übernehmen. M121–M129 und M601–M603 (nur MDI-Betrieb) sind nicht hinterlegt."
   },
   "axes": [
     {
@@ -94,8 +94,13 @@
     },
     {
       "code": "G10",
-      "text": "Nullpunktverschiebung/Korrekturen setzen (G10 L2 P…) – ohne Bewegung",
+      "text": "Programmierbare Dateneingabe (z. B. G10 L2 P… Nullpunkte) – ohne Bewegung",
       "effect": "builtin"
+    },
+    {
+      "code": "G11",
+      "text": "Programmierbare Dateneingabe aufheben",
+      "effect": "info"
     },
     {
       "code": "G12.1",
@@ -133,9 +138,34 @@
       "effect": "builtin"
     },
     {
+      "code": "G22",
+      "text": "Prüfung gespeicherte Verfahrgrenze EIN",
+      "effect": "info"
+    },
+    {
+      "code": "G23",
+      "text": "Prüfung gespeicherte Verfahrgrenze AUS",
+      "effect": "info"
+    },
+    {
+      "code": "G27",
+      "text": "Prüfung der Referenzpunktrückkehr",
+      "effect": "info"
+    },
+    {
       "code": "G28",
       "text": "Referenzpunkt anfahren (über Zwischenpunkt)",
       "effect": "builtin"
+    },
+    {
+      "code": "G30",
+      "text": "Rückkehr zum 2./3./4. Referenzpunkt",
+      "effect": "builtin"
+    },
+    {
+      "code": "G31",
+      "text": "Sprungfunktion (Messen)",
+      "effect": "info"
     },
     {
       "code": "G32",
@@ -143,9 +173,9 @@
       "effect": "builtin"
     },
     {
-      "code": "G33",
-      "text": "Gewindeschneiden, F = Steigung",
-      "effect": "builtin"
+      "code": "G34",
+      "text": "Gewindeschneiden mit variabler Steigung",
+      "effect": "info"
     },
     {
       "code": "G40",
@@ -164,7 +194,27 @@
     },
     {
       "code": "G50",
-      "text": "Drehzahlbegrenzung (S…) bzw. Koordinatensystem setzen",
+      "text": "Koordinatensystem setzen bzw. Drehzahlbegrenzung (G50 S…)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G50.2",
+      "text": "Polygonbearbeitung aufheben (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "G50.3",
+      "text": "Voreinstellung des Werkstückkoordinatensystems (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "G51.2",
+      "text": "Polygonbearbeitung (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "G52",
+      "text": "Lokales Koordinatensystem",
       "effect": "builtin"
     },
     {
@@ -174,15 +224,60 @@
     },
     {
       "code": "G54",
-      "text": "Nullpunkt Hauptspindel",
+      "text": "Werkstückkoordinatensystem 1 – Hauptspindel",
       "effect": "builtin",
       "spindle": "main"
     },
     {
       "code": "G55",
-      "text": "Nullpunkt Gegenspindel",
+      "text": "Werkstückkoordinatensystem 2 – Gegenspindel",
       "effect": "builtin",
       "spindle": "sub"
+    },
+    {
+      "code": "G56",
+      "text": "Werkstückkoordinatensystem 3",
+      "effect": "builtin"
+    },
+    {
+      "code": "G57",
+      "text": "Werkstückkoordinatensystem 4",
+      "effect": "builtin"
+    },
+    {
+      "code": "G58",
+      "text": "Werkstückkoordinatensystem 5",
+      "effect": "builtin"
+    },
+    {
+      "code": "G59",
+      "text": "Werkstückkoordinatensystem 6",
+      "effect": "builtin"
+    },
+    {
+      "code": "G65",
+      "text": "Makroaufruf",
+      "effect": "builtin"
+    },
+    {
+      "code": "G66",
+      "text": "Makro-Modalaufruf",
+      "effect": "info"
+    },
+    {
+      "code": "G67",
+      "text": "Makro-Modalaufruf aufheben",
+      "effect": "info"
+    },
+    {
+      "code": "G68.1",
+      "text": "3D-Koordinatenumwandlung (geschwenkte Ebene)",
+      "effect": "tilt_on"
+    },
+    {
+      "code": "G69.1",
+      "text": "3D-Koordinatenumwandlung aufheben",
+      "effect": "tilt_off"
     },
     {
       "code": "G70",
@@ -206,12 +301,12 @@
     },
     {
       "code": "G74",
-      "text": "Tieflochbohren / Stirnseitig einstechen in Z",
+      "text": "Unterbrochenes Bohren an der Stirnseite (Tieflochbohren in Z)",
       "effect": "builtin"
     },
     {
       "code": "G75",
-      "text": "Einstechzyklus in X (P = X-Zustellung, Q = Z-Versatz in µm)",
+      "text": "Bohren am Außen-/Innenumfang (Einstechen in X, P = X-Zustellung, Q = Z-Versatz in µm)",
       "effect": "builtin"
     },
     {
@@ -235,8 +330,8 @@
       "effect": "builtin"
     },
     {
-      "code": "G85",
-      "text": "Stirnseitig ausdrehen (angetriebenes Werkzeug)",
+      "code": "G86",
+      "text": "Aufbohrzyklus stirnseitig (angetriebenes Werkzeug)",
       "effect": "builtin"
     },
     {
@@ -246,22 +341,17 @@
     },
     {
       "code": "G88",
-      "text": "Radial gewindebohren (angetriebenes Werkzeug)",
+      "text": "Seitenfläche bohren/gewindebohren (angetriebenes Werkzeug; Handbuch: „Bohren an der Seitenfläche“)",
       "effect": "builtin"
     },
     {
       "code": "G89",
-      "text": "Radial ausdrehen (angetriebenes Werkzeug)",
+      "text": "Aufbohren an der Seitenfläche (angetriebenes Werkzeug)",
       "effect": "builtin"
     },
     {
       "code": "G90",
-      "text": "Längsdrehzyklus",
-      "effect": "builtin"
-    },
-    {
-      "code": "G91",
-      "text": "Kettenmaß (inkremental)",
+      "text": "Zyklus für Außen-/Innenbearbeitung (Längsdrehzyklus)",
       "effect": "builtin"
     },
     {
@@ -272,11 +362,6 @@
     {
       "code": "G94",
       "text": "Plandrehzyklus",
-      "effect": "builtin"
-    },
-    {
-      "code": "G95",
-      "text": "Vorschub mm/Umdrehung",
       "effect": "builtin"
     },
     {
@@ -300,13 +385,33 @@
       "effect": "builtin"
     },
     {
+      "code": "G135",
+      "text": "Bohrerbruchdetektor (Makro, Option)",
+      "effect": "info"
+    },
+    {
+      "code": "G136",
+      "text": "Bohrerbruchdetektor (Makro, Option)",
+      "effect": "info"
+    },
+    {
+      "code": "G169",
+      "text": "Aufhebung der 3D-Koordinatenumwandlung (Makro)",
+      "effect": "info"
+    },
+    {
+      "code": "G181",
+      "text": "Wälzfräsen (Makro)",
+      "effect": "info"
+    },
+    {
       "code": "G191",
-      "text": "Tsugami-spezifisch (steht vor G28 A0) – Bedeutung laut Handbuch eintragen",
+      "text": "Inkrementalwertbefehl für die A-Achse (Makro, z. B. G191 G28 A0) – wird nicht simuliert",
       "effect": "ignore"
     },
     {
       "code": "G231",
-      "text": "Tsugami-spezifisch (Programmanfang) – Bedeutung laut Handbuch eintragen",
+      "text": "Tsugami-spezifisch (Programmanfang) – steht nicht in der G-Code-Liste des Handbuchs (Kap. 6.12)",
       "effect": "ignore"
     },
     {
@@ -316,7 +421,7 @@
     },
     {
       "code": "M1",
-      "text": "Wahlweiser Halt",
+      "text": "Wahlweiser Halt (nur mit OPT STOP)",
       "effect": "stop"
     },
     {
@@ -326,17 +431,17 @@
     },
     {
       "code": "M3",
-      "text": "Spindel ein, rechts",
+      "text": "Hauptspindel Rechtslauf (UZ)",
       "effect": "spindle_cw"
     },
     {
       "code": "M4",
-      "text": "Spindel ein, links",
+      "text": "Hauptspindel Linkslauf (GUZ)",
       "effect": "spindle_ccw"
     },
     {
       "code": "M5",
-      "text": "Spindel aus",
+      "text": "Hauptspindel Halt",
       "effect": "spindle_stop"
     },
     {
@@ -346,33 +451,108 @@
     },
     {
       "code": "M8",
-      "text": "Kühlmittel ein",
+      "text": "Kühlmittel Hauptspindel ein",
       "effect": "coolant_on"
     },
     {
       "code": "M9",
-      "text": "Kühlmittel aus",
+      "text": "Kühlmittel Hauptspindel aus",
       "effect": "coolant_off"
     },
     {
+      "code": "M10",
+      "text": "Futter Hauptspindel spannen",
+      "effect": "clamp"
+    },
+    {
+      "code": "M11",
+      "text": "Futter Hauptspindel lösen",
+      "effect": "unclamp"
+    },
+    {
+      "code": "M12",
+      "text": "Prüfen auf Erreichen der Hauptspindeldrehzahl",
+      "effect": "info"
+    },
+    {
+      "code": "M13",
+      "text": "Hauptspindel Rechtslauf + Kühlmittel ein",
+      "effect": "spindle_cw"
+    },
+    {
+      "code": "M14",
+      "text": "Hauptspindel Linkslauf + Kühlmittel ein",
+      "effect": "spindle_ccw"
+    },
+    {
+      "code": "M15",
+      "text": "Werkzeugprüfer vor (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M16",
+      "text": "Werkzeugprüfer zurück (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M17",
+      "text": "Teilefänger vor (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M18",
+      "text": "Teilefänger zurück (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M19",
+      "text": "Werkzeugspindel orientiert stoppen (Wechselposition)",
+      "effect": "info"
+    },
+    {
       "code": "M20",
-      "text": "Futter Gegenspindel zu",
+      "text": "Futter Gegenspindel klemmen",
       "effect": "clamp"
     },
     {
       "code": "M21",
-      "text": "Futter Gegenspindel auf (vermutet)",
+      "text": "Futter Gegenspindel freigeben",
       "effect": "unclamp"
     },
     {
+      "code": "M23",
+      "text": "Luftgebläse Gegenspindelfutter ein (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M24",
+      "text": "Luftgebläse Gegenspindelfutter aus (Option)",
+      "effect": "info"
+    },
+    {
       "code": "M25",
-      "text": "C-Achse Hauptspindel ein",
+      "text": "C1-Achse Hauptspindel ein",
       "effect": "c_axis_on"
     },
     {
       "code": "M26",
-      "text": "C-Achse Hauptspindel aus",
+      "text": "C1-Achse Hauptspindel aus",
       "effect": "c_axis_off"
+    },
+    {
+      "code": "M27",
+      "text": "C1/C2-Synchronsteuerung ein",
+      "effect": "info"
+    },
+    {
+      "code": "M28",
+      "text": "C1/C2-Synchronsteuerung aus",
+      "effect": "info"
+    },
+    {
+      "code": "M29",
+      "text": "Starres Gewindebohren Werkzeugspindel",
+      "effect": "info"
     },
     {
       "code": "M30",
@@ -380,54 +560,264 @@
       "effect": "program_end"
     },
     {
+      "code": "M32",
+      "text": "In-Positionsprüfung ein",
+      "effect": "info"
+    },
+    {
+      "code": "M33",
+      "text": "In-Positionsprüfung aus",
+      "effect": "info"
+    },
+    {
+      "code": "M34",
+      "text": "Gewinde-Anfasen ein",
+      "effect": "info"
+    },
+    {
+      "code": "M35",
+      "text": "Gewinde-Anfasen aus",
+      "effect": "info"
+    },
+    {
+      "code": "M36",
+      "text": "Luftgebläse Werkzeugprüfer ein (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M37",
+      "text": "Luftgebläse Werkzeugprüfer aus (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M38",
+      "text": "Zusatzfunktion Y8.2 ein",
+      "effect": "info"
+    },
+    {
+      "code": "M39",
+      "text": "Zusatzfunktion Y8.2 aus",
+      "effect": "info"
+    },
+    {
+      "code": "M46",
+      "text": "Messfühler ein (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M47",
+      "text": "Messfühler aus",
+      "effect": "info"
+    },
+    {
+      "code": "M48",
+      "text": "Vorschub-Override unwirksam",
+      "effect": "info"
+    },
+    {
+      "code": "M49",
+      "text": "Vorschub-Override wirksam",
+      "effect": "info"
+    },
+    {
       "code": "M50",
-      "text": "C-Achse Gegenspindel ein",
+      "text": "C2-Achse Gegenspindel ein",
       "effect": "c_axis_on"
     },
     {
       "code": "M51",
-      "text": "C-Achse Gegenspindel aus",
+      "text": "C2-Achse Gegenspindel aus",
       "effect": "c_axis_off"
     },
     {
+      "code": "M52",
+      "text": "Abstecherkennung (Werkstück nach Abstechen prüfen)",
+      "effect": "info"
+    },
+    {
+      "code": "M55",
+      "text": "Werkzeugsprung (Schwesterwerkzeug, Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M56",
+      "text": "Haupt-/Gegenspindel gleiche Drehzahl ein",
+      "effect": "info"
+    },
+    {
+      "code": "M57",
+      "text": "Haupt-/Gegenspindel gleiche Drehzahl aus",
+      "effect": "info"
+    },
+    {
+      "code": "M58",
+      "text": "Synchronphasen-Drehung Haupt-/Gegenspindel ein",
+      "effect": "info"
+    },
+    {
+      "code": "M59",
+      "text": "Synchronphasen-Drehung Haupt-/Gegenspindel aus",
+      "effect": "info"
+    },
+    {
+      "code": "M60",
+      "text": "Stangenlader Drehmoment aus (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M61",
+      "text": "Stangenlader Drehmoment ein (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M62",
+      "text": "Stangenwechsel starten (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M63",
+      "text": "Drehmomentbegrenzung A-Achse ein",
+      "effect": "info"
+    },
+    {
+      "code": "M64",
+      "text": "Drehmomentbegrenzung A-Achse aus",
+      "effect": "info"
+    },
+    {
+      "code": "M65",
+      "text": "Prüfen auf Erreichen der Gegenspindeldrehzahl",
+      "effect": "info"
+    },
+    {
       "code": "M66",
-      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
+      "text": "Auswerfer Gegenspindel vor (Option)",
       "effect": "info"
     },
     {
       "code": "M67",
-      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
+      "text": "Auswerfer Gegenspindel zurück (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M68",
+      "text": "Werkzeugspindel bei 0° verriegeln",
+      "effect": "info"
+    },
+    {
+      "code": "M69",
+      "text": "Werkzeugspindel freigeben",
       "effect": "info"
     },
     {
       "code": "M70",
-      "text": "Bremse Gegenspindel ein",
+      "text": "Verriegelung Gegenspindel ein",
       "effect": "clamp"
     },
     {
       "code": "M71",
-      "text": "Bremse Gegenspindel aus",
+      "text": "Verriegelung Gegenspindel aus",
       "effect": "unclamp"
     },
     {
+      "code": "M72",
+      "text": "Stangenlader vorbereitender Vorschub (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M73",
+      "text": "Neues Stangenmaterial zuführen (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M76",
+      "text": "Erweiterung Z-Verfahrweg aufheben (Lader-Service)",
+      "effect": "info"
+    },
+    {
+      "code": "M77",
+      "text": "Erweiterung Z-Verfahrweg (Lader-Service)",
+      "effect": "info"
+    },
+    {
       "code": "M78",
-      "text": "Bremse Hauptspindel ein",
+      "text": "Verriegelung Hauptspindel ein",
       "effect": "clamp"
     },
     {
       "code": "M79",
-      "text": "Bremse Hauptspindel aus",
+      "text": "Verriegelung Hauptspindel aus",
       "effect": "unclamp"
     },
     {
       "code": "M80",
-      "text": "B-Achse klemmen (vermutet)",
+      "text": "B-Achse klemmen (Bremse)",
       "effect": "clamp"
     },
     {
       "code": "M81",
-      "text": "B-Achse lösen (vermutet)",
+      "text": "B-Achse lösen (Bremse frei)",
       "effect": "unclamp"
+    },
+    {
+      "code": "M84",
+      "text": "Zusatzfunktion Y8.0 ein (wartet auf X5.4)",
+      "effect": "info"
+    },
+    {
+      "code": "M85",
+      "text": "Zusatzfunktion Y8.1 ein (wartet auf X5.5)",
+      "effect": "info"
+    },
+    {
+      "code": "M86",
+      "text": "Hochdruck-Kühlmittel ein (Option)",
+      "effect": "coolant_on"
+    },
+    {
+      "code": "M87",
+      "text": "Hochdruck-Kühlmittel aus (Option)",
+      "effect": "coolant_off"
+    },
+    {
+      "code": "M88",
+      "text": "Hoher Spanndruck Hauptspindelfutter (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M89",
+      "text": "Niedriger Spanndruck Hauptspindelfutter (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M91",
+      "text": "Luftgebläse Hauptspindelfutter ein (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M92",
+      "text": "Luftgebläse Hauptspindelfutter aus (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M93",
+      "text": "Zusatzfunktion Y8.3 ein",
+      "effect": "info"
+    },
+    {
+      "code": "M94",
+      "text": "Zusatzfunktion Y8.3 aus",
+      "effect": "info"
+    },
+    {
+      "code": "M95",
+      "text": "Prüfung Stangenmaterial starten (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M96",
+      "text": "Prüfung Stangenmaterial stoppen (Option)",
+      "effect": "info"
     },
     {
       "code": "M98",
@@ -440,13 +830,23 @@
       "effect": "subprogram_end"
     },
     {
+      "code": "M100",
+      "text": "Hoher Spanndruck Gegenspindelfutter (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M101",
+      "text": "Niedriger Spanndruck Gegenspindelfutter (Option)",
+      "effect": "info"
+    },
+    {
       "code": "M103",
-      "text": "Gegenspindel ein (Drehrichtung laut Handbuch prüfen)",
+      "text": "Gegenspindel Rechtslauf (UZ)",
       "effect": "spindle_cw"
     },
     {
       "code": "M104",
-      "text": "Gegenspindel ein, Gegenrichtung zu M103 (laut Handbuch prüfen)",
+      "text": "Gegenspindel Linkslauf (GUZ)",
       "effect": "spindle_ccw"
     },
     {
@@ -455,63 +855,168 @@
       "effect": "spindle_stop"
     },
     {
-      "code": "M108",
-      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
+      "code": "M106",
+      "text": "Vorbereitung Werkzeugwechsel (in M6 enthalten)",
       "effect": "info"
     },
     {
+      "code": "M107",
+      "text": "Kühlmittel Hauptspindelfutter ein (Option)",
+      "effect": "coolant_on"
+    },
+    {
+      "code": "M108",
+      "text": "Kühlmittel Gegenspindel ein",
+      "effect": "coolant_on"
+    },
+    {
       "code": "M109",
-      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
+      "text": "Kühlmittel Gegenspindel aus",
+      "effect": "coolant_off"
+    },
+    {
+      "code": "M113",
+      "text": "Gegenspindel Rechtslauf + Kühlmittel ein",
+      "effect": "spindle_cw"
+    },
+    {
+      "code": "M114",
+      "text": "Gegenspindel Linkslauf + Kühlmittel ein",
+      "effect": "spindle_ccw"
+    },
+    {
+      "code": "M116",
+      "text": "Prüfen auf Ende von M6 (in M6 enthalten)",
       "effect": "info"
     },
     {
       "code": "M118",
-      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
-      "effect": "info"
+      "text": "Kühlmittel durch Gegenspindelfutter ein",
+      "effect": "coolant_on"
     },
     {
       "code": "M119",
-      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
-      "effect": "info"
+      "text": "Kühlmittel durch Gegenspindelfutter aus",
+      "effect": "coolant_off"
     },
     {
       "code": "M170",
-      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
-      "effect": "info"
+      "text": "Leichte Gegenspindelbremse ein",
+      "effect": "clamp"
     },
     {
       "code": "M171",
-      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
+      "text": "Leichte Gegenspindelbremse aus",
+      "effect": "unclamp"
+    },
+    {
+      "code": "M174",
+      "text": "Prüfung herabgefallenes Werkzeug unwirksam",
+      "effect": "info"
+    },
+    {
+      "code": "M175",
+      "text": "Prüfung herabgefallenes Werkzeug wieder wirksam",
+      "effect": "info"
+    },
+    {
+      "code": "M178",
+      "text": "Prüfung Werkzeugkorrektur = 0 unwirksam",
+      "effect": "info"
+    },
+    {
+      "code": "M179",
+      "text": "Prüfung Werkzeugkorrektur = 0 wieder wirksam",
       "effect": "info"
     },
     {
       "code": "M203",
-      "text": "Angetriebenes Werkzeug Rechtslauf",
+      "text": "Werkzeugspindel Rechtslauf (UZ)",
       "effect": "live_tool_cw"
     },
     {
       "code": "M204",
-      "text": "Angetriebenes Werkzeug Linkslauf (vermutet)",
+      "text": "Werkzeugspindel Linkslauf (GUZ)",
       "effect": "live_tool_ccw"
     },
     {
       "code": "M205",
-      "text": "Angetriebenes Werkzeug Halt",
+      "text": "Werkzeugspindel Halt",
       "effect": "live_tool_stop"
     },
     {
+      "code": "M212",
+      "text": "Prüfen auf Erreichen der Werkzeugspindeldrehzahl",
+      "effect": "info"
+    },
+    {
+      "code": "M213",
+      "text": "Werkzeugspindel Rechtslauf + Kühlmittel ein",
+      "effect": "live_tool_cw"
+    },
+    {
+      "code": "M214",
+      "text": "Werkzeugspindel Linkslauf + Kühlmittel ein",
+      "effect": "live_tool_ccw"
+    },
+    {
+      "code": "M216",
+      "text": "Werkzeugspindel orientiert stoppen (CAPTO, Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M217",
+      "text": "Teilefänger vor (Option)",
+      "effect": "info"
+    },
+    {
       "code": "M218",
-      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
+      "text": "Teilefänger zurück (Option)",
+      "effect": "info"
+    },
+    {
+      "code": "M225",
+      "text": "Kollisionsschutz Werkzeugspindel aus",
+      "effect": "info"
+    },
+    {
+      "code": "M226",
+      "text": "Kollisionsschutz Werkzeugspindel ein",
+      "effect": "info"
+    },
+    {
+      "code": "M301",
+      "text": "Verfahrgrenzen „Verfahrweg 1“",
+      "effect": "info"
+    },
+    {
+      "code": "M302",
+      "text": "Verfahrgrenzen „Verfahrweg 2“",
+      "effect": "info"
+    },
+    {
+      "code": "M303",
+      "text": "Verfahrgrenzen „Verfahrweg 3“",
+      "effect": "info"
+    },
+    {
+      "code": "M304",
+      "text": "Verfahrgrenzen „Verfahrweg 4“",
+      "effect": "info"
+    },
+    {
+      "code": "M681",
+      "text": "Werkzeugspindel bei 90° verriegeln",
       "effect": "info"
     },
     {
       "code": "M682",
-      "text": "Schwenkkopf/Werkzeug – Bedeutung laut Handbuch eintragen",
+      "text": "Werkzeugspindel bei 180° verriegeln",
       "effect": "info"
     },
     {
       "code": "M683",
-      "text": "Schwenkkopf/Werkzeug – Bedeutung laut Handbuch eintragen",
+      "text": "Werkzeugspindel bei 270° verriegeln",
       "effect": "info"
     }
   ],
