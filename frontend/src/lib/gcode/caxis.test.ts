@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { interpret } from './interpreter.ts';
 import { CODE_ADDONS, CODE_PRESETS, mergeCodes } from './machine.ts';
-import { SEGF_MILL, SEG_RAPID, type InterpretOptions } from './types.ts';
+import { SEGF_AXIAL, SEGF_MILL, SEG_RAPID, type InterpretOptions } from './types.ts';
 
 // Fanuc-Drehen mit Baustein „angetriebene Werkzeuge“ (M13 = Werkzeug rechts, M18 = C-Achse ein)
 const codes = CODE_PRESETS.find((p) => p.id === 'fanuc_lathe')!.codes('A');
@@ -128,4 +128,25 @@ test('Rüstplan: nicht belegter Platz und nicht angetriebenes Werkzeug werden ge
   assert.ok(m.some((x) => x.startsWith('13:warning:T07 ist im Rüstplan nicht belegt')), m.join('\n'));
   // ohne Rüstplan keine Meldungen dazu
   assert.ok(!msgs(interpret(src, opt)).some((x) => x.includes('Rüstplan')));
+});
+
+test('Fräskopf-Lage: B0/B180 stirnseitig (axial), B90 radial, ohne B-Achse nach Ebene', () => {
+  const axes = [
+    { letter: 'X', name: '', role: 'x', min: null, max: null }, { letter: 'Y', name: '', role: 'y', min: null, max: null },
+    { letter: 'Z', name: '', role: 'z', min: null, max: null }, { letter: 'B', name: '', role: 'b', min: null, max: null },
+    { letter: 'C', name: '', role: 'c_main', min: null, max: null },
+  ] as InterpretOptions['axes'];
+  const lastAxial = (src: string, o: InterpretOptions) => {
+    const tp = interpret(src, o);
+    return (tp.flags[tp.count - 1] & SEGF_AXIAL) !== 0;
+  };
+  const prog = (b: string, plane: string) => `M13 S2000\nM18\n${plane}\n${b}G0 X40. Y5. Z2.\nG1 X20. Y-5. Z-5. F100.\nM30`;
+  // X bleibt beim Fräsen in G17 Durchmesser: X20. -> 10 mm
+  const tp = interpret(prog('G0 B0.\n', 'G17'), { ...opt, axes });
+  assert.deepEqual(endOf(tp), [10, -5, -5]);
+  assert.equal(lastAxial(prog('G0 B0.\n', 'G19'), { ...opt, axes }), true);
+  assert.equal(lastAxial(prog('G0 B180.\n', 'G19'), { ...opt, axes }), true);
+  assert.equal(lastAxial(prog('G0 B90.\n', 'G17'), { ...opt, axes }), false);
+  assert.equal(lastAxial(prog('', 'G17'), opt), true);
+  assert.equal(lastAxial(prog('', 'G19'), opt), false);
 });

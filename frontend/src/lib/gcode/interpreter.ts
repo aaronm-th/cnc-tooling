@@ -6,7 +6,7 @@ import { SIZE_REQUIRED_KINDS } from '../toolKinds.ts';
 import { guessTool } from './toolGuess.ts';
 import { tokenizeLine, type MacroVars, type TokenizedLine, type Word } from './tokenizer.ts';
 import {
-  SEGF_MILL, SEGF_SUB, SEG_DWELL, SEG_FEED, SEG_RAPID,
+  SEGF_AXIAL, SEGF_MILL, SEGF_SUB, SEG_DWELL, SEG_FEED, SEG_RAPID,
   type Bounds, type Diagnostic, type InterpretOptions, type Severity, type ToolInfo, type ToolUse, type Toolpath,
 } from './types.ts';
 import { DEFAULT_M_EFFECTS, EFFECTS, SIMULATED_EFFECTS, codeKey, type CodeEffect, type MachineAxis, type MachineCode } from './machine.ts';
@@ -203,6 +203,9 @@ export class Interpreter {
   // Gegenspindel
   private sub = false;
   private subLetter = '';
+  /** Schwenkachse des Fräskopfs (B): Winkel, null = nie programmiert */
+  private bLetter = '';
+  private bAngle: number | null = null;
   private cSubLetter = '';
   private cOther = 0; // Winkel der jeweils nicht gewählten Spindel
   private subPos: number | null = null;
@@ -226,6 +229,7 @@ export class Interpreter {
       const role = (r: string) => [...this.axisTable!.values()].find((a) => a.role === r)?.letter.toUpperCase() ?? '';
       this.subLetter = role('sub_travel');
       this.cSubLetter = role('c_sub');
+      this.bLetter = role('b');
     }
     if (this.codeTable) this.cOnCode = [...this.codeTable.entries()].find(([, c]) => c.effect === 'c_axis_on')?.[0] ?? '';
   }
@@ -514,9 +518,12 @@ export class Interpreter {
     if (this.lathe && !this.sub && !rapid && b[0] <= 0.5 && a[0] > b[0] + 1 && a[1] === 0 && b[1] === 0 && c0 === 0 && c1 === 0) {
       this.lastCutZ = b[2]; // Abstechen: Länge des Teils für die Gegenspindel
     }
-    const flags = (this.sub ? SEGF_SUB : 0) | (this.lathe && (this.liveToolOn || this.cAxisOn || this.cMode !== 'normal' || c0 !== 0 || c1 !== 0
+    let flags = (this.sub ? SEGF_SUB : 0) | (this.lathe && (this.liveToolOn || this.cAxisOn || this.cMode !== 'normal' || c0 !== 0 || c1 !== 0
       || a[1] !== 0 || b[1] !== 0) ? SEGF_MILL : 0);
-    if (flags & SEGF_MILL) this.hasMill = true;
+    if (flags & SEGF_MILL) {
+      this.hasMill = true;
+      if (this.axialTool()) flags |= SEGF_AXIAL;
+    }
     const t0 = this.time;
     let acc = 0;
     for (const [pa, pb, l] of pieces) {
@@ -564,13 +571,32 @@ export class Interpreter {
         if (V !== undefined) t[1] = this.pos[1] + V * s;
       }
       this.readC(b, t);
+      this.readB(b);
     }
     return t;
   }
 
+  /** B-Wort (Schwenkkopf) merken – bestimmt, ob ein Fräser axial (Stirnseite) oder radial (Mantel) steht */
+  private readB(b: Block) {
+    if (!this.bLetter) return;
+    const B = b.get(this.bLetter);
+    if (B === undefined) return;
+    this.bAngle = this.opt.latheSystem === 'A' || this.absolute ? B : (this.bAngle ?? 0) + B;
+  }
+
+  /** Fräser steht in Z (Bearbeitung von der Stirnseite): B ≈ 0°/180°, ohne B-Achse in der Ebene G17 */
+  private axialTool(): boolean {
+    if (this.bAngle !== null) {
+      const m = ((this.bAngle % 180) + 180) % 180;
+      return m < 1 || m > 179;
+    }
+    return this.plane === 17;
+  }
+
   private hasAxis(b: Block) {
     return b.has('X') || b.has('Y') || b.has('Z')
-      || (this.lathe && (b.has('U') || b.has('W') || b.has('V') || (!!this.cLetter && b.has(this.cLetter)) || (this.opt.latheSystem === 'A' && b.has('H'))));
+      || (this.lathe && (b.has('U') || b.has('W') || b.has('V') || (!!this.cLetter && b.has(this.cLetter)) || (this.opt.latheSystem === 'A' && b.has('H'))
+        || (!!this.bLetter && b.has(this.bLetter))));
   }
 
   // ---------------------------------------------------------------- Kreisbögen

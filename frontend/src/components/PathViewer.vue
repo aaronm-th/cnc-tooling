@@ -3,7 +3,7 @@
 // Pfade werden einmal pro Ansicht als Path2D-Blöcke aufgebaut; Verschieben/Zoomen ändert nur die Transformation.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Box, Crosshair, Eye, EyeOff, Layers, Pause, Play, SkipBack, SkipForward, StepBack, StepForward } from 'lucide-vue-next';
-import { SEGF_MILL, SEGF_SUB, SEG_DWELL, SEG_RAPID, type ToolInfo, type Toolpath } from '../lib/gcode/types';
+import { SEGF_AXIAL, SEGF_MILL, SEGF_SUB, SEG_DWELL, SEG_RAPID, type ToolInfo, type Toolpath } from '../lib/gcode/types';
 import type { Stock } from '../types';
 import type { PartGeometry } from '../lib/step/placement';
 import { rasterizeSolid, type SolidView } from '../lib/step/raster';
@@ -578,7 +578,7 @@ function invalidateMaterial() {
 }
 
 function materialSupported() {
-  return showMaterial.value && (view.value === 'XZ' || view.value === 'XY');
+  return showMaterial.value && (view.value === 'XZ' || view.value === 'XY' || (view.value === 'FACE' && isLathe.value));
 }
 
 function toolOf(num: number): { kind: string; diameter: number; corner_radius: number } | undefined {
@@ -595,6 +595,23 @@ function innerSegs(): Uint8Array {
   const tp = props.toolpath!;
   if (innerCache?.tp !== tp) innerCache = { tp, inner: innerToolUses(tp, SEG_RAPID, SEG_DWELL, SEGF_SUB) };
   return innerCache.inner;
+}
+
+/** Stirnseite: tiefste Stelle der axialen Fräsbahnen an der gezeigten Spindel (für die Grauabstufung) */
+let faceDepthCache: { tp: unknown; key: string; depth: number } | null = null;
+function faceDepth(): number {
+  const tp = props.toolpath!;
+  if (faceDepthCache?.tp === tp && faceDepthCache.key === spindle.value) return faceDepthCache.depth;
+  // Durchbrüche zählen nicht mit, sonst wären flache Stellen neben einer Durchgangsbohrung nicht zu unterscheiden
+  const len = Math.max(curStock().l, 0.1);
+  let d = 0.1;
+  for (let k = 0; k < tp.count; k++) {
+    if (tp.type[k] === SEG_RAPID || (tp.flags[k] & (SEGF_MILL | SEGF_AXIAL)) !== (SEGF_MILL | SEGF_AXIAL) || !onSpindle(k)) continue;
+    const z = -Math.min(tp.pts[k * 6 + 2], tp.pts[k * 6 + 5]);
+    if (z < len - 0.01) d = Math.max(d, z);
+  }
+  faceDepthCache = { tp, key: spindle.value, depth: d };
+  return d;
 }
 
 /** Abtrag der Segmente [from, to) in das Material-Canvas zeichnen */
@@ -616,8 +633,27 @@ function cutSegments(from: number, to: number) {
       const fromMain = !!tr && k < tr.first && !(tp.flags[k] & SEGF_SUB);
       if (tp.type[k] === SEG_RAPID || tp.type[k] === SEG_DWELL || (!fromMain && !onSpindle(k))) continue;
       const o = k * 6;
-      // Fräsen/Bohren mit angetriebenem Werkzeug außerhalb der Drehmitte trägt nicht rotationssymmetrisch ab
-      if (tp.flags[k] & SEGF_MILL && (Math.hypot(tp.pts[o], tp.pts[o + 1]) > 0.01 || Math.hypot(tp.pts[o + 3], tp.pts[o + 4]) > 0.01)) continue;
+      // Fräsen/Bohren mit angetriebenem Werkzeug außerhalb der Drehmitte trägt nicht rotationssymmetrisch ab:
+      // stirnseitig (Fräser in Z) wird der Schnitt in der Ebene Y=0 gezeigt, radial (Mantel) gar nicht
+      if (tp.flags[k] & SEGF_MILL && (Math.hypot(tp.pts[o], tp.pts[o + 1]) > 0.01 || Math.hypot(tp.pts[o + 3], tp.pts[o + 4]) > 0.01)) {
+        if (tp.flags[k] & SEGF_AXIAL) {
+          const R = Math.max((toolOf(tp.tool[k])?.diameter || 6) / 2, 0.25);
+          const [x0, y0, z0, x1, y1, z1] = tp.pts.subarray(o, o + 6);
+          const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (R / 3)));
+          for (let i = 0; i <= n; i++) {
+            const f = i / n;
+            const y = y0 + (y1 - y0) * f;
+            if (Math.abs(y) >= R) continue;
+            const x = x0 + (x1 - x0) * f;
+            let z = z0 + (z1 - z0) * f;
+            const h = Math.sqrt(R * R - y * y);
+            // Fräser reicht von der Spitze bis vor die Stirnseite; gewendet (fromMain) zeigt die Seite nach -Z
+            if (fromMain) { z = -z - tr!.len; path.rect(z - BIG, x - h, BIG, 2 * h); } else path.rect(z, x - h, BIG, 2 * h);
+          }
+          if (++count >= 400) { c.fill(path); path = new Path2D(); count = 0; }
+        }
+        continue;
+      }
       let za = tp.pts[o + 2], zb = tp.pts[o + 5];
       const ra = tp.pts[o], rb = tp.pts[o + 3];
       if (fromMain) { za = -za - tr!.len; zb = -zb - tr!.len; }
@@ -655,23 +691,31 @@ function cutSegments(from: number, to: number) {
     c.fill(path);
   } else {
     // Fräsen von oben: Tiefe als Grauwert. "darken" behält immer die tiefste Stelle, egal in welcher Reihenfolge.
-    const thick = Math.max(props.stock.t, 0.1);
+    // Drehmaschine, Ansicht Stirnseite: nur Fräser in Z (axial) an der gezeigten Spindel; Tiefe ab Stirnseite,
+    // Grauwert über die tiefste Stelle gestreckt, durch geht es erst bei der Teilelänge
+    const face = view.value === 'FACE';
+    const st0 = curStock();
+    const thick = face ? Math.max(st0.l, 0.1) : Math.max(props.stock.t, 0.1);
+    const shade = face ? faceDepth() : thick;
     const groups = new Map<string, { width: number; depth: number; path: Path2D }>();
     let prevKey = '';
     let prevEnd = -1;
     for (let k = from; k < to; k++) {
       if (tp.type[k] === SEG_RAPID || tp.type[k] === SEG_DWELL) { prevEnd = -1; continue; }
+      if (face && ((tp.flags[k] & (SEGF_MILL | SEGF_AXIAL)) !== (SEGF_MILL | SEGF_AXIAL) || !onSpindle(k))) { prevEnd = -1; continue; }
       const o = k * 6;
       const z = Math.min(tp.pts[o + 2], tp.pts[o + 5]);
       if (z >= -0.001) { prevEnd = -1; continue; } // über dem Rohteil
       const width = Math.max(toolOf(tp.tool[k])?.diameter || 6, 0.5);
       const through = -z >= thick - 0.01;
-      const bucket = through ? -1 : Math.min(31, Math.round((-z / thick) * 31));
+      const bucket = through ? -1 : Math.min(31, Math.round((-z / shade) * 31));
       const key = `${width}|${bucket}`;
       let g = groups.get(key);
       if (!g) groups.set(key, (g = { width, depth: bucket, path: new Path2D() }));
       if (prevEnd !== k - 1 || prevKey !== key) g.path.moveTo(tp.pts[o], tp.pts[o + 1]);
-      g.path.lineTo(tp.pts[o + 3], tp.pts[o + 4]);
+      // Bohren in Blickrichtung ist in XY nur ein Punkt: minimal versetzen, sonst verwirft der Browser einen Pfad ohne Ausdehnung
+      const dot = Math.abs(tp.pts[o + 3] - tp.pts[o]) + Math.abs(tp.pts[o + 4] - tp.pts[o + 1]) < 1e-6;
+      g.path.lineTo(tp.pts[o + 3] + (dot ? 1e-3 : 0), tp.pts[o + 4]);
       prevEnd = k;
       prevKey = key;
     }
@@ -680,14 +724,15 @@ function cutSegments(from: number, to: number) {
     c.save();
     const st = props.stock;
     c.beginPath();
-    c.rect(st.x0, st.y0, st.w, st.h);
+    if (face) c.arc(0, 0, st0.d / 2, 0, Math.PI * 2);
+    else c.rect(st.x0, st.y0, st.w, st.h);
     c.clip();
     for (const through of [false, true]) {
       c.globalCompositeOperation = through ? 'destination-out' : 'darken';
       for (const g of groups.values()) {
         if ((g.depth < 0) !== through) continue;
         // hell (oben) -> dunkel (tief)
-        const l = Math.round(78 - (g.depth / 31) * 55);
+        const l = Math.round(face ? 74 - (g.depth / 31) * 34 : 78 - (g.depth / 31) * 55);
         c.strokeStyle = through ? '#000' : `hsl(215 20% ${l}%)`;
         c.lineWidth = g.width;
         c.stroke(g.path);
@@ -748,6 +793,7 @@ function renderMaterial(upto: number) {
     // abgestochenes Teil: Rohteil inkl. Planzugabe, gewendet; der Abtrag der Hauptspindel folgt in cutSegments
     if (tr) c.fillRect(-tr.len - (props.stock.f || 0), -s.d / 2, tr.len + (props.stock.f || 0), s.d);
     else if (view.value === 'XZ') c.fillRect(-s.l, -s.d / 2, s.l + (s.f || 0), s.d);
+    else if (view.value === 'FACE') { c.beginPath(); c.arc(0, 0, s.d / 2, 0, Math.PI * 2); c.fill(); }
     else c.fillRect(s.x0, s.y0, s.w, s.h);
     matState = { scale, cu, cv, upto: 0, valid: true, view: view.value + spindle.value };
   }
@@ -855,7 +901,7 @@ function draw() {
       c.setLineDash([]);
     }
     if (view.value === 'XZ' && hasSub.value && spindle.value === 'main') drawSubChuck(c, px);
-    if (at && onSpindle(at.seg)) drawTool(c, at.pos, tp.tool[at.seg], px);
+    if (at && onSpindle(at.seg)) drawTool(c, at.pos, tp.tool[at.seg], px, tp.flags[at.seg]);
   }
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (tp && at) drawReadout(c, at.pos);
@@ -1064,7 +1110,7 @@ function drawLatheStock(c: CanvasRenderingContext2D, px: number) {
   }
 }
 
-function drawTool(c: CanvasRenderingContext2D, p: [number, number, number], toolNum: number, px: number) {
+function drawTool(c: CanvasRenderingContext2D, p: [number, number, number], toolNum: number, px: number, flags = 0) {
   const [u, v] = project(p[0], p[1], p[2]);
   const tool = toolOf(toolNum);
   c.setLineDash([]);
@@ -1081,9 +1127,15 @@ function drawTool(c: CanvasRenderingContext2D, p: [number, number, number], tool
     c.closePath();
     c.fill();
     c.stroke();
+  } else if (isLathe.value && view.value === 'FACE' && (flags & SEGF_AXIAL)) {
+    // Fräser in Z von vorn gesehen: Kreis in Werkzeuggröße
+    const r = Math.max((tool?.diameter || 6) / 2, 3 * px);
+    c.globalAlpha = 0.5;
+    c.beginPath(); c.arc(u, v, r, 0, Math.PI * 2); c.fill();
+    c.globalAlpha = 1;
+    c.stroke();
   } else if (isLathe.value) {
     c.beginPath(); c.arc(u, v, 4 * px, 0, Math.PI * 2); c.fill(); c.stroke();
-    void tool;
   } else {
     const r = Math.max((tool?.diameter || 6) / 2, 3 * px);
     if (view.value === 'XY') {
@@ -1356,7 +1408,7 @@ watch([() => props.cursorLine, showRapid], () => {
         <component :is="showRapid ? Eye : EyeOff" class="h-3.5 w-3.5" /><span class="text-red-400">Eilgang</span>
       </button>
       <button
-        v-if="view === 'XZ' || view === 'XY'" class="viewer-btn" :class="showMaterial ? '' : 'opacity-50'"
+        v-if="view === 'XZ' || view === 'XY' || (view === 'FACE' && isLathe)" class="viewer-btn" :class="showMaterial ? '' : 'opacity-50'"
         @click="showMaterial = !showMaterial" title="Materialabtrag anzeigen"
       ><Layers class="h-3.5 w-3.5" />Abtrag</button>
       <button

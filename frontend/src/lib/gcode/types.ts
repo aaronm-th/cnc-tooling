@@ -71,6 +71,8 @@ export const SEG_DWELL = 2;
 export const SEGF_MILL = 1;
 /** Segment-Flag: Bearbeitung an der Gegenspindel (Koordinaten des Werkstücks in der Gegenspindel) */
 export const SEGF_SUB = 2;
+/** Segment-Flag (mit SEGF_MILL): Fräser steht in Z, bearbeitet die Stirnseite (B ≈ 0°/180° bzw. Ebene G17) */
+export const SEGF_AXIAL = 4;
 
 export interface Toolpath {
   kind: MachineKind;
