@@ -9,7 +9,8 @@ import type { ToolUse } from '../lib/gcode/types';
 import {
   applyTool, baseSlots, emptySlot, slotLabel, slotOffset, slotsFromProgram, suggestCatalog, toolCalls, unusedSlots,
 } from '../lib/tooling';
-import { TOOL_KINDS, formatDateTime, formatDuration, toolKindSize } from '../utils';
+import { TOOL_KINDS, formatDateTime, formatDuration, SIZE_REQUIRED_KINDS, toolSizeLabel, toolKindSize } from '../utils';
+import OptionalNumber from './OptionalNumber.vue';
 import CatalogSelect from './CatalogSelect.vue';
 import Modal from './Modal.vue';
 
@@ -121,6 +122,10 @@ function applyEdit() {
     return;
   }
   s.name = s.name.trim();
+  // leere Zahlenfelder (v-model.number liefert dann "") als 0 bzw. ohne Korrektur speichern
+  s.diameter = Number(s.diameter) || 0;
+  s.corner_radius = Number(s.corner_radius) || 0;
+  if ((s.offset as unknown) === '') s.offset = null;
   const list = [...slots.value];
   if (e.index < 0) list.push(s);
   else list[e.index] = s;
@@ -273,7 +278,7 @@ function copyFrom(src: ToolingSource) {
 
     <!-- Bearbeiten / Neu -->
     <form v-if="edit" class="mt-2 border border-sky-200 bg-sky-50/50 rounded-lg p-2.5 grid grid-cols-4 sm:grid-cols-8 gap-2" @submit.prevent="applyEdit">
-      <label><span class="label">Platz T</span><input v-model.number="edit.slot.number" type="number" min="0" max="9999" class="input font-mono" required /></label>
+      <label><span class="label">Platz T *</span><input v-model.number="edit.slot.number" type="number" min="0" max="9999" class="input font-mono" required /></label>
       <label>
         <span class="label">Korr.</span>
         <input
@@ -289,8 +294,8 @@ function copyFrom(src: ToolingSource) {
         <span class="label">Art</span>
         <select v-model="edit.slot.kind" class="input"><option v-for="(l, k) in TOOL_KINDS" :key="k" :value="k">{{ l }}</option></select>
       </label>
-      <label><span class="label">{{ edit.slot.kind === 'grooving' ? 'Breite (mm)' : 'Ø (mm)' }}</span><input v-model.number="edit.slot.diameter" type="number" step="any" min="0" class="input" /></label>
-      <label><span class="label">r (mm)</span><input v-model.number="edit.slot.corner_radius" type="number" step="any" min="0" class="input" /></label>
+      <label><span class="label">{{ toolSizeLabel(edit.slot.kind) }}</span><OptionalNumber v-model="edit.slot.diameter" :required="SIZE_REQUIRED_KINDS.includes(edit.slot.kind)" /></label>
+      <label><span class="label">r (mm)</span><OptionalNumber v-model="edit.slot.corner_radius" /></label>
       <label class="col-span-2"><span class="label">Halter / Platte</span><input v-model="edit.slot.holder" class="input" maxlength="150" /></label>
       <label v-if="lathe" class="col-span-2 flex items-center gap-2 text-sm pt-4">
         <input v-model="edit.slot.live" type="checkbox" class="h-4 w-4" /> angetriebener Halter

@@ -1,3 +1,4 @@
+import { SIZE_REQUIRED_KINDS } from './lib/toolKinds';
 import type { AttachmentKind, OrderStatus, ProgramKind, ProgramStatus, Stock } from './types';
 
 export function formatDuration(seconds: number): string {
@@ -150,6 +151,13 @@ export function toolSize(t: { kind: string; diameter: number; corner_radius: num
 }
 
 /** Art und Maße: „Stechmeißel b3 r0.2“ */
+export { SIZE_REQUIRED_KINDS };
+
+/** Beschriftung des Maßfelds (Ø bzw. Breite) je Art, mit * wenn Pflicht */
+export function toolSizeLabel(kind: string): string {
+  return `${kind === 'grooving' ? 'Breite (mm)' : 'Ø (mm)'}${SIZE_REQUIRED_KINDS.includes(kind) ? ' *' : ''}`;
+}
+
 export function toolKindSize(t: { kind: string; diameter: number; corner_radius: number }): string {
   return [TOOL_KINDS[t.kind] && t.kind !== 'other' ? TOOL_KINDS[t.kind] : '', toolSize(t)].filter(Boolean).join(' ');
 }

@@ -1,13 +1,13 @@
-import { computed, reactive } from 'vue';
+import { reactive } from 'vue';
 import { apiService } from '../services/api';
 import type { CatalogTool, Machine, Material, Profile, Snippet } from '../types';
 
-const STORAGE_KEY = 'cnc_active_profile_id';
+// zuletzt gewählter Ersteller/Bearbeiter (Vorschlag in den Auswahlfeldern, je Gerät)
+const LAST_PROFILE_KEY = 'cnc_last_profile_id';
 
-/** Kleiner globaler Zustand: Profile, aktives Profil und Maschinen (mit Werkzeugen) */
+/** Kleiner globaler Zustand: Profile (Nutzer), Maschinen (mit Werkzeugen), Werkstoffe … */
 export const session = reactive({
   profiles: [] as Profile[],
-  profileId: null as number | null,
   machines: [] as Machine[],
   loading: false,
   loadError: null as string | null,
@@ -20,15 +20,11 @@ export const session = reactive({
   snippetsLoaded: false,
 });
 
-export const currentProfile = computed(() => session.profiles.find((p) => p.id === session.profileId) ?? null);
-
 export async function loadProfiles() {
   session.loading = true;
   session.loadError = null;
   try {
     session.profiles = await apiService.getProfiles();
-    const id = parseInt(localStorage.getItem(STORAGE_KEY) ?? '', 10);
-    if (session.profiles.some((p) => p.id === id)) session.profileId = id;
   } catch (e) {
     console.error(e);
     session.loadError = 'Der Server ist nicht erreichbar.';
@@ -37,10 +33,48 @@ export async function loadProfiles() {
   }
 }
 
-export function selectProfile(id: number | null) {
-  session.profileId = id;
-  if (id) localStorage.setItem(STORAGE_KEY, String(id));
-  else localStorage.removeItem(STORAGE_KEY);
+/**
+ * Profile (Nutzer) werden im Django-Admin gepflegt. Gebraucht werden sie nur beim Anlegen/Importieren
+ * von Aufträgen und Programmen („Ersteller“) und beim Speichern von Programmen („Bearbeiter“).
+ */
+
+/** Vorschlag fürs Auswahlfeld: der zuletzt auf diesem Gerät gewählte Nutzer (falls es ihn noch gibt) */
+export function lastProfileId(): number | null {
+  const id = parseInt(localStorage.getItem(LAST_PROFILE_KEY) ?? '', 10);
+  return session.profiles.some((p) => p.id === id) ? id : null;
+}
+
+export function rememberProfile(id: number | null) {
+  if (id) localStorage.setItem(LAST_PROFILE_KEY, String(id));
+}
+
+/** Gibt es überhaupt Nutzer? Sonst geht alles auch ohne Ersteller. */
+export function profileRequired(id: number | null): boolean {
+  return !id && session.profiles.length > 0;
+}
+
+/** Abfrage „Wer …?“ für Aktionen ohne eigenes Formular (Kopieren, Wiederholen) – Dialog in App.vue */
+export const profilePicker = reactive({
+  open: false,
+  question: '',
+  resolve: null as ((id: number | null | undefined) => void) | null,
+});
+
+/**
+ * Fragt nach dem Ersteller. Ergebnis: Nutzer-ID, null (es gibt keine Nutzer) oder
+ * undefined (abgebrochen – Aktion nicht ausführen).
+ */
+export async function askProfile(question: string): Promise<number | null | undefined> {
+  if (!session.profiles.length) return null;
+  profilePicker.resolve?.(undefined);
+  return new Promise((resolve) => Object.assign(profilePicker, { open: true, question, resolve }));
+}
+
+export function closeProfilePicker(id: number | null | undefined) {
+  const resolve = profilePicker.resolve;
+  Object.assign(profilePicker, { open: false, resolve: null });
+  if (id) rememberProfile(id);
+  resolve?.(id);
 }
 
 export async function loadMachines(force = false) {

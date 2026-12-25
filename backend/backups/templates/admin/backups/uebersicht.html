@@ -1,0 +1,95 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block extrahead %}{{ block.super }}
+{% if state.busy %}<meta http-equiv="refresh" content="3">{% endif %}
+<style>
+  .sicherung-status { margin: 0 0 20px; padding: 12px 16px; border-left: 4px solid var(--border-color); background: var(--darkened-bg); }
+  .sicherung-status.ok { border-color: #3c8d3c; }
+  .sicherung-status.warn { border-color: #c38c00; }
+  .sicherung-status.fehler { border-color: #ba2121; }
+  .sicherung-status p { margin: 4px 0; }
+  .sicherung-protokoll { max-height: 320px; overflow: auto; white-space: pre-wrap; font-size: 12px; padding: 10px; background: var(--darkened-bg); border: 1px solid var(--hairline-color); }
+  .sicherung-tabelle td, .sicherung-tabelle th { vertical-align: middle; }
+  .sicherung-tabelle .num { text-align: right; white-space: nowrap; }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a> › Datensicherung
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+
+{% if not state.available %}
+  <div class="sicherung-status warn">
+    <p><strong>Der Backup-Dienst läuft auf diesem Server nicht.</strong></p>
+    <p>Sicherungen gibt es nur auf Servern mit eingebundenem NAS und <code>COMPOSE_PROFILES=backup</code>
+       in der <code>.env.prod</code> (siehe <code>backup/README.md</code>). Die App selbst läuft davon unabhängig.</p>
+  </div>
+{% else %}
+  {% if state.target_ok is False %}
+    <div class="sicherung-status fehler">
+      <p><strong>Das NAS ist nicht eingebunden</strong> (im Zielordner fehlt <code>.backup-ziel</code>). Es wird nichts gesichert.</p>
+      <p>Auf dem Server prüfen: <code>sudo mount -a</code> und <code>mount | grep nas-backup</code>.</p>
+    </div>
+  {% else %}
+    <div class="sicherung-status ok">
+      <p>Automatische Sicherung täglich um <strong>{{ state.schedule }} Uhr</strong>,
+         Sicherungen werden <strong>{{ state.keep_days }} Tage</strong> aufbewahrt.</p>
+    </div>
+  {% endif %}
+
+  {% if state.busy %}
+    <div class="sicherung-status warn">
+      <p><strong>{% if state.running %}Läuft gerade:{% else %}Wartet auf den Backup-Dienst:{% endif %}</strong>
+         {{ state.running|default:state.queued }}</p>
+      <p>Die Seite aktualisiert sich automatisch.</p>
+    </div>
+  {% elif state.result %}
+    <div class="sicherung-status {% if state.result.status == 'ok' %}ok{% else %}fehler{% endif %}">
+      <p><strong>Letzter Auftrag:</strong> {{ state.result.auftrag }} –
+         {% if state.result.status == 'ok' %}erfolgreich{% else %}<strong>fehlgeschlagen</strong>{% endif %}
+         ({{ state.result.beginn }} bis {{ state.result.ende }})</p>
+    </div>
+  {% endif %}
+
+  <form method="post" action="{% url 'admin:backups_sicherung_sichern' %}" style="margin-bottom: 20px">
+    {% csrf_token %}
+    <input type="submit" class="default" value="Jetzt sichern" {% if state.busy or state.target_ok is False %}disabled{% endif %}>
+  </form>
+
+  <h2>Sicherungen auf dem NAS</h2>
+  {% if state.backups %}
+  <table class="sicherung-tabelle" style="width: 100%">
+    <thead><tr><th>Zeitpunkt</th><th class="num">Datenbank</th><th class="num">Dateien</th><th></th></tr></thead>
+    <tbody>
+    {% for b in state.backups %}
+      <tr>
+        <td>{{ b.created|date:"D, d.m.Y H:i" }}{% if b.stamp|length == 17 %}:{{ b.created|date:"s" }}{% endif %}</td>
+        <td class="num">{% if b.db_file %}{{ b.db_size|filesizeformat }}{% else %}fehlt{% endif %}</td>
+        <td class="num">{% if b.media_file %}{{ b.media_size|filesizeformat }}{% else %}fehlt{% endif %}</td>
+        <td class="num">
+          {% if b.complete and not state.busy %}
+            <a class="button" href="{% url 'admin:backups_sicherung_wiederherstellen' b.stamp %}">Wiederherstellen …</a>
+          {% elif not b.complete %}unvollständig{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p>Noch keine Sicherungen vorhanden.</p>
+  {% endif %}
+
+  {% if state.log %}
+    <h2 style="margin-top: 24px">Protokoll des letzten Auftrags</h2>
+    <pre class="sicherung-protokoll">{{ state.log }}</pre>
+  {% endif %}
+{% endif %}
+
+</div>
+{% endblock %}

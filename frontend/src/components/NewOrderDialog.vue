@@ -6,6 +6,7 @@ import { session } from '../stores/session';
 import type { Order, OrderData } from '../types';
 import { defaultStock, formatSize, guessProgramInfo, isNcFile, readTextFile } from '../utils';
 import MaterialInput from './MaterialInput.vue';
+import ProfileSelect from './ProfileSelect.vue';
 import Modal from './Modal.vue';
 
 const props = defineProps<{ files?: File[] }>();
@@ -37,14 +38,17 @@ onMounted(async () => {
   } catch { /* Nummer vergibt sonst der Server */ }
 });
 
+// Ersteller (Nutzer aus dem Admin-Bereich); gilt für den Auftrag, die Anhänge und die NC-Programme
+const creator = ref<number | null>(null);
+
 async function create() {
   saving.value = true;
   error.value = '';
   let order: Order | null = null;
   try {
-    order = await apiService.createOrder({ ...form, number: form.number.trim() || suggested.value, profile_id: session.profileId });
+    order = await apiService.createOrder({ ...form, number: form.number.trim() || suggested.value, profile_id: creator.value });
     if (otherFiles.value.length) {
-      await apiService.uploadAttachments(order.id, otherFiles.value, session.profileId, (f) => {
+      await apiService.uploadAttachments(order.id, otherFiles.value, creator.value, (f) => {
         progress.value = `Lade hoch … ${Math.round(f * 100)} %`;
       });
     }
@@ -55,7 +59,7 @@ async function create() {
       const info = guessProgramInfo(code, f.name);
       await apiService.createProgram({
         order_id: order.id, kind: 'nc', number: info.number, name: info.name, machine_id: machine?.id ?? null,
-        status: 'draft', stock: defaultStock(machine?.kind), notes: '', code, use_template: false, profile_id: session.profileId,
+        status: 'draft', stock: defaultStock(machine?.kind), notes: '', code, use_template: false, profile_id: creator.value,
       });
     }
     if (machine && ncFiles.value.length) localStorage.setItem('cnc_last_machine', String(machine.id));
@@ -115,6 +119,7 @@ async function create() {
           <input v-model="form.due_date" type="date" class="input" @change="form.due_date = form.due_date || null" />
         </label>
       </div>
+      <ProfileSelect id="new-order-creator" v-model="creator" />
 
       <div v-if="files?.length" class="sm:col-span-2 bg-slate-50 border border-slate-200 rounded-lg p-3 text-sm space-y-1">
         <div class="label">Wird übernommen</div>

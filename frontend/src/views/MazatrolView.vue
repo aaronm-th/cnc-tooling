@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { onBeforeRouteLeave, useRouter } from 'vue-router';
 import { ArrowLeft, ChevronDown, Copy, History, PanelRightClose, PanelRightOpen, Plus, Printer, Save, Settings2 } from 'lucide-vue-next';
 import { apiService, errorMessage, isConflict } from '../services/api';
-import { loadMachines, session } from '../stores/session';
+import { loadMachines, session, askProfile, lastProfileId, profileRequired } from '../stores/session';
 import type { Program, ProgramMeta, Revision } from '../types';
 import { STATUS, formatDateTime, formatDay } from '../utils';
 import {
@@ -13,6 +13,7 @@ import DrawingPane from '../components/DrawingPane.vue';
 import MazatrolPrint from '../components/MazatrolPrint.vue';
 import MazatrolUnit from '../components/MazatrolUnit.vue';
 import Modal from '../components/Modal.vue';
+import ProfileSelect from '../components/ProfileSelect.vue';
 import RevisionsPanel from '../components/RevisionsPanel.vue';
 import StockFields from '../components/StockFields.vue';
 
@@ -131,6 +132,17 @@ function jumpTo(id: string) {
 }
 
 // --- Speichern
+// Bearbeiter dieser Version (Nutzer aus dem Admin-Bereich); vorausgewählt: zuletzt gewählter Nutzer
+const author = ref<number | null>(lastProfileId());
+/** Bearbeiter fürs Speichern – fehlt er (und gibt es Nutzer), einmal nachfragen. undefined: abgebrochen */
+async function authorId(): Promise<number | null | undefined> {
+  if (author.value == null) author.value = lastProfileId(); // Nutzerliste war beim Öffnen evtl. noch nicht geladen
+  if (!profileRequired(author.value)) return author.value;
+  const id = await askProfile('Wer hat das Programm bearbeitet?');
+  if (id) author.value = id;
+  return id;
+}
+
 async function save(force = false) {
   if (!program.value || saving.value) return;
   if (!meta.name.trim()) {
@@ -138,6 +150,8 @@ async function save(force = false) {
     saveError.value = 'Bitte eine Bezeichnung eingeben.';
     return;
   }
+  const profileId = await authorId();
+  if (profileId === undefined) return;
   saving.value = true;
   saveError.value = '';
   try {
@@ -145,7 +159,7 @@ async function save(force = false) {
     if (force) base = (await apiService.getProgram(props.id)).version;
     const sent = snapshot();
     const p = await apiService.updateProgram(props.id, {
-      ...meta, code: '', sheet: sheet.value, base_version: base, profile_id: session.profileId, comment: comment.value,
+      ...meta, code: '', sheet: sheet.value, base_version: base, profile_id: profileId, comment: comment.value,
     });
     // Während des Speicherns weitergetippt? Dann diese Eingaben behalten
     const keep = snapshot() !== sent ? JSON.parse(JSON.stringify(sheet.value)) : null;
@@ -164,10 +178,12 @@ async function save(force = false) {
 
 async function saveAsCopy() {
   if (!program.value) return;
+  const profileId = await askProfile('Wer legt die Kopie an?');
+  if (profileId === undefined) return;
   try {
     const p = await apiService.createProgram({
       ...meta, number: '', name: `${meta.name} (Kopie)`.slice(0, 150), status: 'draft', sheet: sheet.value,
-      order_id: program.value.order.id, kind: 'mazatrol', use_template: false, profile_id: session.profileId,
+      order_id: program.value.order.id, kind: 'mazatrol', use_template: false, profile_id: profileId,
     });
     saved.value = snapshot();
     conflict.value = null;
@@ -184,7 +200,9 @@ async function reload() {
 
 async function duplicate() {
   if (dirty.value && !confirm('Die Kopie wird vom gespeicherten Stand erstellt. Ungespeicherte Änderungen bleiben hier offen. Weiter?')) return;
-  const p = await apiService.duplicateProgram(props.id, session.profileId);
+  const profileId = await askProfile('Wer legt die Kopie an?');
+  if (profileId === undefined) return;
+  const p = await apiService.duplicateProgram(props.id, profileId);
   router.push({ name: 'mazatrol', params: { id: p.id } });
 }
 
@@ -249,7 +267,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen ver
 <template>
   <div v-if="loadError" class="p-8 text-center">
     <p class="text-rose-700 mb-4">{{ loadError }}</p>
-    <RouterLink to="/" class="btn-secondary">Zur Übersicht</RouterLink>
+    <RouterLink to="/auftraege" class="btn-secondary">Zur Übersicht</RouterLink>
   </div>
   <div v-else-if="!program" class="p-8 text-center text-slate-400">Lade Einrichteblatt …</div>
 
@@ -384,6 +402,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen ver
 
     <Modal v-if="showVersions" title="Versionen" width="max-w-2xl" @close="showVersions = false">
       <div class="flex gap-2 mb-3">
+        <ProfileSelect v-model="author" label="Bearbeiter" compact class="w-48 shrink-0" />
         <input v-model="comment" class="input" placeholder="Änderungsnotiz für die nächste Version (optional)" maxlength="255" @keydown.enter="save()" />
         <button class="btn-primary" :disabled="saving" @click="save()"><Save class="h-4 w-4" /> Speichern</button>
       </div>

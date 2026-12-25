@@ -56,6 +56,15 @@ class ProgramApiTests(ApiTestCase):
         self.assertEqual(self.create()['number'], '1001')
         self.assertEqual(Revision.objects.count(), 2)
 
+    def test_tooling_accepts_empty_number_fields(self):
+        # leere Zahlenfelder im Rüstplan-Formular kommen als "" an
+        slot = {'number': 3, 'offset': '', 'name': 'Bohrstange', 'kind': 'boring', 'diameter': '', 'corner_radius': ''}
+        p = self.create(tooling=[slot])
+        self.assertEqual(p['tooling'][0]['diameter'], 0)
+        self.assertEqual(p['tooling'][0]['corner_radius'], 0)
+        self.assertIsNone(p['tooling'][0]['offset'])
+        self.call('post', '/programs/', {'order_id': self.order.id, 'name': 'X', 'tooling': [{**slot, 'diameter': 'abc'}]}, status=422)
+
     def test_create_with_own_code_and_o_prefix(self):
         p = self.create(number='o4711', code='G0 X10')
         self.assertEqual(p['number'], '4711')

@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight, Download, FileText, FileUp, Lock, Paperclip,
 import Modal from '../Modal.vue';
 import ProfileBadge from '../ProfileBadge.vue';
 import { apiService, errorMessage } from '../../services/api';
-import { session } from '../../stores/session';
+import { session, askProfile } from '../../stores/session';
 import { formatDateTime, formatSize } from '../../utils';
 import type { MeasureDocument, MeasureInfo, MeasureProgram, MeasureRevision } from '../../types';
 
@@ -37,7 +37,12 @@ async function uploadFiles(files: File[]) {
   await uploadPrograms(files.filter((x) => !docs.includes(x)));
 }
 /** Dateien als Messprogramme hochladen; gleicher Name wie ein vorhandenes -> auf Wunsch als neue Version */
+// Ersteller der hochgeladenen Messprogramme (einmal je Upload gefragt)
+let uploader: number | null = null;
 async function uploadPrograms(files: File[]) {
+  const who = await askProfile(files.length > 1 ? 'Wer lädt die Messprogramme hoch?' : 'Wer lädt das Messprogramm hoch?');
+  if (who === undefined) return;
+  uploader = who;
   for (const f of files) {
     if (f.size > 100 * 1024 * 1024) {
       error.value = `„${f.name}“ ist zu groß (max. 100 MB).`;
@@ -54,7 +59,7 @@ async function uploadPrograms(files: File[]) {
 async function createProgram(f: File) {
   progress.value = 0;
   try {
-    replace(await apiService.createMeasureProgram(props.orderId, f, session.profileId, {}, (x) => (progress.value = x)));
+    replace(await apiService.createMeasureProgram(props.orderId, f, uploader, {}, (x) => (progress.value = x)));
   } catch (e) {
     error.value = errorMessage(e);
   } finally {
@@ -91,7 +96,7 @@ async function saveDocs() {
   }
   progress.value = 0;
   try {
-    replace(await apiService.addMeasureDocuments(d.programId, d.files, session.profileId, { comment: d.comment.trim(), revisionId: d.revisionId },
+    replace(await apiService.addMeasureDocuments(d.programId, d.files, null, { comment: d.comment.trim(), revisionId: d.revisionId },
       (x) => (progress.value = x)));
     docsFor.value = null;
   } catch (e) {
@@ -153,9 +158,11 @@ function newRevision(p: MeasureProgram) {
 async function saveRevision() {
   const r = revisionFor.value;
   if (!r?.file) return;
+  const who = await askProfile('Wer lädt die neue Version hoch?');
+  if (who === undefined) return;
   progress.value = 0;
   try {
-    replace(await apiService.addMeasureRevision(r.program.id, r.file, session.profileId, r.comment.trim(), (x) => (progress.value = x)));
+    replace(await apiService.addMeasureRevision(r.program.id, r.file, who, r.comment.trim(), (x) => (progress.value = x)));
     open.value[r.program.id] = true;
     revisionFor.value = null;
   } catch (e) {
@@ -313,13 +320,13 @@ function infoText(i: MeasureInfo): string {
     </div>
 
     <button v-if="!programs.length" class="w-full px-4 py-8 text-sm text-slate-500 text-center cursor-pointer hover:bg-slate-50" @click="pick">
-      Noch kein Messprogramm. DeMeet-Programm (*.amp) oder ein anderes Messprogramm hierher ziehen oder klicken.
-      Fotos, Prüfpläne und Messprotokolle lassen sich danach je Messprogramm ablegen.
+      Messprogramm (*.amp) hierher ziehen oder klicken
     </button>
-    <p class="px-4 py-2 text-[11px] text-slate-400 border-t border-slate-100">
-      Die App verwaltet die Dateien mit Versionen, öffnet sie aber nicht: Der Programminhalt von DeMeet ist vom Hersteller verschlüsselt.
-      Angezeigt wird, was die Datei offen mitbringt (Softwarestand, Speicherzeit, Pfad). Heruntergeladen wird unter dem ursprünglichen Dateinamen.
-      Unterlagen (Fotos, Prüfpläne, Messprotokolle) einfach auf das Messprogramm ziehen – eine *.amp darauf wird zur neuen Version.
+    <p
+      class="px-4 py-2 text-[11px] text-slate-400 border-t border-slate-100"
+      title="Der Programminhalt von DeMeet ist vom Hersteller verschlüsselt: angezeigt wird, was die Datei offen mitbringt (Softwarestand, Speicherzeit, Pfad). Heruntergeladen wird unter dem ursprünglichen Dateinamen."
+    >
+      Unterlagen auf ein Messprogramm ziehen – eine *.amp wird zur neuen Version.
     </p>
 
     <Modal v-if="docsFor" title="Unterlagen hinzufügen" @close="docsFor = null">

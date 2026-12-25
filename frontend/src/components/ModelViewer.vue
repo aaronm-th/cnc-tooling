@@ -25,7 +25,10 @@ THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 // material: Werkstoff des Auftrags aus der Werkstoffliste – dessen Dichte ergibt das Gewicht (eingestellt wird er im Auftrag)
 // attachment: der Anhang dazu – das Volumen wird dort gespeichert (für das Gewicht in der Auftragsliste)
-const props = defineProps<{ url: string; name: string; dark?: boolean; material?: MaterialRef | null; attachment?: Attachment | null }>();
+// weightHint: Hinweis, solange kein Werkstoff gewählt ist (z. B. im Quick Model Viewer ohne Auftrag)
+const props = defineProps<{
+  url: string; name: string; dark?: boolean; material?: MaterialRef | null; attachment?: Attachment | null; weightHint?: string;
+}>();
 const emit = defineEmits<{ (e: 'updated', a: Attachment): void }>();
 
 type Tool = 'orbit' | 'diameter' | 'distance' | 'points';
@@ -743,11 +746,11 @@ const fmtDim = (v: number) => fmt(v, 2);
             V {{ massText.volume }} · Oberfl. {{ massText.area }}
           </div>
           <div v-else class="text-amber-600" title="Das Modell ist kein geschlossener Körper (z. B. reines Flächenmodell)">Kein geschlossener Körper – Volumen nicht bestimmbar</div>
-          <div v-if="massText.volume && material" class="flex items-baseline gap-1" title="Gewicht = Volumen × Dichte des Werkstoffs im Auftrag">
+          <div v-if="massText.volume && material" class="flex items-baseline gap-1" title="Gewicht = Volumen × Dichte des gewählten Werkstoffs">
             <span>{{ material.label }} · {{ formatDensity(material.density) }}</span>
             <span class="font-mono font-bold ml-1">≈ {{ massText.weight }}</span>
           </div>
-          <div v-else-if="massText.volume" class="text-amber-600">Gewicht: im Auftrag einen Werkstoff aus der Werkstoffliste wählen</div>
+          <div v-else-if="massText.volume" class="text-amber-600">{{ weightHint ?? 'Gewicht: im Auftrag einen Werkstoff aus der Werkstoffliste wählen' }}</div>
         </template>
         <div class="opacity-70">{{ stats }}</div>
       </div>

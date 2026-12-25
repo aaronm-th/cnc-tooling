@@ -1,10 +1,11 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import OrdersView from './views/OrdersView.vue';
+import HomeView from './views/HomeView.vue';
 
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', name: 'orders', component: OrdersView },
+    { path: '/', name: 'home', component: HomeView },
+    { path: '/auftraege', name: 'orders', component: () => import('./views/OrdersView.vue') },
     { path: '/auftrag/:id', name: 'order', component: () => import('./views/OrderView.vue'), props: (r) => ({ id: Number(r.params.id) }) },
     // Editor (CodeMirror) & Maschinenverwaltung erst bei Bedarf laden -> schneller Start
     { path: '/programm/:id', name: 'editor', component: () => import('./views/EditorView.vue'), props: (r) => ({ id: Number(r.params.id) }) },
@@ -14,6 +15,7 @@ export const router = createRouter({
     { path: '/werkzeuge', name: 'tools', component: () => import('./views/ToolsView.vue') },
     { path: '/bausteine', name: 'snippets', component: () => import('./views/SnippetsView.vue') },
     { path: '/werkstoffe', name: 'materials', component: () => import('./views/MaterialsView.vue') },
+    { path: '/viewer', name: 'viewer', component: () => import('./views/ViewerView.vue') },
     { path: '/hilfe', name: 'help', component: () => import('./views/HelpView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

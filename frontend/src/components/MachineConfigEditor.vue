@@ -11,6 +11,12 @@ import {
 const props = defineProps<{ form: MachineData; section: 'axes' | 'codes' }>();
 const f = props.form;
 
+/** Spindelwahl eines Codes: leer = wählt keine Spindel (Feld fällt weg, damit die Tabelle schlank bleibt) */
+function setSpindle(c: MachineData['codes'][number], v: string) {
+  if (v === 'main' || v === 'sub') c.spindle = v;
+  else delete c.spindle;
+}
+
 // ---------------------------------------------------------------- Achsen
 const axisPresets = computed(() => AXIS_PRESETS.filter((p) => p.kind === f.kind));
 
@@ -180,8 +186,8 @@ const codeProblems = computed(() => {
         </label>
       </div>
       <p class="text-[11px] text-slate-500 mt-1.5">
-        Welche Achse C-Achse bzw. Gegenspindel ist, ergibt sich aus der Art der Achse oben; die Umschaltung auf die Gegenspindel aus dem
-        M-Code mit der Wirkung „Gegenspindel wählen“ in der Code-Tabelle.
+        Welche Achse C-Achse bzw. Gegenspindel ist, ergibt sich aus der Art der Achse oben; die Umschaltung auf die Gegenspindel aus der
+        Spalte „Spindel“ der Code-Tabelle (z. B. G55 = Gegenspindel) oder einem M-Code mit der Wirkung „Gegenspindel wählen“.
       </p>
     </div>
   </div>
@@ -214,7 +220,11 @@ const codeProblems = computed(() => {
     <div ref="tableEl" class="overflow-auto max-h-[32rem] border border-slate-100 rounded-lg">
       <table class="cfg w-full text-sm min-w-[40rem]">
         <thead class="text-[11px] text-slate-500 uppercase tracking-wide text-left sticky top-0 bg-white z-10">
-          <tr><th class="w-24">Code</th><th>Beschreibung</th><th class="w-72">Wirkung</th><th class="w-10"></th></tr>
+          <tr>
+            <th class="w-24">Code</th><th>Beschreibung</th><th class="w-72">Wirkung</th>
+            <th v-if="f.kind === 'lathe'" class="w-28" title="Code wählt die Spindel, auf die sich die folgenden Sätze beziehen – z. B. G54 = Hauptspindel, G55 = Gegenspindel">Spindel</th>
+            <th class="w-10"></th>
+          </tr>
         </thead>
         <tbody>
           <tr v-for="{ c, i } in rows" :key="i" class="border-t border-slate-100 align-top">
@@ -233,10 +243,20 @@ const codeProblems = computed(() => {
                 </optgroup>
               </select>
             </td>
+            <td v-if="f.kind === 'lathe'">
+              <select
+                class="input !py-1" :class="c.spindle ? '' : 'text-slate-400'" :value="c.spindle ?? ''"
+                @change="setSpindle(c, ($event.target as HTMLSelectElement).value)"
+              >
+                <option value="">–</option>
+                <option value="main">Hauptspindel</option>
+                <option value="sub">Gegenspindel</option>
+              </select>
+            </td>
             <td class="text-right"><button type="button" class="btn-ghost !p-1 hover:!text-rose-600" title="Code entfernen" @click="removeCode(i)"><Trash2 class="h-4 w-4" /></button></td>
           </tr>
           <tr v-if="!rows.length">
-            <td colspan="4" class="py-4 text-center text-slate-500">
+            <td colspan="5" class="py-4 text-center text-slate-500">
               {{ f.codes.length ? 'Kein Treffer.' : 'Noch keine Tabelle – oben eine Steuerung zum Vorbelegen wählen.' }}
             </td>
           </tr>

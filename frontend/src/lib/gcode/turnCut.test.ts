@@ -54,3 +54,64 @@ test('negative Breite: Stechschneide reicht vom Bezugspunkt nach -Z', () => {
   assert.equal(Math.min(...zs), -73.5);
   assert.equal(Math.max(...zs), -70.5);
 });
+
+test('Innen/außen aus der Bahn: Schruppen, Kontur, Gewinde, Plandrehen', async () => {
+  const { interpret } = await import('./interpreter.ts');
+  const { innerToolUses } = await import('./turnCut.ts');
+  const { SEG_DWELL, SEG_RAPID, SEGF_SUB } = await import('./types.ts');
+  const run = (code: string) => {
+    const tp = interpret(code, { kind: 'lathe', diameterMode: true, latheSystem: 'A', decimalPointCheck: true, rapidRate: 10000, maxRpm: 4000, tools: [] });
+    const inner = innerToolUses(tp, SEG_RAPID, SEG_DWELL, SEGF_SUB);
+    const byTool = new Map<number, number>();
+    for (let k = 0; k < tp.count; k++) byTool.set(tp.tool[k], inner[k]);
+    return Object.fromEntries(byTool);
+  };
+  const res = run(`G97 S1000 M3
+T0101
+G0 X42. Z2.
+G1 X0. F.2
+G0 Z3. X38.
+G1 Z-30.
+X42.
+G0 Z2.
+X34.
+G1 Z-20.
+X42.
+G0 X100. Z100.
+T0202
+G0 X10. Z2.
+G1 Z-20. F.15
+X9.
+G0 Z2.
+X11.
+G1 X12.
+Z-15.
+X11.
+G0 Z2.
+X100. Z100.
+T0303
+G0 X14. Z2.
+G1 X20. Z0. F.1
+Z-5.
+X16. Z-7.
+Z-15.
+X14.
+G0 X100. Z100.
+T0404
+G0 X11.5 Z3.
+G32 Z-12. F1.5
+G0 X11.
+Z3.
+X11.8
+G32 Z-12. F1.5
+G0 X11.
+Z3.
+X12.
+G32 Z-12. F1.5
+G0 X11.
+Z3.
+X100. Z100.
+M30`);
+  // T1 Plandrehen + Außenschruppen, T2 Innenschruppen, T3 Innenkontur (enger mit der Tiefe), T4 Innengewinde
+  assert.deepEqual(res, { 1: 0, 2: 1, 3: 1, 4: 1 });
+});

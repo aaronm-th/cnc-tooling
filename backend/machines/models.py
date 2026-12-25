@@ -65,7 +65,7 @@ class Machine(models.Model):
     color = models.CharField(max_length=20, default='#0ea5e9')
     # Erweiterte Konfiguration (leer = eingebaute Fanuc/ISO-Standards, keine maschinenspezifische Prüfung)
     # axes:     [{letter, name, role, min, max}]
-    # codes:    [{code, text, effect}]
+    # codes:    [{code, text, effect, spindle}]  (spindle: main/sub/None)
     # features: {y_axis, c_axis, live_tools, sub_spindle, c_axis_sub, b_axis, channels}
     axes = models.JSONField('Achsen', default=list, blank=True)
     codes = models.JSONField('G-/M-Codes', default=list, blank=True)

@@ -7,6 +7,7 @@ import type { Order, Program, ProgramKind, ProgramMeta } from '../types';
 import { defaultStock } from '../utils';
 import { defaultSheet } from '../lib/mazatrol';
 import Modal from './Modal.vue';
+import ProfileSelect from './ProfileSelect.vue';
 import StockFields from './StockFields.vue';
 
 const props = defineProps<{ order: Order; initialCode?: string; initialNumber?: string; initialName?: string; initialKind?: ProgramKind }>();
@@ -44,6 +45,9 @@ watch(() => form.machine_id, async (id, old) => {
   } catch { /* egal: Nummer wird sonst vom Server vergeben */ }
 }, { immediate: true });
 
+// Ersteller (Nutzer aus dem Admin-Bereich)
+const creator = ref<number | null>(null);
+
 async function create() {
   if (!form.name.trim()) {
     error.value = 'Bitte eine Bezeichnung eingeben.';
@@ -62,7 +66,7 @@ async function create() {
       sheet: kind.value === 'mazatrol'
         ? defaultSheet(m?.kind ?? (form.stock.shape === 'box' ? 'mill' : 'lathe'), { material: props.order.material, stock: form.stock, maxRpm: m?.max_rpm })
         : undefined,
-      profile_id: session.profileId,
+      profile_id: creator.value,
     });
     if (form.machine_id) {
       localStorage.setItem('cnc_last_machine', String(form.machine_id));
@@ -110,6 +114,7 @@ async function create() {
           Noch keine Maschine angelegt – unter „Maschinen &amp; Werkzeuge“ geht das in einer Minute.
         </span>
       </label>
+      <ProfileSelect id="new-program-creator" v-model="creator" class="sm:col-span-2" />
       <label>
         <span class="label">{{ kind === 'mazatrol' ? 'Programmnummer (WNo.)' : 'Programmnummer (O…)' }}</span>
         <input v-model="form.number" class="input font-mono" maxlength="20" placeholder="automatisch" />

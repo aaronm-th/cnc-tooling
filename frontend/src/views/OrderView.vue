@@ -6,7 +6,7 @@ import {
   FolderOpen, LayoutGrid, PanelRightOpen, Plus, Printer, Repeat2, Ruler, Save, Trash2, Upload, Wrench,
 } from 'lucide-vue-next';
 import { apiService, errorMessage } from '../services/api';
-import { loadMachines, loadMaterials, session } from '../stores/session';
+import { loadMachines, loadMaterials, session, askProfile } from '../stores/session';
 import type { Attachment, AttachmentKind, Order, OrderData, Program, ProgramKind, ProgramSummary } from '../types';
 import {
   ORDER_STATUS, STATUS, dueState, formatDate, formatDateTime, guessProgramInfo, isNcFile,
@@ -185,7 +185,7 @@ const tiles = computed<Tile[]>(() => {
     },
     {
       id: 'zeichnung', label: 'Zeichnung', icon: FileText, iconCls: 'bg-rose-50 text-rose-700', count: drawings.value.length,
-      facts: files(drawings.value), empty: 'Noch keine Zeichnung – technische Zeichnung (PDF) hochladen.',
+      facts: files(drawings.value), empty: 'Keine Zeichnung',
     },
     {
       id: 'modell', label: '3D-Modell', icon: Box, iconCls: 'bg-emerald-50 text-emerald-700', count: models.value.length,
@@ -194,12 +194,12 @@ const tiles = computed<Tile[]>(() => {
         ...(models.value.find((a) => a.volume) ? [['Volumen', `${(models.value.find((a) => a.volume)!.volume! / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} cm³`]] : []),
         ...(modelWeightText.value ? [['Gewicht', `${modelWeightText.value} je Stück`]] : []),
       ] as [string, string][] : [],
-      empty: 'Noch kein 3D-Modell – STEP-/IGES-Datei hochladen: Ansehen, Messen, Gewicht, Fertigteil in der Simulation.',
+      empty: 'Kein 3D-Modell',
     },
     {
       id: 'programme', label: 'CNC-Programme', icon: FileCode2, iconCls: 'bg-indigo-50 text-indigo-700', count: progs.length,
       facts: progs.slice(0, 4).map((p) => [programNumber(p), `${p.name} · ${STATUS[p.status].label}`] as [string, string]),
-      empty: 'Noch kein Programm – NC-Programm oder Mazatrol-Einrichteblatt anlegen oder NC-Datei importieren.',
+      empty: 'Keine Programme',
     },
     {
       id: 'ruestplaene', label: 'Rüstpläne', icon: Wrench, iconCls: 'bg-amber-50 text-amber-700', count: tooled.length,
@@ -208,7 +208,7 @@ const tiles = computed<Tile[]>(() => {
         ...tooled.slice(0, 3).map((p) => [programNumber(p), `${p.tooling.length} Plätze · ${p.name}`] as [string, string]),
         ...(progs.length > tooled.length ? [['Ohne Rüstplan', `${progs.length - tooled.length} Programm(e)`, 'text-amber-700']] : []),
       ] as [string, string, string?][] : [],
-      empty: progs.length ? 'Die Programme haben noch keinen Rüstplan.' : 'Rüstpläne entstehen mit den Programmen.',
+      empty: progs.length ? 'Noch kein Rüstplan' : 'Keine Rüstpläne',
     },
     {
       id: 'messprogramme', label: 'Messprogramme', icon: Ruler, iconCls: 'bg-teal-50 text-teal-700', count: o.measure_programs.length,
@@ -217,11 +217,11 @@ const tiles = computed<Tile[]>(() => {
         [m.name, m.revisions[0]?.info.software, m.documents.length ? `${m.documents.length} Unterlage${m.documents.length > 1 ? 'n' : ''}` : '']
           .filter(Boolean).join(' · '),
       ] as [string, string]),
-      empty: 'Noch kein Messprogramm – DeMeet-Programm (*.amp) hochladen: Versionen mit Änderungsnotiz, Download für die Messmaschine.',
+      empty: 'Keine Messprogramme',
     },
     {
       id: 'dokumente', label: 'Fotos & Dokumente', icon: FolderOpen, iconCls: 'bg-slate-100 text-slate-600', count: documents.value.length,
-      facts: files(documents.value), empty: 'Fotos der Aufspannung, Prüfprotokolle, Lieferscheine …',
+      facts: files(documents.value), empty: 'Keine Dateien',
     },
   ];
 });
@@ -262,7 +262,7 @@ async function save() {
   saving.value = true;
   saveError.value = '';
   try {
-    applyOrder(await apiService.updateOrder(props.id, { ...form, profile_id: session.profileId }));
+    applyOrder(await apiService.updateOrder(props.id, { ...form, profile_id: null }));
   } catch (e) {
     saveError.value = errorMessage(e);
   } finally {
@@ -279,7 +279,9 @@ async function repeat() {
   if (!order.value) return;
   if (!confirm('Wiederholauftrag anlegen? Teiledaten, Programme und Zeichnungen werden übernommen.')) return;
   try {
-    const o = await apiService.repeatOrder(order.value.id, session.profileId);
+    const profileId = await askProfile('Wer legt den neuen Auftrag an?');
+    if (profileId === undefined) return;
+    const o = await apiService.repeatOrder(order.value.id, profileId);
     savedForm.value = JSON.stringify(form);
     router.push({ name: 'order', params: { id: o.id } });
   } catch (e) {
@@ -311,8 +313,10 @@ function onProgramCreated(p: Program) {
 }
 
 async function duplicateProgram(p: ProgramSummary) {
+  const profileId = await askProfile('Wer legt die Kopie an?');
+  if (profileId === undefined) return;
   try {
-    await apiService.duplicateProgram(p.id, session.profileId);
+    await apiService.duplicateProgram(p.id, profileId);
     applyOrder(await apiService.getOrder(props.id), true);
   } catch (e) {
     alert(errorMessage(e));
@@ -371,7 +375,7 @@ async function upload(files: File[], kind?: AttachmentKind) {
       : [[files, kind]];
     const added: Attachment[] = [];
     for (const [list, k] of groups) {
-      if (list.length) added.push(...await apiService.uploadAttachments(order.value.id, list, session.profileId, (f) => (uploadProgress.value = f), k));
+      if (list.length) added.push(...await apiService.uploadAttachments(order.value.id, list, null, (f) => (uploadProgress.value = f), k));
     }
     order.value.attachments = [...order.value.attachments, ...added];
     const firstDrawing = added.find((a) => a.kind === 'drawing' && previewType(a));
@@ -469,14 +473,14 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
 <template>
   <div v-if="loadError" class="p-8 text-center">
     <p class="text-rose-700 mb-4">{{ loadError }}</p>
-    <RouterLink to="/" class="btn-secondary">Zur Übersicht</RouterLink>
+    <RouterLink to="/auftraege" class="btn-secondary">Zur Übersicht</RouterLink>
   </div>
   <div v-else-if="!order" class="p-8 text-center text-slate-400">Lade Auftrag …</div>
 
   <div v-else class="h-full flex flex-col" :class="{ 'print:hidden': printJob }" @dragover.prevent="dragOver = true" @dragleave.self="dragOver = false" @drop.prevent="onDrop">
     <!-- Kopfzeile -->
     <div class="shrink-0 bg-white border-b border-slate-200 px-3 py-2 flex flex-wrap items-center gap-2">
-      <RouterLink to="/" class="btn-ghost !p-1.5" title="Zur Auftragsliste"><ArrowLeft class="h-4 w-4" /></RouterLink>
+      <RouterLink to="/auftraege" class="btn-ghost !p-1.5" title="Zur Auftragsliste"><ArrowLeft class="h-4 w-4" /></RouterLink>
       <div class="min-w-0 mr-2">
         <div class="font-bold text-slate-900 truncate leading-tight"><span class="font-mono">{{ order.number }}</span> {{ order.title }}</div>
         <div class="text-[11px] text-slate-500 leading-tight truncate">
@@ -527,7 +531,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
           </button>
         </div>
         <p class="text-xs text-slate-400 mt-4 text-center">
-          Dateien einfach auf die Seite ziehen: Zeichnungen, Modelle und Fotos werden Anhänge, NC-Dateien werden als Programm übernommen, DeMeet-Messprogramme (*.amp) landen unter „Messprogramme“.
+          Dateien einfach auf die Seite ziehen – sie landen in der passenden Kachel.
         </p>
       </div>
 
@@ -624,7 +628,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
               @show="showAttachment" @removed="onRemoved"
             />
             <button v-else class="w-full px-4 py-8 text-sm text-slate-500 text-center cursor-pointer hover:bg-slate-50" @click="pickFiles(panel === 'zeichnung' ? 'drawing' : 'model')">
-              {{ panel === 'zeichnung' ? 'Noch keine Zeichnung. Technische Zeichnung (PDF oder Bild) hierher ziehen oder klicken.' : 'Noch kein 3D-Modell. STEP-/IGES-Datei hierher ziehen oder klicken.' }}
+              {{ panel === 'zeichnung' ? 'PDF oder Bild hierher ziehen oder klicken' : 'STEP/IGES hierher ziehen oder klicken' }}
             </button>
           </section>
           <div v-if="panelFiles.some((a) => previewType(a))" class="card overflow-hidden h-[calc(100vh-14rem)] min-h-96">
@@ -677,7 +681,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
               </tbody>
             </table>
             <p v-else class="px-4 py-6 text-sm text-slate-500 text-center">
-              Noch kein Programm. Lege ein NC-Programm oder ein Mazatrol-Einrichteblatt an – oder ziehe eine NC-Datei hierher.
+              Noch kein Programm – anlegen oder NC-Datei hierher ziehen
             </p>
           </section>
 
@@ -748,7 +752,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
             </table>
           </section>
           <div v-else class="card px-4 py-8 text-sm text-slate-500 text-center">
-            Noch kein Rüstplan. Rüstpläne werden im Programm angelegt (Reiter „Rüstplan“) – hier stehen sie dann für alle Arbeitsgänge zusammen.
+            Noch kein Rüstplan – wird im Programm angelegt (Reiter „Rüstplan“)
           </div>
         </div>
 
@@ -765,7 +769,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
           </div>
           <AttachmentList v-if="documents.length" :attachments="documents" @show="showAttachment" @removed="onRemoved" />
           <button v-else class="w-full px-4 py-8 text-sm text-slate-500 text-center cursor-pointer hover:bg-slate-50" @click="pickFiles('other')">
-            Fotos der Aufspannung, Prüfprotokolle, Lieferscheine, Mazatrol-Sicherungen … hierher ziehen oder klicken.
+            Dateien hierher ziehen oder klicken
           </button>
           <p class="px-4 py-2 text-[11px] text-slate-400 border-t border-slate-100">
             Die Art eines Anhangs bestimmt die Kachel: „Zeichnung“ und „3D-/CAD-Modell“ haben eigene Kacheln, alles andere steht hier.

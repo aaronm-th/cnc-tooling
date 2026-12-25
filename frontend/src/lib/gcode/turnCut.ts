@@ -56,3 +56,77 @@ export function turnCutPolygons(za: number, xa: number, zb: number, xb: number, 
     return convexHull(pts);
   });
 }
+
+/** Mindestangaben aus der Bahn für innerToolUses() */
+export interface TurnPath {
+  count: number;
+  type: Uint8Array | number[];
+  pts: Float32Array | Float64Array | number[];
+  tool: Int32Array | Uint16Array | number[];
+  flags: Uint8Array | number[];
+}
+
+/**
+ * Drehen ohne Rüstplan-Angabe innen/außen: je Werkzeugeinsatz (gleiches Werkzeug, gleiche Spindel, ohne Wechsel dazwischen)
+ * aus der Bahn schätzen, ob innen gearbeitet wird. Ins Teil geht es immer Richtung -Z. Stimmen nach Weglänge gewichtet:
+ * - schräger Schnitt/Bogen: Radius fällt mit der Tiefe (Bohrung wird enger) = innen, wächst = außen
+ * - X-Bewegung direkt nach einem Schnitt ins Teil ist ein Absatz: nach innen = innen (Stufenbohrung), nach außen = außen
+ * - sonst ist sie eine Zustellung bzw. ein Rückwärtsabsatz: nach außen = innen, nach innen = außen
+ * - Durchgänge (Schruppen, Gewinde) werden von Mal zu Mal größer = innen, kleiner = außen
+ * Liefert je Segment 1 = innen.
+ */
+export function innerToolUses(tp: TurnPath, rapid: number, dwell: number, subFlag: number): Uint8Array {
+  const out = new Uint8Array(tp.count);
+  let start = 0;
+  const finish = (end: number) => {
+    if (end <= start) return;
+    // Eilgang-Bewegungen in X zählen nur im Arbeitsbereich (nicht die Fahrt zum/vom Wechselpunkt)
+    let maxR = 0;
+    for (let k = start; k < end; k++) {
+      if (tp.type[k] === rapid || tp.type[k] === dwell) continue;
+      const o = k * 6;
+      maxR = Math.max(maxR, Math.hypot(tp.pts[o], tp.pts[o + 1]), Math.hypot(tp.pts[o + 3], tp.pts[o + 4]));
+    }
+    let score = 0;
+    let prevIntoPart = false; // letzte Bewegung war ein Vorschub ins Teil
+    // Durchgänge (Längsschnitt nach Eilgang-Rückzug in Z, z. B. Schruppen, Gewinde): werden sie größer = innen, kleiner = außen
+    let sinceRapid = false;
+    let passR = -1, passLen = 0;
+    for (let k = start; k < end; k++) {
+      if (tp.type[k] === dwell) continue;
+      const o = k * 6;
+      const xa = tp.pts[o], xb = tp.pts[o + 3];
+      const ra = Math.hypot(xa, tp.pts[o + 1]), rb = Math.hypot(xb, tp.pts[o + 4]);
+      const dr = rb - ra, dz = tp.pts[o + 5] - tp.pts[o + 2];
+      const isRapid = tp.type[k] === rapid;
+      const onAxis = ra < 0.05 || rb < 0.05;
+      if (Math.abs(dr) > 1e-3 && !onAxis && (!isRapid || Math.max(ra, rb) <= maxR + 1)) {
+        const w = isRapid ? Math.min(Math.abs(dr), 1) : Math.abs(dr);
+        if (Math.abs(dz) < 1e-3) {
+          // Plandrehen bis zur/über die Mitte ist Außenbearbeitung
+          if (!isRapid && (xa * xb < 0 || Math.min(ra, rb) < 0.5)) score -= w;
+          else score += (prevIntoPart ? dr < 0 : dr > 0) ? w : -w;
+        } else if (!isRapid) {
+          score += dr * dz > 0 ? Math.hypot(dr, dz) : -Math.hypot(dr, dz);
+        }
+      }
+      if (isRapid && Math.abs(dz) > 1e-3) sinceRapid = true;
+      else if (!isRapid && !onAxis && Math.abs(dr) < 1e-3 && Math.abs(dz) > 0.2 && sinceRapid) {
+        const len = Math.abs(dz);
+        if (passR >= 0 && Math.abs(ra - passR) > 1e-3) score += (ra > passR ? 1 : -1) * Math.min(len, passLen);
+        passR = ra;
+        passLen = len;
+        sinceRapid = false;
+      }
+      prevIntoPart = !isRapid && !onAxis && dz < -1e-3;
+    }
+    if (score > 0) out.fill(1, start, end);
+  };
+  for (let k = 1; k <= tp.count; k++) {
+    if (k === tp.count || tp.tool[k] !== tp.tool[k - 1] || (tp.flags[k] & subFlag) !== (tp.flags[k - 1] & subFlag)) {
+      finish(k);
+      start = k;
+    }
+  }
+  return out;
+}

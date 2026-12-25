@@ -9,7 +9,8 @@ import {
 import { apiService, errorMessage } from '../services/api';
 import { loadCatalog, loadMachines, session } from '../stores/session';
 import type { CatalogTool, Machine, MachineData, Tool, ToolData } from '../types';
-import { TOOL_KINDS } from '../utils';
+import { TOOL_KINDS, SIZE_REQUIRED_KINDS, toolSizeLabel } from '../utils';
+import OptionalNumber from '../components/OptionalNumber.vue';
 
 const COLORS = ['#0ea5e9', '#22c55e', '#f59e0b', '#ef4444', '#a855f7', '#ec4899', '#14b8a6', '#64748b'];
 
@@ -101,10 +102,22 @@ function copyFrom(id: string) {
   if (applyConfig(m, m.name)) section.value = m.codes.length ? 'codes' : 'axes';
 }
 
+/** Ganze Maschine als Datei: Grunddaten, Achsen, Codes, Programmvorlage und Werkzeuge */
 function exportConfig() {
+  const tools = (selected.value?.tools ?? []).map((t) => ({
+    number: t.number, name: t.name, kind: t.kind, diameter: t.diameter, corner_radius: t.corner_radius, holder: t.holder,
+    cutting_speed: t.cutting_speed, feed: t.feed, notes: t.notes, live: t.live,
+  }));
   const data: MachineConfigFile = {
-    format: 'cnc-werkstatt-maschine', version: 1, name: form.name, kind: form.kind, control: form.control,
-    axes: form.axes, codes: form.codes, features: form.features,
+    format: 'cnc-werkstatt-maschine', version: 2, name: form.name, kind: form.kind, control: form.control,
+    machine: {
+      location: form.location, diameter_mode: form.diameter_mode, lathe_system: form.lathe_system, decimal_point_check: form.decimal_point_check,
+      rapid_rate: form.rapid_rate, max_rpm: form.max_rpm, file_extension: form.file_extension, crlf: form.crlf,
+      template: form.template, notes: form.notes, color: form.color,
+    },
+    axes: form.axes,
+    codes: form.codes.map(({ spindle, ...c }) => (spindle ? { ...c, spindle } : c)), // „spindle: null“ weglassen
+    features: form.features, tools,
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -129,6 +142,46 @@ async function importConfig(e: Event) {
     }
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err);
+  }
+}
+
+// --- Ganze Maschine aus einer Datei anlegen
+const machineImportEl = ref<HTMLInputElement | null>(null);
+const importing = ref(false);
+
+async function importMachine(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  error.value = '';
+  importing.value = true;
+  try {
+    const d = parseConfigFile(await file.text());
+    const base = emptyMachine(d.kind);
+    let name = d.name.trim() || file.name.replace(/(\.maschine)?\.json$/i, '');
+    if (session.machines.some((m) => m.name === name)) name += ' (Import)';
+    const tools = d.tools ?? [];
+    if (!confirm(`Maschine „${name}“ anlegen?\n\n${d.axes.length} Achsen · ${d.codes.length} Codes · ${tools.length} Werkzeuge`)) return;
+    const m = await apiService.createMachine({
+      ...base, ...(d.machine ?? {}), name, kind: d.kind, control: d.control, ...cloneConfig(d),
+    });
+    const failed: string[] = [];
+    for (const t of tools) {
+      try {
+        await apiService.createTool(m.id, { ...t, catalog_id: null });
+      } catch (err) {
+        failed.push(`T${t.number} ${t.name}: ${errorMessage(err)}`);
+      }
+    }
+    await loadMachines(true);
+    const fresh = session.machines.find((x) => x.id === m.id);
+    if (fresh) select(fresh);
+    if (failed.length) error.value = `Maschine angelegt, aber nicht alle Werkzeuge übernommen:\n${failed.join('\n')}`;
+  } catch (err) {
+    error.value = err instanceof Error && !('response' in err) ? err.message : errorMessage(err);
+  } finally {
+    importing.value = false;
   }
 }
 
@@ -328,6 +381,12 @@ const unknownPlaceholders = computed(() => {
         <button class="btn-secondary flex-1 !text-xs" @click="startNew('lathe')"><Plus class="h-3.5 w-3.5" /> Drehmaschine</button>
         <button class="btn-secondary flex-1 !text-xs" @click="startNew('mill')"><Plus class="h-3.5 w-3.5" /> Fräsmaschine</button>
       </div>
+      <button
+        class="btn-ghost w-full !text-xs" :disabled="importing" title="Maschine aus einer Datei (*.maschine.json) anlegen – mit Achsen, Codes, Vorlage und Werkzeugen"
+        @click="machineImportEl?.click()"
+      ><Upload class="h-3.5 w-3.5" /> Maschine importieren</button>
+      <input ref="machineImportEl" type="file" accept=".json,application/json" class="hidden" @change="importMachine" />
+      <p v-if="error && !selectedId && !isNew" class="text-sm text-rose-700 whitespace-pre-line">{{ error }}</p>
     </aside>
 
     <section class="space-y-4 min-w-0">
@@ -335,6 +394,7 @@ const unknownPlaceholders = computed(() => {
         <div class="flex items-center gap-2 mb-4">
           <h2 class="font-bold text-lg mr-auto">{{ isNew ? 'Neue Maschine' : form.name }}</h2>
           <span v-if="saved" class="text-sm text-emerald-600 flex items-center gap-1"><Check class="h-4 w-4" /> gespeichert</span>
+          <button v-if="!isNew" type="button" class="btn-ghost !py-1.5" title="Ganze Maschine als Datei speichern (Grunddaten, Achsen, Codes, Vorlage, Werkzeuge)" @click="exportConfig"><Download class="h-4 w-4" /> Export</button>
           <button v-if="!isNew" type="button" class="btn-danger !py-1.5" @click="deleteMachine"><Trash2 class="h-4 w-4" /> Löschen</button>
           <button type="submit" class="btn-primary !py-1.5">Speichern</button>
         </div>
@@ -353,7 +413,6 @@ const unknownPlaceholders = computed(() => {
               <option value="" disabled>Kopieren von …</option>
               <option v-for="m in others" :key="m.id" :value="m.id">{{ m.name }}</option>
             </select>
-            <button type="button" class="btn-ghost !py-1 !text-xs" title="Achsen und Codes als Datei speichern" @click="exportConfig"><Download class="h-3.5 w-3.5" /> Export</button>
             <button type="button" class="btn-ghost !py-1 !text-xs" title="Achsen und Codes aus einer Datei laden" @click="importEl?.click()"><Upload class="h-3.5 w-3.5" /> Import</button>
             <input ref="importEl" type="file" accept=".json,application/json" class="hidden" @change="importConfig" />
           </div>
@@ -465,7 +524,7 @@ const unknownPlaceholders = computed(() => {
         </div>
 
         <form v-if="toolEdit" class="mt-3 border border-sky-200 bg-sky-50/50 rounded-lg p-3 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2" @submit.prevent="saveTool">
-          <label><span class="label">T-Nr.</span><input v-model.number="toolEdit.number" type="number" min="0" class="input font-mono" required /></label>
+          <label><span class="label">T-Nr. *</span><input v-model.number="toolEdit.number" type="number" min="0" class="input font-mono" required /></label>
           <label class="col-span-2">
             <span class="label">Bezeichnung * <span v-if="toolEdit.catalog_id" class="normal-case text-sky-700">(aus dem Bestand)</span></span>
             <CatalogSelect v-model="toolEdit.name" :catalog="session.catalog" autofocus @pick="pickTool" @update:model-value="onToolName" />
@@ -474,11 +533,11 @@ const unknownPlaceholders = computed(() => {
             <span class="label">Art</span>
             <select v-model="toolEdit.kind" class="input"><option v-for="(l, k) in TOOL_KINDS" :key="k" :value="k">{{ l }}</option></select>
           </label>
-          <label><span class="label">{{ toolEdit.kind === 'grooving' ? 'Breite (mm)' : 'Ø (mm)' }}</span><input v-model.number="toolEdit.diameter" type="number" step="any" min="0" class="input" /></label>
-          <label><span class="label">Schneidenradius</span><input v-model.number="toolEdit.corner_radius" type="number" step="any" min="0" class="input" /></label>
+          <label><span class="label">{{ toolSizeLabel(toolEdit.kind) }}</span><OptionalNumber v-model="toolEdit.diameter" :required="SIZE_REQUIRED_KINDS.includes(toolEdit.kind)" /></label>
+          <label><span class="label">r (mm)</span><OptionalNumber v-model="toolEdit.corner_radius" /></label>
           <label class="col-span-2"><span class="label">Halter / Platte</span><input v-model="toolEdit.holder" class="input" /></label>
-          <label><span class="label">vc (m/min)</span><input v-model.number="toolEdit.cutting_speed" type="number" step="any" min="0" class="input" /></label>
-          <label><span class="label">{{ form.kind === 'lathe' ? 'f (mm/U)' : 'fz (mm)' }}</span><input v-model.number="toolEdit.feed" type="number" step="any" min="0" class="input" /></label>
+          <label><span class="label">vc (m/min)</span><OptionalNumber v-model="toolEdit.cutting_speed" /></label>
+          <label><span class="label">{{ form.kind === 'lathe' ? 'f (mm/U)' : 'fz (mm)' }}</span><OptionalNumber v-model="toolEdit.feed" /></label>
           <label class="col-span-2 sm:col-span-3 lg:col-span-4"><span class="label">Notiz</span><input v-model="toolEdit.notes" class="input" maxlength="255" /></label>
           <label v-if="form.kind === 'lathe'" class="col-span-2 flex items-center gap-2 text-sm"><input v-model="toolEdit.live" type="checkbox" class="h-4 w-4" /> angetriebener Halter</label>
           <label v-if="!toolEdit.catalog_id" class="col-span-2 flex items-center gap-2 text-sm"><input v-model="addToCatalog" type="checkbox" class="h-4 w-4" /> in den Werkzeugbestand aufnehmen</label>

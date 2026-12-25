@@ -5,7 +5,8 @@ import { Check, Copy, Pencil, Plus, Search, Trash2, X } from 'lucide-vue-next';
 import { apiService, errorMessage } from '../services/api';
 import { loadCatalog, session } from '../stores/session';
 import type { CatalogTool, CatalogToolData } from '../types';
-import { TOOL_KINDS } from '../utils';
+import { TOOL_KINDS, SIZE_REQUIRED_KINDS, toolSizeLabel } from '../utils';
+import OptionalNumber from '../components/OptionalNumber.vue';
 
 const loading = ref(true);
 const loadError = ref('');
@@ -108,12 +109,12 @@ async function remove(t: CatalogTool) {
           <span class="label">Art</span>
           <select v-model="edit.kind" class="input"><option v-for="(l, k) in TOOL_KINDS" :key="k" :value="k">{{ l }}</option></select>
         </label>
-        <label><span class="label">{{ edit.kind === 'grooving' ? 'Breite (mm)' : 'Ø (mm)' }}</span><input v-model.number="edit.diameter" type="number" step="any" min="0" class="input" /></label>
-        <label><span class="label">Schneidenradius</span><input v-model.number="edit.corner_radius" type="number" step="any" min="0" class="input" /></label>
+        <label><span class="label">{{ toolSizeLabel(edit.kind) }}</span><OptionalNumber v-model="edit.diameter" :required="SIZE_REQUIRED_KINDS.includes(edit.kind)" /></label>
+        <label><span class="label">r (mm)</span><OptionalNumber v-model="edit.corner_radius" /></label>
         <label class="flex items-center gap-2 text-sm pt-4"><input v-model="edit.live" type="checkbox" class="h-4 w-4" /> angetrieben</label>
         <label class="col-span-2 lg:col-span-3"><span class="label">Halter / Platte</span><input v-model="edit.holder" class="input" maxlength="150" /></label>
-        <label><span class="label">vc (m/min)</span><input v-model.number="edit.cutting_speed" type="number" step="any" min="0" class="input" /></label>
-        <label><span class="label">f (mm/U bzw. fz)</span><input v-model.number="edit.feed" type="number" step="any" min="0" class="input" /></label>
+        <label><span class="label">vc (m/min)</span><OptionalNumber v-model="edit.cutting_speed" /></label>
+        <label><span class="label">f (mm/U bzw. fz)</span><OptionalNumber v-model="edit.feed" /></label>
         <label class="col-span-2 lg:col-span-3"><span class="label">Notiz</span><input v-model="edit.notes" class="input" maxlength="255" placeholder="z. B. Lagerort, Hersteller-Nr." /></label>
         <div class="col-span-2 sm:col-span-4 lg:col-span-8 flex items-center justify-end gap-2">
           <span v-if="error" class="text-sm text-rose-700 mr-auto">{{ error }}</span>

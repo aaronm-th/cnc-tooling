@@ -7,7 +7,7 @@ import {
 } from 'lucide-vue-next';
 import DrawingPane from '../components/DrawingPane.vue';
 import { apiService, errorMessage, isConflict } from '../services/api';
-import { loadMachines, loadSnippets, session } from '../stores/session';
+import { loadMachines, loadSnippets, session, askProfile, lastProfileId, profileRequired } from '../stores/session';
 import type { Program, ProgramMeta, Snippet, SnippetData } from '../types';
 import { STATUS, TOOL_KINDS, formatDateTime, formatDay, formatDuration, previewType, toolKindSize } from '../utils';
 import { useToolpath } from '../lib/gcode/useToolpath';
@@ -23,6 +23,7 @@ import StockFields from '../components/StockFields.vue';
 import RevisionsPanel from '../components/RevisionsPanel.vue';
 import SetupSheet from '../components/SetupSheet.vue';
 import Modal from '../components/Modal.vue';
+import ProfileSelect from '../components/ProfileSelect.vue';
 import ToolingEditor from '../components/ToolingEditor.vue';
 import PartMenu from '../components/PartMenu.vue';
 import { defaultPartSetup } from '../lib/step/placement';
@@ -132,6 +133,17 @@ const ranges = computed(() => {
 });
 
 // --- Speichern
+// Bearbeiter dieser Version (Nutzer aus dem Admin-Bereich); vorausgewählt: zuletzt gewählter Nutzer
+const author = ref<number | null>(lastProfileId());
+/** Bearbeiter fürs Speichern – fehlt er (und gibt es Nutzer), einmal nachfragen. undefined: abgebrochen */
+async function authorId(): Promise<number | null | undefined> {
+  if (author.value == null) author.value = lastProfileId(); // Nutzerliste war beim Öffnen evtl. noch nicht geladen
+  if (!profileRequired(author.value)) return author.value;
+  const id = await askProfile('Wer hat das Programm bearbeitet?');
+  if (id) author.value = id;
+  return id;
+}
+
 async function save(force = false) {
   if (!program.value || saving.value) return;
   if (!meta.name.trim()) {
@@ -140,6 +152,8 @@ async function save(force = false) {
     saveError.value = 'Bitte eine Bezeichnung eingeben.';
     return;
   }
+  const profileId = await authorId();
+  if (profileId === undefined) return;
   saving.value = true;
   saveError.value = '';
   try {
@@ -147,7 +161,7 @@ async function save(force = false) {
     if (force) base = (await apiService.getProgram(props.id)).version;
     const sentCode = code.value;
     const p = await apiService.updateProgram(props.id, {
-      ...meta, code: sentCode, base_version: base, profile_id: session.profileId, comment: comment.value,
+      ...meta, code: sentCode, base_version: base, profile_id: profileId, comment: comment.value,
     });
     // Während des Speicherns weitergetippt? Dann diese Änderungen behalten
     const typed = code.value !== sentCode ? code.value : null;
@@ -165,10 +179,12 @@ async function save(force = false) {
 }
 
 async function saveAsCopy() {
+  const profileId = await askProfile('Wer legt die Kopie an?');
+  if (profileId === undefined) return;
   try {
     const p = await apiService.createProgram({
       ...meta, number: '', name: `${meta.name} (Kopie)`.slice(0, 150), status: 'draft', code: code.value,
-      order_id: program.value!.order.id, kind: 'nc', use_template: false, profile_id: session.profileId,
+      order_id: program.value!.order.id, kind: 'nc', use_template: false, profile_id: profileId,
     });
     saved.value = { code: code.value, meta: JSON.stringify(meta) }; // nicht nachfragen beim Verlassen
     conflict.value = null;
@@ -186,7 +202,9 @@ async function reload() {
 async function duplicate() {
   menu.value = '';
   if (dirty.value && !confirm('Die Kopie wird vom gespeicherten Stand erstellt. Ungespeicherte Änderungen bleiben hier offen. Weiter?')) return;
-  const p = await apiService.duplicateProgram(props.id, session.profileId);
+  const profileId = await askProfile('Wer legt die Kopie an?');
+  if (profileId === undefined) return;
+  const p = await apiService.duplicateProgram(props.id, profileId);
   router.push({ name: 'editor', params: { id: p.id } });
 }
 
@@ -401,6 +419,8 @@ function dragDetails(e: PointerEvent) {
 }
 
 watch(() => meta.machine_id, () => loadMachines().catch(() => {}));
+// Drehmaschine gewählt, Rohteil noch Quader: auf Rundmaterial umstellen (Ø/Länge bleiben)
+watch(() => machine.value?.kind, (k) => { if (k === 'lathe' && meta.stock.shape === 'box') meta.stock.shape = 'cylinder'; });
 const closeMenus = () => (menu.value = '');
 onMounted(() => window.addEventListener('click', closeMenus));
 onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
@@ -409,7 +429,7 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
 <template>
   <div v-if="loadError" class="p-8 text-center">
     <p class="text-rose-700 mb-4">{{ loadError }}</p>
-    <RouterLink to="/" class="btn-secondary">Zur Übersicht</RouterLink>
+    <RouterLink to="/auftraege" class="btn-secondary">Zur Übersicht</RouterLink>
   </div>
   <div v-else-if="!program" class="p-8 text-center text-slate-400">Lade Programm …</div>
 
@@ -658,6 +678,7 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
             <!-- Versionen -->
             <template v-else>
               <div class="flex gap-2 mb-3">
+                <ProfileSelect v-model="author" label="Bearbeiter" compact class="w-48 shrink-0" />
                 <input v-model="comment" class="input" placeholder="Änderungsnotiz für die nächste Version (optional)" maxlength="255" @keydown.enter="save()" />
                 <button class="btn-primary" :disabled="saving" @click="save()"><Save class="h-4 w-4" /> Speichern</button>
               </div>

@@ -52,6 +52,9 @@ export interface ToolUse {
   kind: string;
   diameter: number;
   known: boolean;
+  /** nicht im Rüstplan: Art/Ø aus Kommentaren geraten */
+  guessed?: boolean;
+  corner_radius?: number;
   /** geschätzte Schnittzeit in Sekunden */
   cutTime: number;
 }

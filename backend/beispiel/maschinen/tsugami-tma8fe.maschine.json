@@ -1,0 +1,529 @@
+{
+  "format": "cnc-werkstatt-maschine",
+  "version": 2,
+  "name": "Tsugami TMA8FE",
+  "kind": "lathe",
+  "control": "Fanuc (Tsugami)",
+  "machine": {
+    "location": "",
+    "diameter_mode": true,
+    "lathe_system": "A",
+    "decimal_point_check": true,
+    "rapid_rate": 24000,
+    "max_rpm": 6000,
+    "file_extension": ".nc",
+    "crlf": true,
+    "template": "",
+    "color": "#0ea5e9",
+    "notes": "Aus Beispielprogramm O3732 abgeleitet. Mit „(vermutet)“ markierte Codes, Eilgang und Höchstdrehzahl bitte mit dem Maschinenhandbuch abgleichen."
+  },
+  "axes": [
+    {
+      "letter": "X",
+      "name": "Querachse (Durchmesser)",
+      "role": "x",
+      "min": null,
+      "max": null
+    },
+    {
+      "letter": "Y",
+      "name": "Y-Achse",
+      "role": "y",
+      "min": null,
+      "max": null
+    },
+    {
+      "letter": "Z",
+      "name": "Längsachse",
+      "role": "z",
+      "min": null,
+      "max": null
+    },
+    {
+      "letter": "B",
+      "name": "Schwenkbarer Werkzeugkopf",
+      "role": "b",
+      "min": null,
+      "max": null
+    },
+    {
+      "letter": "C",
+      "name": "Haupt-/Gegenspindel als Rundachse",
+      "role": "c_main",
+      "min": null,
+      "max": null
+    },
+    {
+      "letter": "A",
+      "name": "Gegenspindel längs",
+      "role": "sub_travel",
+      "min": null,
+      "max": null
+    }
+  ],
+  "codes": [
+    {
+      "code": "G0",
+      "text": "Eilgang (Positionieren, kein Schnitt)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G1",
+      "text": "Gerade im Vorschub",
+      "effect": "builtin"
+    },
+    {
+      "code": "G2",
+      "text": "Kreisbogen im Uhrzeigersinn (I/J/K oder R)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G3",
+      "text": "Kreisbogen gegen den Uhrzeigersinn (I/J/K oder R)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G4",
+      "text": "Verweilzeit (X/U in s oder P in ms)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G7.1",
+      "text": "Zylinderinterpolation (G7.1 C<Radius> ein, G7.1 C0 aus)",
+      "effect": "cylinder_on"
+    },
+    {
+      "code": "G10",
+      "text": "Nullpunktverschiebung/Korrekturen setzen (G10 L2 P…) – ohne Bewegung",
+      "effect": "builtin"
+    },
+    {
+      "code": "G12.1",
+      "text": "Polarkoordinaten-Interpolation ein (Stirnseite fräsen, X/C)",
+      "effect": "polar_on"
+    },
+    {
+      "code": "G13.1",
+      "text": "Polarkoordinaten-Interpolation aus",
+      "effect": "polar_off"
+    },
+    {
+      "code": "G17",
+      "text": "Ebene XY (Fräsen)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G18",
+      "text": "Ebene ZX (Drehen)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G19",
+      "text": "Ebene YZ",
+      "effect": "builtin"
+    },
+    {
+      "code": "G20",
+      "text": "Maßeinheit Zoll",
+      "effect": "builtin"
+    },
+    {
+      "code": "G21",
+      "text": "Maßeinheit Millimeter",
+      "effect": "builtin"
+    },
+    {
+      "code": "G28",
+      "text": "Referenzpunkt anfahren (über Zwischenpunkt)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G32",
+      "text": "Gewindeschneiden (Satz für Satz), F = Steigung",
+      "effect": "builtin"
+    },
+    {
+      "code": "G33",
+      "text": "Gewindeschneiden, F = Steigung",
+      "effect": "builtin"
+    },
+    {
+      "code": "G40",
+      "text": "Schneidenradius-/Fräserradiuskorrektur aus",
+      "effect": "builtin"
+    },
+    {
+      "code": "G41",
+      "text": "Radiuskorrektur links von der Kontur",
+      "effect": "builtin"
+    },
+    {
+      "code": "G42",
+      "text": "Radiuskorrektur rechts von der Kontur",
+      "effect": "builtin"
+    },
+    {
+      "code": "G50",
+      "text": "Drehzahlbegrenzung (S…) bzw. Koordinatensystem setzen",
+      "effect": "builtin"
+    },
+    {
+      "code": "G53",
+      "text": "Bewegung in Maschinenkoordinaten",
+      "effect": "builtin"
+    },
+    {
+      "code": "G54",
+      "text": "Nullpunkt Hauptspindel",
+      "effect": "builtin",
+      "spindle": "main"
+    },
+    {
+      "code": "G55",
+      "text": "Nullpunkt Gegenspindel",
+      "effect": "builtin",
+      "spindle": "sub"
+    },
+    {
+      "code": "G70",
+      "text": "Schlichtzyklus über Kontur P…Q…",
+      "effect": "builtin"
+    },
+    {
+      "code": "G71",
+      "text": "Längs-Schruppzyklus (1. Satz U=Zustellung R=Abheben, 2. Satz P Q U W F)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G72",
+      "text": "Plan-Schruppzyklus (1. Satz W=Zustellung R=Abheben, 2. Satz P Q U W F)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G73",
+      "text": "Konturparalleles Schruppen (Guss/Schmiedeteile)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G74",
+      "text": "Tieflochbohren / Stirnseitig einstechen in Z",
+      "effect": "builtin"
+    },
+    {
+      "code": "G75",
+      "text": "Einstechzyklus in X (P = X-Zustellung, Q = Z-Versatz in µm)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G76",
+      "text": "Gewindezyklus (2 Sätze)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G80",
+      "text": "Bohrzyklus aus",
+      "effect": "builtin"
+    },
+    {
+      "code": "G83",
+      "text": "Stirnseitig bohren (angetriebenes Werkzeug, Bohrachse Z, Position X/C)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G84",
+      "text": "Stirnseitig gewindebohren (angetriebenes Werkzeug)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G85",
+      "text": "Stirnseitig ausdrehen (angetriebenes Werkzeug)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G87",
+      "text": "Radial bohren (angetriebenes Werkzeug, Bohrachse X, Position Z/C)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G88",
+      "text": "Radial gewindebohren (angetriebenes Werkzeug)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G89",
+      "text": "Radial ausdrehen (angetriebenes Werkzeug)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G90",
+      "text": "Längsdrehzyklus",
+      "effect": "builtin"
+    },
+    {
+      "code": "G91",
+      "text": "Kettenmaß (inkremental)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G92",
+      "text": "Gewindezyklus",
+      "effect": "builtin"
+    },
+    {
+      "code": "G94",
+      "text": "Plandrehzyklus",
+      "effect": "builtin"
+    },
+    {
+      "code": "G95",
+      "text": "Vorschub mm/Umdrehung",
+      "effect": "builtin"
+    },
+    {
+      "code": "G96",
+      "text": "Konstante Schnittgeschwindigkeit (S = vc in m/min)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G97",
+      "text": "Konstante Drehzahl (S = 1/min)",
+      "effect": "builtin"
+    },
+    {
+      "code": "G98",
+      "text": "Vorschub mm/min",
+      "effect": "builtin"
+    },
+    {
+      "code": "G99",
+      "text": "Vorschub mm/U",
+      "effect": "builtin"
+    },
+    {
+      "code": "G191",
+      "text": "Tsugami-spezifisch (steht vor G28 A0) – Bedeutung laut Handbuch eintragen",
+      "effect": "ignore"
+    },
+    {
+      "code": "G231",
+      "text": "Tsugami-spezifisch (Programmanfang) – Bedeutung laut Handbuch eintragen",
+      "effect": "ignore"
+    },
+    {
+      "code": "M0",
+      "text": "Programmhalt",
+      "effect": "stop"
+    },
+    {
+      "code": "M1",
+      "text": "Wahlweiser Halt",
+      "effect": "stop"
+    },
+    {
+      "code": "M2",
+      "text": "Programmende",
+      "effect": "program_end"
+    },
+    {
+      "code": "M3",
+      "text": "Spindel ein, rechts",
+      "effect": "spindle_cw"
+    },
+    {
+      "code": "M4",
+      "text": "Spindel ein, links",
+      "effect": "spindle_ccw"
+    },
+    {
+      "code": "M5",
+      "text": "Spindel aus",
+      "effect": "spindle_stop"
+    },
+    {
+      "code": "M6",
+      "text": "Werkzeugwechsel",
+      "effect": "tool_change"
+    },
+    {
+      "code": "M8",
+      "text": "Kühlmittel ein",
+      "effect": "coolant_on"
+    },
+    {
+      "code": "M9",
+      "text": "Kühlmittel aus",
+      "effect": "coolant_off"
+    },
+    {
+      "code": "M20",
+      "text": "Futter Gegenspindel zu",
+      "effect": "clamp"
+    },
+    {
+      "code": "M21",
+      "text": "Futter Gegenspindel auf (vermutet)",
+      "effect": "unclamp"
+    },
+    {
+      "code": "M25",
+      "text": "C-Achse Hauptspindel ein",
+      "effect": "c_axis_on"
+    },
+    {
+      "code": "M26",
+      "text": "C-Achse Hauptspindel aus",
+      "effect": "c_axis_off"
+    },
+    {
+      "code": "M30",
+      "text": "Programmende mit Rücksprung",
+      "effect": "program_end"
+    },
+    {
+      "code": "M50",
+      "text": "C-Achse Gegenspindel ein",
+      "effect": "c_axis_on"
+    },
+    {
+      "code": "M51",
+      "text": "C-Achse Gegenspindel aus",
+      "effect": "c_axis_off"
+    },
+    {
+      "code": "M66",
+      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
+      "effect": "info"
+    },
+    {
+      "code": "M67",
+      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
+      "effect": "info"
+    },
+    {
+      "code": "M70",
+      "text": "Bremse Gegenspindel ein",
+      "effect": "clamp"
+    },
+    {
+      "code": "M71",
+      "text": "Bremse Gegenspindel aus",
+      "effect": "unclamp"
+    },
+    {
+      "code": "M78",
+      "text": "Bremse Hauptspindel ein",
+      "effect": "clamp"
+    },
+    {
+      "code": "M79",
+      "text": "Bremse Hauptspindel aus",
+      "effect": "unclamp"
+    },
+    {
+      "code": "M80",
+      "text": "B-Achse klemmen (vermutet)",
+      "effect": "clamp"
+    },
+    {
+      "code": "M81",
+      "text": "B-Achse lösen (vermutet)",
+      "effect": "unclamp"
+    },
+    {
+      "code": "M98",
+      "text": "Unterprogrammaufruf (P…)",
+      "effect": "subprogram"
+    },
+    {
+      "code": "M99",
+      "text": "Unterprogrammende",
+      "effect": "subprogram_end"
+    },
+    {
+      "code": "M103",
+      "text": "Gegenspindel ein (Drehrichtung laut Handbuch prüfen)",
+      "effect": "spindle_cw"
+    },
+    {
+      "code": "M104",
+      "text": "Gegenspindel ein, Gegenrichtung zu M103 (laut Handbuch prüfen)",
+      "effect": "spindle_ccw"
+    },
+    {
+      "code": "M105",
+      "text": "Gegenspindel Halt",
+      "effect": "spindle_stop"
+    },
+    {
+      "code": "M108",
+      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
+      "effect": "info"
+    },
+    {
+      "code": "M109",
+      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
+      "effect": "info"
+    },
+    {
+      "code": "M118",
+      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
+      "effect": "info"
+    },
+    {
+      "code": "M119",
+      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
+      "effect": "info"
+    },
+    {
+      "code": "M170",
+      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
+      "effect": "info"
+    },
+    {
+      "code": "M171",
+      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
+      "effect": "info"
+    },
+    {
+      "code": "M203",
+      "text": "Angetriebenes Werkzeug Rechtslauf",
+      "effect": "live_tool_cw"
+    },
+    {
+      "code": "M204",
+      "text": "Angetriebenes Werkzeug Linkslauf (vermutet)",
+      "effect": "live_tool_ccw"
+    },
+    {
+      "code": "M205",
+      "text": "Angetriebenes Werkzeug Halt",
+      "effect": "live_tool_stop"
+    },
+    {
+      "code": "M218",
+      "text": "Teileübergabe (OP13) – Bedeutung laut Handbuch eintragen",
+      "effect": "info"
+    },
+    {
+      "code": "M682",
+      "text": "Schwenkkopf/Werkzeug – Bedeutung laut Handbuch eintragen",
+      "effect": "info"
+    },
+    {
+      "code": "M683",
+      "text": "Schwenkkopf/Werkzeug – Bedeutung laut Handbuch eintragen",
+      "effect": "info"
+    }
+  ],
+  "features": {
+    "y_axis": true,
+    "c_axis": true,
+    "live_tools": true,
+    "sub_spindle": true,
+    "c_axis_sub": true,
+    "b_axis": true,
+    "sub_z_mirror": false,
+    "channels": 1
+  },
+  "tools": []
+}
