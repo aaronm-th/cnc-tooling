@@ -180,3 +180,11 @@ class SnippetApiTests(ApiTestCase):
         from .snippets import check_code, standard
         for s in standard():
             self.assertIsNone(check_code(s['code']), s['key'])
+
+    def test_bohrbild_migration_matches_standard(self):
+        """Die Migration setzt genau den Standardbaustein aus der JSON-Datei ein."""
+        import importlib
+        from .snippets import standard
+        mig = importlib.import_module('programs.migrations.0009_bohrbild_anzahl')
+        s = next(x for x in standard() if x['key'] == 'live_g83')
+        self.assertEqual({k: s[k] for k in mig.NEW}, mig.NEW)

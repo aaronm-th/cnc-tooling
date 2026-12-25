@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkSnippetCode, fillSnippet, formatValue, placeholders, snippetsFor, toolSuggestions } from './snippets.ts';
+import { checkSnippetCode, evaluate, fillSnippet, fillSnippetResult, formatNumber, formatValue, placeholders, snippetsFor, toolSuggestions } from './snippets.ts';
+import { SEG_FEED } from './types.ts';
+import { CODE_ADDONS, CODE_PRESETS, mergeCodes } from './machine.ts';
 import { interpret } from './interpreter.ts';
 import type { Snippet } from '../../types';
 
@@ -57,5 +59,52 @@ test('Standardbausteine laufen mit Vorgaben ohne Fehler durch die Simulation', (
     const tp = interpret(`${start}${fillSnippet(s.code, {})}\nM30`, opts);
     const errors = tp.diagnostics.filter((d) => d.severity === 'error');
     assert.deepEqual(errors.map((d) => d.message), [], s.key);
+  }
+});
+
+test('Rechnen {=…}: Bezeichnungen mit Leerzeichen, Punkt vor Strich, Klammern, Format', () => {
+  const v = new Map([['Anzahl Bohrungen', '5'], ['Anzahl', '99'], ['Startwinkel C', '10.'], ['R-Ebene (inkr.)', '-2.']]);
+  assert.equal(evaluate('Startwinkel C + i * 360 / Anzahl Bohrungen', v, 2), 154);
+  assert.equal(evaluate('(1 + 2) * -R-Ebene (inkr.)', v), 6);
+  assert.equal(evaluate('370 % 360', v), 10);
+  assert.equal(formatNumber(90), '90.');
+  assert.equal(formatNumber(360 / 7), '51.429');
+  assert.equal(formatNumber(-0.0001), '0.');
+  assert.throws(() => evaluate('Startwinkl C + 1', v), /nicht verständlich/);
+  assert.throws(() => evaluate('i * 2', v), /Wiederholung/);
+  assert.throws(() => evaluate('1 / (Anzahl - 99)', v), /durch 0/);
+});
+
+const BOHRBILD = STANDARD.find((s) => s.key === 'live_g83')!;
+
+test('Lochkreis: Anzahl Bohrungen gleichmäßig verteilt, Startwinkel', () => {
+  const cLines = (code: string) => code.split('\n').filter((l) => /^C/.test(l));
+  assert.deepEqual(cLines(fillSnippet(BOHRBILD.code, {})), ['C90.', 'C180.', 'C270.']);
+  assert.deepEqual(cLines(fillSnippet(BOHRBILD.code, { 'Anzahl Bohrungen': '3' })), ['C120.', 'C240.']);
+  assert.deepEqual(cLines(fillSnippet(BOHRBILD.code, { 'Anzahl Bohrungen': '5', 'Startwinkel C': '18' })), ['C90.', 'C162.', 'C234.', 'C306.']);
+  const one = fillSnippet(BOHRBILD.code, { 'Anzahl Bohrungen': '1' });
+  assert.equal(cLines(one).length, 0);
+  assert.match(one, /^\(1 BOHRUNGEN AUF LK D50\.\)\nG00 X50\. Z5\. C0\.\nG83 /);
+  assert.match(fillSnippetResult(BOHRBILD.code, { 'Anzahl Bohrungen': '2,5' }).error ?? '', /ganze Zahlen/);
+  assert.match(fillSnippetResult(BOHRBILD.code, { 'Anzahl Bohrungen': 'vier' }).error ?? '', /keine Zahl/);
+  assert.match(fillSnippetResult(BOHRBILD.code, { 'Anzahl Bohrungen': '0' }).error ?? '', /ganze Zahlen|durch 0/);
+  assert.equal(checkSnippetCode(BOHRBILD.code), null);
+  assert.match(checkSnippetCode('{*2}X{=i*} {*3}') ?? '', /nur eine Wiederholung/);
+  assert.match(checkSnippetCode('X{=Durchmesser / 2}') ?? '', /nicht verständlich/);
+});
+
+test('Lochkreis: Simulation bohrt jede Position', () => {
+  const codes = CODE_PRESETS.find((p) => p.id === 'fanuc_lathe')!.codes('A');
+  mergeCodes(codes, CODE_ADDONS.find((a) => a.id === 'live')!.codes);
+  const opts = { kind: 'lathe' as const, diameterMode: true, latheSystem: 'A' as const, decimalPointCheck: true, rapidRate: 10000, maxRpm: 4000, tools: [], codes };
+  for (const n of [3, 4, 6]) {
+    const tp = interpret(`M13 S1000\nM18\nG98\n${fillSnippet(BOHRBILD.code, { 'Anzahl Bohrungen': String(n) })}\nM30`, opts);
+    assert.deepEqual(tp.diagnostics.filter((d) => d.severity === 'error').map((d) => d.message), []);
+    // Bohrhübe: Vorschub bis Z-15
+    const bottoms: string[] = [];
+    for (let k = 0; k < tp.count; k++) {
+      if (tp.type[k] === SEG_FEED && Math.abs(tp.pts[k * 6 + 5] + 15) < 1e-3) bottoms.push(`${tp.pts[k * 6 + 3].toFixed(2)},${tp.pts[k * 6 + 4].toFixed(2)}`);
+    }
+    assert.equal(new Set(bottoms).size, n, bottoms.join(' '));
   }
 });

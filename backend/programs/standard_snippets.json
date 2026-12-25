@@ -113,9 +113,9 @@
   "key": "live_g83",
   "group": "live",
   "kind": "lathe",
-  "name": "Bohrbild stirnseitig G83 (4 × 90°)",
-  "code": "G00 X{Lochkreis Ø:50.} Z{Anfahren Z:5.} C0.\nG83 X{Lochkreis Ø:50.} C0. Z{Bohrtiefe Z:-15.} R{R-Ebene (inkr.):-2.} Q{Zustellung (µm):3000} F{Vorschub (mm/min):120.}\nC90.\nC180.\nC270.\nG80",
-  "description": "",
+  "name": "Bohrbild stirnseitig G83 (Lochkreis, n Bohrungen)",
+  "code": "({Anzahl Bohrungen:4} BOHRUNGEN AUF LK D{Lochkreis Ø:50.})\nG00 X{Lochkreis Ø:50.} Z{Anfahren Z:5.} C{Startwinkel C:0.}\nG83 X{Lochkreis Ø:50.} C{Startwinkel C:0.} Z{Bohrtiefe Z:-15.} R{R-Ebene (inkr.):-2.} Q{Zustellung (µm):3000} F{Vorschub (mm/min):120.}\n{*Anzahl Bohrungen - 1}C{=Startwinkel C + i * 360 / Anzahl Bohrungen}\nG80",
+  "description": "Gleichmäßig verteilte Bohrungen auf dem Lochkreis. G83 ist modal: Jeder folgende C-Satz bohrt mit denselben Z, R, Q und F, bis G80 den Zyklus aufhebt.",
   "needs_live": true,
   "position": 110
  },
