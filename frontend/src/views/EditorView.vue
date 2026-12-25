@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router';
 import {
   AlertTriangle, ArrowLeft, Braces, ChevronDown, CircleAlert, Code2, Copy, Download, FileImage, Info, ListOrdered, MonitorPlay,
-  PanelBottom, PanelRight, Printer, Puzzle, Save, Search, Settings2, SquarePlus, Target, X,
+  PanelBottom, PanelRight, Printer, Puzzle, Save, Search, Send, Settings2, SquarePlus, Target, X, HardDriveDownload,
 } from 'lucide-vue-next';
 import DrawingPane from '../components/DrawingPane.vue';
 import { apiService, errorMessage, isConflict } from '../services/api';
@@ -26,6 +26,8 @@ import Modal from '../components/Modal.vue';
 import ProfileSelect from '../components/ProfileSelect.vue';
 import ToolingEditor from '../components/ToolingEditor.vue';
 import PartMenu from '../components/PartMenu.vue';
+import SendToMachine from '../components/ftp/SendToMachine.vue';
+import FetchFromMachine from '../components/ftp/FetchFromMachine.vue';
 import { defaultPartSetup } from '../lib/step/placement';
 import { usePart } from '../lib/step/usePart';
 
@@ -168,6 +170,12 @@ async function save(force = false) {
     applyProgram(p);
     if (typed !== null) code.value = typed;
     comment.value = '';
+    // Code kam von der Maschine: im Übertragungsprotokoll vermerken (Version = die eben gespeicherte)
+    if (fetchedFrom.value && sentCode === fetchedFrom.value.code) {
+      const f = fetchedFrom.value;
+      fetchedFrom.value = null;
+      apiService.logFetch(props.id, { machine_id: f.machineId, path: f.path, profile_id: profileId }).catch(() => {});
+    }
     conflict.value = null;
     lastSaved.value = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
   } catch (e) {
@@ -281,6 +289,41 @@ function saveSelectionAsSnippet() {
 function onPick(line: number) {
   showPane('code');
   editor.value?.gotoLine(line);
+}
+
+// --- FTP: an die Maschine senden / von ihr holen
+const ftpDialog = ref<'' | 'send' | 'fetch'>('');
+const fetchedFrom = ref<null | { machineId: number; path: string; code: string }>(null);
+const canFtp = computed(() => !!machine.value?.ftp_enabled);
+const anyFtp = computed(() => session.machines.some((m) => m.ftp_enabled));
+/** wie im Backend (Program.filename): O-Nummer plus Dateiendung der Maschine */
+const machineFilename = computed(() => {
+  const ext = machine.value?.file_extension ?? '.nc';
+  const base = meta.number ? `O${meta.number}` : (meta.name || `programm_${props.id}`);
+  return base.replace(/[^\w.-]/g, '_') + ext;
+});
+async function openSend() {
+  menu.value = '';
+  if (dirty.value) {
+    if (!confirm('Gesendet wird der gespeicherte Stand. Jetzt speichern und dann senden?')) return;
+    await save();
+    if (dirty.value) return;
+  }
+  ftpDialog.value = 'send';
+}
+function openFetch() {
+  menu.value = '';
+  ftpDialog.value = 'fetch';
+}
+function takeFromMachine(text: string, path: string, machineId?: number) {
+  if (dirty.value && !confirm('Ungespeicherte Änderungen im Editor werden durch den Stand der Maschine ersetzt. Weiter?')) return;
+  const normalizedText = text.replace(/\r\n?/g, '\n');
+  code.value = normalizedText;
+  const m = session.machines.find((x) => x.id === (machineId ?? machine.value?.id));
+  comment.value = `Von ${m?.name ?? 'der Maschine'} geholt (${path})`.slice(0, 255);
+  if (m) fetchedFrom.value = { machineId: m.id, path, code: normalizedText };
+  ftpDialog.value = '';
+  showPane('code');
 }
 
 function loadRevision(text: string, version: number) {
@@ -491,6 +534,11 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
           <button class="menu-item" @click="printSheet(false)"><Printer class="h-4 w-4" /> Rüstblatt drucken</button>
           <button class="menu-item" @click="printSheet(true)"><Printer class="h-4 w-4" /> Rüstblatt + Programm drucken</button>
           <button class="menu-item" @click="duplicate"><Copy class="h-4 w-4" /> Als Kopie anlegen</button>
+          <template v-if="anyFtp">
+            <hr class="my-1 border-slate-100" />
+            <button v-if="canFtp" class="menu-item" @click="openSend"><Send class="h-4 w-4" /> An Maschine senden …</button>
+            <button class="menu-item" @click="openFetch"><HardDriveDownload class="h-4 w-4" /> Von Maschine holen …</button>
+          </template>
         </div>
       </div>
 
@@ -511,6 +559,9 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
         <span v-if="busy" class="text-[11px] text-slate-400">rechnet …</span>
         <span v-else-if="dirty" class="text-[11px] font-semibold text-amber-600">● ungespeichert</span>
         <span v-else-if="lastSaved" class="text-[11px] text-emerald-600">gespeichert {{ lastSaved }}</span>
+        <button v-if="canFtp" class="btn-secondary !py-1.5" title="Per FTP an die Maschine senden" @click="openSend">
+          <Send class="h-4 w-4" /> <span class="hidden lg:inline">An Maschine</span>
+        </button>
         <button class="btn-secondary !py-1.5" @click="download" title="Als Datei für die Maschine herunterladen">
           <Download class="h-4 w-4" /> <span class="hidden lg:inline">Datei</span>
         </button>
@@ -690,6 +741,14 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
     </div>
     <div v-if="resizing" class="fixed inset-0 z-50" :class="resizing === 'x' ? 'cursor-col-resize' : 'cursor-row-resize'"></div>
 
+    <SendToMachine
+      v-if="ftpDialog === 'send' && machine && program" :program-id="id" :version="program.version" :code="program.code" :machine="machine"
+      :default-name="machineFilename" @close="ftpDialog = ''" @take="(c, p) => takeFromMachine(c, p)"
+    />
+    <FetchFromMachine
+      v-if="ftpDialog === 'fetch'" :machine-id="machine?.id" :current="code" :current-label="dirty ? 'im Editor' : `Version ${program?.version}`"
+      :hint="machineFilename" @close="ftpDialog = ''" @take="(c, p, mid) => takeFromMachine(c, p, mid)"
+    />
     <SnippetInsert
       v-if="inserting" :snippet="inserting" :tooling="meta.tooling ?? []" :lathe="kind === 'lathe'" :codes="machine?.codes ?? []"
       @insert="insertSnippet" @close="inserting = null"

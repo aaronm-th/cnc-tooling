@@ -1,0 +1,3 @@
+-r requirements.txt
+# nur für die Tests der FTP-Übertragung (ohne werden sie übersprungen)
+pyftpdlib

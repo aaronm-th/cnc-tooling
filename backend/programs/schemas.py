@@ -225,3 +225,42 @@ class SnippetOut(Schema):
     @staticmethod
     def resolve_machine_ids(obj) -> List[int]:
         return sorted(m.id for m in obj.machines.all())
+
+
+class SendIn(Schema):
+    # leer = Maschine des Programms
+    machine_id: Optional[int] = None
+    directory: str = Field('', max_length=300)
+    filename: str = Field(..., min_length=1, max_length=200)
+    overwrite: bool = False
+    profile_id: Optional[int] = None
+
+
+class SendCheckOut(Schema):
+    path: str
+    exists: bool
+    size: int = 0
+    modified: Optional[str] = None
+    # Datei an der Maschine entspricht dem aktuellen Stand / einer früheren Version
+    identical: bool = False
+    version_match: Optional[int] = None
+    # Code an der Maschine, wenn er abweicht (zum Vergleichen / Übernehmen)
+    machine_code: Optional[str] = None
+
+
+class TransferOut(Schema):
+    id: int
+    direction: str
+    machine_id: Optional[int]
+    machine_name: str
+    path: str
+    version: Optional[int]
+    size: int
+    by: Optional[ProfileRef]
+    at: datetime
+
+
+class FetchLogIn(Schema):
+    machine_id: int
+    path: str = Field(..., max_length=400)
+    profile_id: Optional[int] = None

@@ -153,3 +153,26 @@ class Tool(models.Model):
 
     def __str__(self):
         return f'T{self.number:02d} {self.name}'
+
+
+class MachineFtp(models.Model):
+    """FTP-Zugang zur Steuerung – bewusst getrennt von der Maschine, damit das Kennwort nie in einer Maschinen-Datei landet."""
+
+    machine = models.OneToOneField(Machine, on_delete=models.CASCADE, primary_key=True, related_name='ftp')
+    enabled = models.BooleanField('FTP aktiv', default=False)
+    host = models.CharField('Adresse', max_length=200, blank=True, help_text='IP-Adresse oder Name der Steuerung')
+    port = models.PositiveIntegerField(default=21)
+    username = models.CharField('Benutzer', max_length=100, blank=True)
+    # FTP überträgt das Kennwort ohnehin im Klartext; gespeichert wird es, damit die App sich anmelden kann
+    password = models.CharField('Kennwort', max_length=200, blank=True)
+    directory = models.CharField('Programmordner', max_length=300, blank=True, help_text='leer = Ordner nach der Anmeldung')
+    passive = models.BooleanField('Passiver Modus', default=True)
+    timeout = models.PositiveIntegerField('Zeitlimit (s)', default=10)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'FTP-Zugang'
+        verbose_name_plural = 'FTP-Zugänge'
+
+    def __str__(self):
+        return f'{self.machine.name}: {self.username}@{self.host}'

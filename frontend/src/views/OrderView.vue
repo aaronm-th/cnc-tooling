@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import {
   ArrowDown, ArrowLeft, ArrowUp, Box, ChevronRight, ClipboardList, Copy, Download, FileCode2, FileSpreadsheet, FileText, FileUp,
-  FolderOpen, LayoutGrid, PanelRightOpen, Plus, Printer, Repeat2, Ruler, Save, Trash2, Upload, Wrench,
+  FolderOpen, HardDriveDownload, LayoutGrid, PanelRightOpen, Plus, Printer, Repeat2, Ruler, Save, Trash2, Upload, Wrench,
 } from 'lucide-vue-next';
 import { apiService, errorMessage } from '../services/api';
 import { loadMachines, loadMaterials, session, askProfile } from '../stores/session';
@@ -20,6 +20,7 @@ import NewProgramDialog from '../components/NewProgramDialog.vue';
 import ProfileBadge from '../components/ProfileBadge.vue';
 import AttachmentList from '../components/order/AttachmentList.vue';
 import MeasurePrograms from '../components/order/MeasurePrograms.vue';
+import FetchFromMachine from '../components/ftp/FetchFromMachine.vue';
 import SetupSheet from '../components/SetupSheet.vue';
 import { interpretOptions } from '../lib/gcode/options';
 import type { Toolpath } from '../lib/gcode/types';
@@ -93,7 +94,7 @@ const fileInput = ref<HTMLInputElement | null>(null);
 /** Art für den nächsten Upload über den Knopf einer Kachel (undefined = aus der Dateiendung raten) */
 const uploadKind = ref<AttachmentKind | undefined>(undefined);
 const ncInput = ref<HTMLInputElement | null>(null);
-const newProgram = ref<null | { kind: ProgramKind; code?: string; number?: string; name?: string }>(null);
+const newProgram = ref<null | { kind: ProgramKind; code?: string; number?: string; name?: string; machineId?: number; fetchedPath?: string }>(null);
 const selectedDrawing = ref<number | null>(null);
 const selectedModel = ref<number | null>(null);
 
@@ -308,7 +309,12 @@ function openProgram(p: { id: number; kind: ProgramKind }) {
 }
 
 function onProgramCreated(p: Program) {
+  const from = newProgram.value;
   newProgram.value = null;
+  // von der Maschine geholt: im Übertragungsprotokoll des neuen Programms vermerken
+  if (from?.machineId && from.fetchedPath) {
+    apiService.logFetch(p.id, { machine_id: from.machineId, path: from.fetchedPath, profile_id: p.created_by?.id ?? null }).catch(() => {});
+  }
   openProgram(p);
 }
 
@@ -346,6 +352,16 @@ async function move(index: number, dir: -1 | 1) {
     alert(errorMessage(e));
     load();
   }
+}
+
+// --- Programm von einer Maschine (FTP) holen
+const fetching = ref(false);
+const anyFtp = computed(() => session.machines.some((m) => m.ftp_enabled));
+function takeFromMachine(code: string, path: string, machineId: number, name: string) {
+  fetching.value = false;
+  const text = code.replace(/\r\n?/g, '\n');
+  const info = guessProgramInfo(text, name);
+  newProgram.value = { kind: 'nc', code: text, number: info.number, name: info.name, machineId, fetchedPath: path };
 }
 
 async function importNc(file: File) {
@@ -645,6 +661,9 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
               <input ref="ncInput" type="file" class="hidden" accept=".nc,.txt,.cnc,.tap,.mpf,.spf,.h,.iso,.ngc,.gcode,.anc,.min,.prg,.eia,*" @change="($event.target as HTMLInputElement).files?.[0] && importNc(($event.target as HTMLInputElement).files![0]); ($event.target as HTMLInputElement).value = ''" />
               <button class="btn-ghost !py-1.5 !text-xs" title="NC-Datei vom Rechner/USB-Stick übernehmen" @click="ncInput?.click()"><FileUp class="h-4 w-4" /> Importieren</button>
               <button class="btn-secondary !py-1.5 !text-xs" @click="newProgram = { kind: 'mazatrol' }"><FileSpreadsheet class="h-4 w-4 text-violet-600" /> Mazatrol-Blatt</button>
+              <button v-if="anyFtp" class="btn-secondary !py-1.5 !text-xs" title="NC-Programm per FTP von einer Maschine holen" @click="fetching = true">
+                <HardDriveDownload class="h-4 w-4" /> Von Maschine
+              </button>
               <button class="btn-primary !py-1.5 !text-xs" @click="newProgram = { kind: 'nc' }"><Plus class="h-4 w-4" /> NC-Programm</button>
             </div>
             <table v-if="order.programs.length" class="w-full text-sm">
@@ -783,9 +802,10 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
       <span class="text-sm font-normal mt-1">Zeichnungen, Modelle, Fotos → Anhänge · NC-Dateien → Programm importieren</span>
     </div>
 
+    <FetchFromMachine v-if="fetching" @close="fetching = false" @take="takeFromMachine" />
     <NewProgramDialog
       v-if="newProgram" :order="order" :initial-kind="newProgram.kind" :initial-code="newProgram.code"
-      :initial-number="newProgram.number" :initial-name="newProgram.name"
+      :initial-number="newProgram.number" :initial-name="newProgram.name" :initial-machine-id="newProgram.machineId"
       @close="newProgram = null" @created="onProgramCreated"
     />
   </div>

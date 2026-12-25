@@ -96,6 +96,12 @@ const featureList = computed(() => {
           Die Prüfung warnt bei nicht belegten Plätzen und bei angetriebenen Werkzeugen ohne angetriebenen Halter; Art und Ø steuern die Abtragsdarstellung (bei Stechwerkzeugen gilt das Feld als Schneidenbreite, Bezugspunkt ist die teileseitige Ecke, die Schneide reicht also Richtung Futter).</li>
         <li><b>Verfahrwege prüfen:</b> Simulation abspielen oder Satz für Satz durchgehen; ein Klick auf eine Bahn springt zur Zeile im Code.</li>
         <li><b>Freigeben &amp; übertragen:</b> Status auf „Freigegeben“ setzen, Datei herunterladen (USB-Stick/Netzlaufwerk) und Rüstblatt drucken – im Programm über „Mehr“ oder im Auftrag unter „Rüstpläne“ für einzelne oder alle Programme auf einmal (je Programm eine Seite); dort lässt sich auch die Werkzeugliste gesamt drucken.</li>
+        <li><b>Per FTP an die Maschine:</b> Einmal unter <RouterLink to="/maschinen" class="text-sky-700 hover:underline">Maschinen</RouterLink> → „FTP zur Steuerung“
+          Adresse, Benutzer und Kennwort eintragen, „Verbindung testen“, mit „Wählen“ den Programmordner aussuchen, „Aktiv“ anhaken und speichern.
+          Danach gibt es im Editor „An Maschine“: Die App zeigt vorher, ob die Datei an der Maschine neu ist, genau so schon dort liegt oder
+          einer älteren Version entspricht. Passt sie zu keiner Version, wurde sie wahrscheinlich an der Steuerung geändert – dann erst die
+          Unterschiede ansehen und den Stand der Maschine bei Bedarf in den Editor holen und speichern, bevor man überschreibt.
+          „Von Maschine holen“ gibt es im Editor unter „Mehr“ und im Auftrag bei den CNC-Programmen.</li>
         <li><b>Wiederholauftrag:</b> Kommt das Teil wieder, im alten Auftrag auf „Wiederholauftrag“ klicken – Programme mit Rüstplan, Zeichnungen und Messprogramme (mit Unterlagen) werden übernommen.</li>
       </ol>
     </section>

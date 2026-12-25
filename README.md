@@ -74,6 +74,12 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
   sichtbar), Rückseitenbearbeitung in eigener Ansicht – Achsbuchstaben und Codes kommen aus der Maschinendefinition
 - **Austausch mit der Maschine**: NC-Dateien importieren (auch per Drag & Drop, Latin-1 wird erkannt) und für USB-Stick/Netzlaufwerk
   herunterladen (richtige Endung und Zeilenenden)
+- **FTP zur Steuerung**: je Maschine Adresse, Anmeldung und Programmordner hinterlegen (Maschinen → „FTP zur Steuerung“, mit
+  Verbindungstest und Ordnerwahl). Im Editor „An Maschine“ sendet den gespeicherten Stand; vorher prüft die App, ob dort schon
+  eine Datei liegt und ob sie einer Version entspricht – wurde sie an der Steuerung geändert, warnt sie, zeigt die Unterschiede
+  und holt den Maschinenstand auf Wunsch in den Editor. „Von Maschine holen“ (Editor: „Mehr“, Auftrag: „Von Maschine“) lädt
+  Programme von der Steuerung. Jede Übertragung wird mit Version, Datei und Zeit protokolliert. Die Verbindung baut der
+  Backend-Container auf (passiver Modus); die Zugangsdaten stehen in der Datenbank, nicht in der Maschinen-Datei.
 - **Rüstblatt drucken** (Programm mit Version, Auftrag, Rüstplan mit Abhakkästchen, Rohteil, Laufzeit, Notizen, optional mit Programmlisting) – im Editor oder für alle Programme auf einmal aus der Kachel „Rüstpläne“ im Auftrag
 - **Quick Model Viewer**: 3D-Modell ohne Auftrag öffnen, messen und wiegen (Kachel auf der Startseite, die Datei bleibt im Browser)
 - Nutzer (Profile) ohne Passwort: werden im Django-Admin unter „Profile“ angelegt und beim Anlegen/Importieren als **Ersteller**,
@@ -164,7 +170,7 @@ HTTPS über Tailscale: [`00_documentation/HTTPS_TAILSCALE.md`](00_documentation/
 ```bash
 docker compose up --build
 # Frontend: http://localhost:8141  ·  API-Doku: http://localhost:8142/api/docs
-docker compose exec backend python manage.py test
+docker compose exec backend python manage.py test   # FTP-Tests brauchen pyftpdlib (requirements-dev.txt), sonst übersprungen
 cd frontend && npm test     # G-Code-Interpreter, Textwerkzeuge, Diff, Mazatrol (Node >= 22)
 ```
 

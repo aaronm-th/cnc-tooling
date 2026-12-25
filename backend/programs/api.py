@@ -8,13 +8,15 @@ from django.utils import timezone
 from ninja import Router
 from ninja.errors import HttpError
 
+from machines import ftp as ftp_service
+from machines.api import ftp_call, usable_ftp
 from machines.models import Machine, Tool
 from orders.models import Attachment, Order
 from profiles.models import Profile
 
 from . import service
-from .models import Program, Revision
-from .schemas import (DuplicateIn, ProgramCreateIn, ProgramOut, ProgramUpdateIn, RevisionOut,
+from .models import Program, Revision, Transfer
+from .schemas import (DuplicateIn, FetchLogIn, SendCheckOut, SendIn, TransferOut, ProgramCreateIn, ProgramOut, ProgramUpdateIn, RevisionOut,
                       RevisionSummaryOut, ToolingSourceOut)
 
 router = Router(tags=["Programme"])
@@ -227,6 +229,69 @@ def download_program(request, program_id: int):
                             content_type='application/octet-stream')
     response['Content-Disposition'] = f'attachment; filename="{program.filename()}"'
     return response
+
+
+# --- An die Maschine senden / von ihr holen (FTP) ---
+
+def _normalized(text: str) -> str:
+    """Zum Vergleichen: Zeilenenden, Leerzeichen am Zeilenende und Leerzeilen am Ende spielen keine Rolle."""
+    lines = [l.rstrip() for l in text.replace('\r\n', '\n').replace('\r', '\n').split('\n')]
+    while lines and not lines[-1]:
+        lines.pop()
+    return '\n'.join(lines)
+
+
+def _send_target(program_id: int, data: SendIn):
+    program = get_object_or_404(Program.objects.select_related('machine'), id=program_id)
+    if program.kind == Program.MAZATROL:
+        raise HttpError(400, 'Ein Mazatrol-Einrichteblatt wird gedruckt, nicht übertragen.')
+    machine_id = data.machine_id or program.machine_id
+    if not machine_id:
+        raise HttpError(400, 'Das Programm ist keiner Maschine zugeordnet.')
+    return program, usable_ftp(machine_id)
+
+
+@router.post("/{int:program_id}/send/check/", response=SendCheckOut)
+def check_send(request, program_id: int, data: SendIn):
+    """Vor dem Senden: Gibt es die Datei an der Maschine schon, und ist sie gleich dem aktuellen Stand?"""
+    program, cfg = _send_target(program_id, data)
+    path, info, raw = ftp_call(ftp_service.stat, cfg, data.directory, data.filename)
+    out = {'path': path, 'exists': info is not None}
+    if info is None:
+        return out
+    out.update(size=info['size'] or (len(raw) if raw is not None else 0), modified=info['modified'])
+    if raw is not None:
+        there = _normalized(ftp_service.decode(raw))
+        out['identical'] = there == _normalized(program.code)
+        if not out['identical']:
+            match = next((r.version for r in program.revisions.only('version', 'code') if _normalized(r.code) == there), None)
+            out['version_match'] = match
+            out['machine_code'] = there
+    return out
+
+
+@router.post("/{int:program_id}/send/", response=TransferOut)
+def send_program(request, program_id: int, data: SendIn):
+    program, cfg = _send_target(program_id, data)
+    payload = service.export_text(program).encode('ascii', errors='replace')
+    path, _ = ftp_call(ftp_service.upload, cfg, data.directory, data.filename, payload, data.overwrite)
+    return Transfer.objects.create(program=program, machine=cfg.machine, machine_name=cfg.machine.name, direction=Transfer.SEND,
+                                   path=path[:400], version=program.version, size=len(payload), by=_profile(data.profile_id))
+
+
+@router.post("/{int:program_id}/fetch-log/", response=TransferOut)
+def log_fetch(request, program_id: int, data: FetchLogIn):
+    """Vermerken, dass Code von der Maschine in dieses Programm übernommen wurde (Version = die danach gespeicherte)."""
+    program = get_object_or_404(Program, id=program_id)
+    machine = get_object_or_404(Machine, id=data.machine_id)
+    return Transfer.objects.create(program=program, machine=machine, machine_name=machine.name, direction=Transfer.FETCH,
+                                   path=data.path, version=program.version, by=_profile(data.profile_id))
+
+
+@router.get("/{int:program_id}/transfers/", response=List[TransferOut])
+def list_transfers(request, program_id: int):
+    get_object_or_404(Program, id=program_id)
+    return Transfer.objects.filter(program_id=program_id).select_related('by')[:50]
 
 
 @router.get("/{int:program_id}/revisions/", response=List[RevisionSummaryOut])

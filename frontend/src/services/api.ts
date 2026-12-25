@@ -1,7 +1,7 @@
 import axios from 'axios';
 import type { Sheet } from '../lib/mazatrol';
 import type {
-  Attachment, AttachmentKind, CatalogTool, CatalogToolData, Material, MaterialData, MeasureProgram, Snippet, SnippetData, ToolingSource, Machine, MachineData, Order, OrderData, OrderStatus, OrderSummary, Profile, Program,
+  Attachment, AttachmentKind, CatalogTool, CatalogToolData, FtpListing, FtpSettings, FtpSettingsData, SendCheck, Transfer, Material, MaterialData, MeasureProgram, Snippet, SnippetData, ToolingSource, Machine, MachineData, Order, OrderData, OrderStatus, OrderSummary, Profile, Program,
   ProgramKind, ProgramMeta, Revision, RevisionSummary, Tool, ToolData,
 } from '../types';
 
@@ -258,6 +258,41 @@ export const apiService = {
   async deleteProgram(id: number): Promise<void> {
     await api.delete(`/programs/${id}/`);
   },
+  // --- FTP zur Steuerung ---
+  async getFtp(machineId: number): Promise<FtpSettings> {
+    return (await api.get(`/machines/${machineId}/ftp/`)).data;
+  },
+  async saveFtp(machineId: number, data: FtpSettingsData): Promise<FtpSettings> {
+    return (await api.put(`/machines/${machineId}/ftp/`, data)).data;
+  },
+  async testFtp(machineId: number, data: FtpSettingsData): Promise<{ ok: boolean; message: string; path: string; entries: number }> {
+    return (await api.post(`/machines/${machineId}/ftp/test/`, data)).data;
+  },
+  /** Ordner an der Steuerung; mit data = Angaben aus dem (noch nicht gespeicherten) Formular */
+  async listFtp(machineId: number, path = '', data?: FtpSettingsData): Promise<FtpListing> {
+    const params = { path };
+    return data
+      ? (await api.post(`/machines/${machineId}/ftp/browse/`, data, { params })).data
+      : (await api.get(`/machines/${machineId}/ftp/list/`, { params })).data;
+  },
+  async fetchFtpFile(machineId: number, path: string): Promise<{ path: string; name: string; size: number; code: string }> {
+    return (await api.get(`/machines/${machineId}/ftp/file/`, { params: { path } })).data;
+  },
+  async checkSend(programId: number, data: { machine_id?: number | null; directory: string; filename: string }): Promise<SendCheck> {
+    return (await api.post(`/programs/${programId}/send/check/`, data)).data;
+  },
+  async sendProgram(
+    programId: number, data: { machine_id?: number | null; directory: string; filename: string; overwrite: boolean; profile_id: number | null },
+  ): Promise<Transfer> {
+    return (await api.post(`/programs/${programId}/send/`, data)).data;
+  },
+  async logFetch(programId: number, data: { machine_id: number; path: string; profile_id: number | null }): Promise<Transfer> {
+    return (await api.post(`/programs/${programId}/fetch-log/`, data)).data;
+  },
+  async getTransfers(programId: number): Promise<Transfer[]> {
+    return (await api.get(`/programs/${programId}/transfers/`)).data;
+  },
+
   downloadUrl(id: number): string {
     return `/api/programs/${id}/download/`;
   },

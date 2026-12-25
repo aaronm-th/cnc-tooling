@@ -114,4 +114,63 @@ class MachineOut(MachineIn):
     id: int
     tools: list[ToolOut]
     program_count: int = 0
+    # FTP eingerichtet und eingeschaltet (die Zugangsdaten selbst gibt es nur über /ftp/)
+    ftp_enabled: bool = False
+
+    @staticmethod
+    def resolve_ftp_enabled(obj):
+        try:
+            ftp = obj.ftp
+        except Exception:  # noch kein FTP-Zugang angelegt
+            return False
+        return bool(ftp.enabled and ftp.host)
     updated_at: datetime
+
+
+class FtpIn(Schema):
+    enabled: bool = False
+    host: str = Field('', max_length=200)
+    port: int = Field(21, ge=1, le=65535)
+    username: str = Field('', max_length=100)
+    # None = gespeichertes Kennwort behalten
+    password: Optional[str] = Field(None, max_length=200)
+    directory: str = Field('', max_length=300)
+    passive: bool = True
+    timeout: int = Field(10, ge=1, le=30)
+
+
+class FtpOut(Schema):
+    enabled: bool
+    host: str
+    port: int
+    username: str
+    has_password: bool
+    directory: str
+    passive: bool
+    timeout: int
+
+
+class FtpEntry(Schema):
+    name: str
+    is_dir: bool
+    size: int = 0
+    modified: Optional[str] = None
+
+
+class FtpListing(Schema):
+    path: str
+    entries: List[FtpEntry]
+
+
+class FtpTestOut(Schema):
+    ok: bool
+    message: str
+    path: str = ''
+    entries: int = 0
+
+
+class FtpFileOut(Schema):
+    path: str
+    name: str
+    size: int
+    code: str
