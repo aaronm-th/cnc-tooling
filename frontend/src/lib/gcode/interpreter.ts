@@ -242,6 +242,12 @@ export class Interpreter {
     return e && e !== 'builtin' && e !== 'info' ? e : DEFAULT_G_EFFECTS[g];
   }
 
+  /** Wechselpunkt in Programmkoordinaten: an der ungespiegelten Gegenspindel liegt er auf der -Z-Seite des Programms,
+   *  damit er nach dem Umdrehen von Z wieder vor dem Teil liegt (sonst fährt G28 W0 quer durch das Teil) */
+  private homeProg(): Vec {
+    return this.sub && this.opt.subMirror === false ? [this.home[0], this.home[1], -this.home[2]] : [...this.home] as Vec;
+  }
+
   /** Programmkoordinate (+ C-Winkel) -> Werkstückkoordinate; Gegenspindel ohne Spiegelung: Z umdrehen */
   private work(p: Vec, c: number): Vec {
     const w = this.workRaw(p, c);
@@ -298,7 +304,7 @@ export class Interpreter {
     [this.c, this.cOther] = [this.cOther, this.c];
     this.cTo = this.c;
     this.sub = sub;
-    this.pos = [...this.home] as Vec;
+    this.pos = this.homeProg();
     if (sub) {
       this.hasSub = true;
       if (this.subPartLength === null && this.lastCutZ !== null && this.lastCutZ < -0.5) this.subPartLength = -this.lastCutZ;
@@ -1051,7 +1057,7 @@ export class Interpreter {
       const t: Vec = [...this.pos] as Vec;
       if (b.has('X') || b.has('U')) t[0] = this.home[0];
       if (b.has('Y') || b.has('V')) t[1] = this.home[1];
-      if (b.has('Z') || b.has('W')) t[2] = this.home[2];
+      if (b.has('Z') || b.has('W')) t[2] = this.homeProg()[2];
       this.moveTo(t, true);
       return undefined;
     }
@@ -1059,7 +1065,7 @@ export class Interpreter {
       const t: Vec = [...this.pos] as Vec;
       if (b.has('X')) t[0] = this.home[0];
       if (b.has('Y')) t[1] = this.home[1];
-      if (b.has('Z')) t[2] = this.home[2];
+      if (b.has('Z')) t[2] = this.homeProg()[2];
       this.moveTo(t, true);
       return undefined;
     }
