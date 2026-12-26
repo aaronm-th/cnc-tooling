@@ -32,13 +32,12 @@ const featureList = computed(() => {
   const f = machine.value?.features;
   if (!f) return [];
   const out: string[] = [];
-  if (f.y_axis) out.push('Y-Achse');
+  if (machine.value?.axes.some((a) => a.letter.toUpperCase() === 'Y')) out.push('Y-Achse');
   if (f.c_axis) out.push('C-Achse');
   if (f.live_tools) out.push('Angetriebene Werkzeuge');
   if (f.sub_spindle) out.push('Gegenspindel');
   if (f.c_axis_sub) out.push('Gegenspindel als C-Achse');
   if (f.b_axis) out.push('Schwenkkopf / 5 Achsen');
-  if ((f.channels ?? 1) > 1) out.push(`${f.channels} Kanäle`);
   return out;
 });
 </script>

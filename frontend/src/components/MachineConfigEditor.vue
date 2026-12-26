@@ -25,7 +25,7 @@ function applyAxisPreset(id: string) {
   if (!p) return;
   if (f.axes.length && !confirm(`Achsen durch „${p.label}“ ersetzen?`)) return;
   f.axes.splice(0, f.axes.length, ...p.axes.map((a) => ({ ...a })));
-  f.features = { ...emptyFeatures(), channels: f.features.channels ?? 1, ...p.features };
+  f.features = { ...emptyFeatures(), ...p.features };
 }
 
 function addAxis() {
@@ -55,8 +55,7 @@ function setLimit(i: number, key: 'min' | 'max', v: string) {
   f.axes[i][key] = n === null || Number.isNaN(n) ? null : n;
 }
 
-const FEATURES: { key: 'y_axis' | 'c_axis' | 'live_tools' | 'sub_spindle' | 'c_axis_sub' | 'b_axis'; label: string; lathe?: boolean }[] = [
-  { key: 'y_axis', label: 'Y-Achse' },
+const FEATURES: { key: 'c_axis' | 'live_tools' | 'sub_spindle' | 'c_axis_sub' | 'b_axis'; label: string; lathe?: boolean }[] = [
   { key: 'c_axis', label: 'C-Achse (Hauptspindel als Rundachse)', lathe: true },
   { key: 'live_tools', label: 'Angetriebene Werkzeuge', lathe: true },
   { key: 'sub_spindle', label: 'Gegenspindel', lathe: true },
@@ -185,10 +184,6 @@ const codeProblems = computed(() => {
           title="Ältere Steuerungen wechseln schon mit T1 ein, ohne M6. Ohne Haken erkennt die Simulation das an Programmen ganz ohne M6 selbst."
         >
           <input v-model="f.features.tool_change_on_t" type="checkbox" class="h-4 w-4 accent-sky-600" /> Werkzeugwechsel direkt mit T (ohne M6)
-        </label>
-        <label class="flex items-center gap-2">
-          Kanäle / Revolver
-          <select v-model.number="f.features.channels" class="input !w-16 !py-0.5"><option v-for="n in 4" :key="n" :value="n">{{ n }}</option></select>
         </label>
       </div>
       <p class="text-[11px] text-slate-500 mt-1.5">

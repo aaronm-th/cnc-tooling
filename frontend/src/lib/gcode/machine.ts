@@ -48,7 +48,6 @@ export interface MachineAxis {
 }
 
 export interface MachineFeatures {
-  y_axis?: boolean;
   c_axis?: boolean;
   live_tools?: boolean;
   sub_spindle?: boolean;
@@ -56,8 +55,6 @@ export interface MachineFeatures {
   b_axis?: boolean;
   /** Gegenspindel: Z wird gespiegelt programmiert (Z- zum Futter hin, wie auf der Hauptspindel) */
   sub_z_mirror?: boolean;
-  /** Anzahl Kanäle/Revolver (Fanuc: Pfade) */
-  channels?: number;
   /** Fräsen: T wechselt das Werkzeug direkt ein (ältere Steuerungen ohne M6) */
   tool_change_on_t?: boolean;
 }
@@ -277,7 +274,7 @@ export const AXIS_PRESETS: AxisPreset[] = [
   {
     id: 'lyc', label: 'Drehen mit Y- und C-Achse', kind: 'lathe',
     axes: [ax('X', 'Querachse (Durchmesser)', 'x'), ax('Y', 'Y-Achse', 'y'), ax('Z', 'Längsachse', 'z'), ax('C', 'Hauptspindel als Rundachse', 'c_main')],
-    features: { y_axis: true, c_axis: true, live_tools: true },
+    features: { c_axis: true, live_tools: true },
   },
   {
     id: 'lsub', label: 'Drehen mit Gegenspindel', kind: 'lathe',
@@ -294,7 +291,7 @@ export const AXIS_PRESETS: AxisPreset[] = [
       ax('B', 'Schwenkachse Fräskopf', 'b', -30, 210), ax('C', 'Haupt-/Gegenspindel als Rundachse', 'c_main'),
       ax('W', 'Gegenspindel längs', 'sub_travel'),
     ],
-    features: { y_axis: true, c_axis: true, live_tools: true, sub_spindle: true, c_axis_sub: true, b_axis: true },
+    features: { c_axis: true, live_tools: true, sub_spindle: true, c_axis_sub: true, b_axis: true },
   },
   { id: 'm3', label: 'Fräsen, 3 Achsen', kind: 'mill', axes: [ax('X', 'X-Achse', 'x'), ax('Y', 'Y-Achse', 'y'), ax('Z', 'Z-Achse', 'z')], features: {} },
   {
@@ -309,7 +306,7 @@ export const AXIS_PRESETS: AxisPreset[] = [
 ];
 
 export function emptyFeatures(): Required<MachineFeatures> {
-  return { y_axis: false, c_axis: false, live_tools: false, sub_spindle: false, c_axis_sub: false, b_axis: false, sub_z_mirror: true, channels: 1, tool_change_on_t: false };
+  return { c_axis: false, live_tools: false, sub_spindle: false, c_axis_sub: false, b_axis: false, sub_z_mirror: true, tool_change_on_t: false };
 }
 
 /** Fügt Codes hinzu, ohne vorhandene Einträge zu überschreiben. Rückgabe: Anzahl neu */

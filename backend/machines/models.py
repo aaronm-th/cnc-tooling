@@ -68,7 +68,7 @@ class Machine(models.Model):
     # Erweiterte Konfiguration (leer = eingebaute Fanuc/ISO-Standards, keine maschinenspezifische Prüfung)
     # axes:     [{letter, name, role, min, max}]
     # codes:    [{code, text, effect, spindle}]  (spindle: main/sub/None)
-    # features: {y_axis, c_axis, live_tools, sub_spindle, c_axis_sub, b_axis, channels}
+    # features: {c_axis, live_tools, sub_spindle, c_axis_sub, b_axis, sub_z_mirror, tool_change_on_t}
     axes = models.JSONField('Achsen', default=list, blank=True)
     codes = models.JSONField('G-/M-Codes', default=list, blank=True)
     features = models.JSONField('Ausstattung', default=dict, blank=True)

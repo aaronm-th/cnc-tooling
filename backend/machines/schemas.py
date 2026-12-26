@@ -80,14 +80,12 @@ class CodeDef(Schema):
 
 
 class Features(Schema):
-    y_axis: bool = False
     c_axis: bool = False
     live_tools: bool = False
     sub_spindle: bool = False
     c_axis_sub: bool = False
     b_axis: bool = False
     sub_z_mirror: bool = True
-    channels: int = Field(1, ge=1, le=4)
     tool_change_on_t: bool = False
 
 
