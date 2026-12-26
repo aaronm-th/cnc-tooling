@@ -75,6 +75,15 @@ test('Radial bohren G87 mit C-Teilung', () => {
   assert.deepEqual(bottoms, [0, 120, -120]);
 });
 
+test('Stirnseitig bohren G83 (auch bei G18) zählt als axial, G87 als radial', () => {
+  const feed = (tp: ReturnType<typeof interpret>) => Array.from({ length: tp.count }, (_, k) => k).filter((k) => tp.type[k] !== SEG_RAPID);
+  const face = interpret('G18\nM13 S1500\nM18\nG0 X30. Z5. C0.\nG98 G83 X30. C0. Z-10. R-2. Q3000 F80.\nC180.\nG80\nM30', opt);
+  assert.ok(feed(face).length > 0);
+  assert.ok(feed(face).every((k) => (face.flags[k] & (SEGF_MILL | SEGF_AXIAL)) === (SEGF_MILL | SEGF_AXIAL)));
+  const side = interpret('G17\nM13 S1500\nM18\nG0 X60. Z-15. C0.\nG98 G87 Z-15. C0. X20. R-3. F80.\nG80\nM30', opt);
+  assert.ok(feed(side).every((k) => !(side.flags[k] & SEGF_AXIAL)));
+});
+
 test('Y-Achse: Fläche fräsen außermittig', () => {
   const tp = interpret('M13 S2000\nM18\nG0 X50. Y-15. Z-5. C0.\nG98 G1 X40. F200.\nY15.\nG0 X60. Y0.\nM30', opt);
   assert.deepEqual(endOf(tp, 2), [20, 15, -5]);

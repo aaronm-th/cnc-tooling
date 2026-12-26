@@ -9,6 +9,7 @@ import type { PartGeometry } from '../lib/step/placement';
 import { rasterizeSolid, type SolidView } from '../lib/step/raster';
 import { formatDuration } from '../utils';
 import { innerToolUses, turnCutPolygons } from '../lib/gcode/turnCut';
+import { Heightfield, profileContours, profileExtents, revolve, type Mesh, type ProfileImage } from '../lib/gcode/stock3d';
 
 const props = defineProps<{
   toolpath: Toolpath | null;
@@ -36,7 +37,7 @@ const views = computed<{ id: View; label: string }[]>(() =>
           { id: 'MANTLE', label: 'Mantel' },
           { id: 'ISO', label: '3D' },
         ]
-      : [{ id: 'XZ', label: 'Drehen X/Z' }]
+      : [{ id: 'XZ', label: 'Drehen X/Z' }, { id: 'ISO', label: '3D' }]
     : [
         { id: 'XY', label: 'Oben' },
         { id: 'ZX', label: 'Vorne' },
@@ -137,15 +138,40 @@ let lastFrame = 0;
 // Fertigteil (3D-Modell) als Linien
 let partPath: Path2D | null = null;
 // Fertigteil als Volumenmodell (3D-Ansicht): Dreiecke in Ansichtskoordinaten, gerastert mit Z-Buffer
-let solid: SolidView | null = null;
-let solidSize = 1;
-let solidVersion = 0;
-const solidCanvas = document.createElement('canvas');
-const solidCtx = solidCanvas.getContext('2d')!;
-let solidBuf: { img: ImageData; z: Float32Array } | undefined;
-let solidState = { key: '', scale: 0, cu: 0, cv: 0, valid: false, full: false };
-/** Bis zu dieser Größe wird das Volumenmodell auch beim Drehen live gerechnet, sonst erst danach (vorher Kanten) */
-const SOLID_LIVE_TRIS = 40000;
+// (Fertigteil und Materialabtrag in der 3D-Ansicht: je eine Ebene mit eigenem Zwischenbild)
+interface SolidLayer {
+  solid: SolidView | null;
+  version: number;
+  size: number;
+  base?: [number, number, number];
+  /** Bis zu dieser Größe wird beim Drehen live gerechnet, sonst erst danach (vorher Kanten) */
+  liveTris: number;
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  buf?: { img: ImageData; z: Float32Array };
+  state: { key: string; scale: number; cu: number; cv: number; valid: boolean; full: boolean };
+}
+function makeLayer(liveTris: number, base?: [number, number, number]): SolidLayer {
+  const canvas = document.createElement('canvas');
+  return { solid: null, version: 0, size: 1, base, liveTris, canvas, ctx: canvas.getContext('2d')!,
+    state: { key: '', scale: 0, cu: 0, cv: 0, valid: false, full: false } };
+}
+const partLayer = makeLayer(40000);
+const matLayer = makeLayer(250000, [168, 180, 198]);
+
+// 3D-Abtrag (Weltkoordinaten): Drehen über den Achsschnitt in einem eigenen Bild, Fräsen in Z als Höhenfeld
+const profCanvas = document.createElement('canvas');
+const profCtx = profCanvas.getContext('2d', { willReadFrequently: true })!;
+let m3: {
+  key: string; mode: 'revolve' | 'height' | 'mill'; upto: number;
+  prof: { z0: number; r0: number; res: number; w: number; h: number } | null;
+  hf: Heightfield | null; mesh: Mesh | null; meshUpto: number; profChanged: boolean; at: number; rot: string;
+} | null = null;
+let m3Timer: number | undefined;
+/** zählt neue Programme/Werkzeuge hoch (buildId ändert sich auch beim Drehen der Ansicht) */
+let tpVersion = 0;
+/** Hinweis in der 3D-Ansicht, was der Abtrag dort zeigt */
+const mat3Note = ref('');
 
 // ---------------------------------------------------------------- Projektion
 
@@ -273,8 +299,8 @@ function buildPart() {
 /** Dreiecke und Kanten des Fertigteils in Ansichtskoordinaten (nur 3D-Ansicht) */
 function buildSolid() {
   const g = props.part;
-  solid = null;
-  solidVersion++;
+  partLayer.solid = null;
+  partLayer.version++;
   if (!g || view.value !== 'ISO' || !showSolid.value || !g.tris?.length) return;
   const map = (src: Float32Array) => {
     const out = new Float32Array(src.length);
@@ -291,42 +317,43 @@ function buildSolid() {
     const q = view3(g.normals[i], sub ? -g.normals[i + 1] : g.normals[i + 1], sub ? -g.normals[i + 2] : g.normals[i + 2]);
     nrm[i] = q[0]; nrm[i + 1] = q[1]; nrm[i + 2] = q[2];
   }
-  solid = { tris: map(g.tris), edges: map(g.edges), normals: nrm };
-  solidSize = Math.max(...[0, 1, 2].map((k) => g.box.max[k] - g.box.min[k]), 1);
+  partLayer.solid = { tris: map(g.tris), edges: map(g.edges), normals: nrm };
+  partLayer.size = Math.max(...[0, 1, 2].map((k) => g.box.max[k] - g.box.min[k]), 1);
 }
 
 /** Volumenmodell ins Zwischenbild rastern (bei gleicher Kamera nur einmal) */
-function renderSolid() {
+function renderLayer(L: SolidLayer) {
+  const solid = L.solid, st = L.state;
   if (!solid) return;
-  const key = `${solidVersion}|${W}x${H}x${dpr}`;
-  const same = solidState.valid && solidState.key === key && solidState.scale === scale && solidState.cu === cu && solidState.cv === cv;
-  if (same && (solidState.full || interacting)) return;
+  const key = `${L.version}|${W}x${H}x${dpr}`;
+  const same = st.valid && st.key === key && st.scale === scale && st.cu === cu && st.cv === cv;
+  if (same && (st.full || interacting)) return;
   // Verschieben/Zoomen: altes Bild skalieren; Drehen großer Modelle: erst nach dem Loslassen neu rechnen
-  if (interacting && solidState.valid && (solidState.key === key || solid.tris.length / 9 > SOLID_LIVE_TRIS)) return;
+  if (interacting && st.valid && (st.key === key || solid.tris.length / 9 > L.liveTris)) return;
   // Beim Drehen mit halber Auflösung rechnen (4× weniger Pixel), danach scharf
   const res = interacting ? 0.5 : 1;
   const w = Math.round(W * dpr * res), h = Math.round(H * dpr * res);
   if (!w || !h) return;
-  if (solidCanvas.width !== w || solidCanvas.height !== h) {
-    solidCanvas.width = w;
-    solidCanvas.height = h;
+  if (L.canvas.width !== w || L.canvas.height !== h) {
+    L.canvas.width = w;
+    L.canvas.height = h;
   }
   const k = dpr * res;
-  solidBuf = rasterizeSolid(solid, w, h, { a: scale * k, e: (W / 2 - cu * scale) * k, f: (H / 2 + cv * scale) * k },
-    solidSize * 0.004, solidBuf);
-  solidCtx.putImageData(solidBuf.img, 0, 0);
-  solidState = { key, scale, cu, cv, valid: true, full: res === 1 };
+  L.buf = rasterizeSolid(solid, w, h, { a: scale * k, e: (W / 2 - cu * scale) * k, f: (H / 2 + cv * scale) * k },
+    L.size * 0.004, L.buf, L.base);
+  L.ctx.putImageData(L.buf.img, 0, 0);
+  L.state = { key, scale, cu, cv, valid: true, full: res === 1 };
 }
 
 /** Volumenmodell zeichnen; false = (noch) nicht möglich -> Kanten zeichnen */
-function drawSolid(c: CanvasRenderingContext2D): boolean {
-  if (!solid) return false;
-  renderSolid();
-  if (!solidState.valid) return false;
+function drawLayer(c: CanvasRenderingContext2D, L: SolidLayer, alpha = 0.95): boolean {
+  if (!L.solid) return false;
+  renderLayer(L);
+  if (!L.state.valid) return false;
   // beim Drehen großer Modelle: bis zum Loslassen Kanten statt eines veralteten Bildes
-  if (solidState.key !== `${solidVersion}|${W}x${H}x${dpr}`) return false;
-  c.globalAlpha = 0.95;
-  drawCached(c, solidCanvas, solidState);
+  if (L.state.key !== `${L.version}|${W}x${H}x${dpr}`) return false;
+  c.globalAlpha = alpha;
+  drawCached(c, L.canvas, L.state);
   c.globalAlpha = 1;
   setWorldTransform(c);
   return true;
@@ -617,15 +644,15 @@ function faceDepth(): number {
 }
 
 /** Abtrag der Segmente [from, to) in das Material-Canvas zeichnen */
-function cutSegments(from: number, to: number) {
+function cutSegments(from: number, to: number, c = matCtx, mode: View = view.value, transform: (c: CanvasRenderingContext2D) => void = setWorldTransform,
+  millSection = true) {
   const tp = props.toolpath;
   if (!tp || to <= from) return;
-  const c = matCtx;
-  setWorldTransform(c);
+  transform(c);
   c.globalCompositeOperation = 'destination-out';
   c.fillStyle = '#000';
   c.strokeStyle = '#000';
-  if (view.value === 'XZ') {
+  if (mode === 'XZ') {
     const BIG = 1e4;
     let path = new Path2D();
     let count = 0;
@@ -638,7 +665,7 @@ function cutSegments(from: number, to: number) {
       // Fräsen/Bohren mit angetriebenem Werkzeug außerhalb der Drehmitte trägt nicht rotationssymmetrisch ab:
       // stirnseitig (Fräser in Z) wird der Schnitt in der Ebene Y=0 gezeigt, radial (Mantel) gar nicht
       if (tp.flags[k] & SEGF_MILL && (Math.hypot(tp.pts[o], tp.pts[o + 1]) > 0.01 || Math.hypot(tp.pts[o + 3], tp.pts[o + 4]) > 0.01)) {
-        if (tp.flags[k] & SEGF_AXIAL) {
+        if (tp.flags[k] & SEGF_AXIAL && millSection) {
           const R = Math.max((toolOf(tp.tool[k])?.diameter || 6) / 2, 0.25);
           const [x0, y0, z0, x1, y1, z1] = tp.pts.subarray(o, o + 6);
           const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (R / 3)));
@@ -695,7 +722,7 @@ function cutSegments(from: number, to: number) {
     // Fräsen von oben: Tiefe als Grauwert. "darken" behält immer die tiefste Stelle, egal in welcher Reihenfolge.
     // Drehmaschine, Ansicht Stirnseite: nur Fräser in Z (axial) an der gezeigten Spindel; Tiefe ab Stirnseite,
     // Grauwert über die tiefste Stelle gestreckt, durch geht es erst bei der Teilelänge
-    const face = view.value === 'FACE';
+    const face = mode === 'FACE';
     const st0 = curStock();
     const thick = face ? Math.max(st0.l, 0.1) : Math.max(props.stock.t, 0.1);
     const shade = face ? faceDepth() : thick;
@@ -805,6 +832,155 @@ function renderMaterial(upto: number) {
   }
 }
 
+
+// ---------------------------------------------------------------- Materialabtrag 3D
+
+/** Fräser in Z außerhalb der Drehmitte an der gezeigten Spindel (Stirnseite) – dann Höhenfeld statt Drehkörper */
+function axialOffCenter(k: number) {
+  const tp = props.toolpath!;
+  if ((tp.flags[k] & (SEGF_MILL | SEGF_AXIAL)) !== (SEGF_MILL | SEGF_AXIAL) || tp.type[k] === SEG_RAPID || tp.type[k] === SEG_DWELL) return false;
+  const o = k * 6;
+  return Math.hypot(tp.pts[o], tp.pts[o + 1]) > 0.01 || Math.hypot(tp.pts[o + 3], tp.pts[o + 4]) > 0.01;
+}
+
+function invalidate3d() {
+  tpVersion++;
+  m3 = null;
+  matLayer.solid = null;
+  matLayer.version++;
+}
+
+/** Achsschnitt-Bild in festen Weltkoordinaten (Pixel: z nach rechts, r nach oben, Zeile 0 = größter Radius) */
+function profTransform(c: CanvasRenderingContext2D) {
+  const p = m3!.prof!;
+  c.setTransform(1 / p.res, 0, 0, -1 / p.res, -p.z0 / p.res, p.r0 / p.res);
+}
+
+function profImage(): ProfileImage {
+  const p = m3!.prof!;
+  const data = profCtx.getImageData(0, 0, p.w, p.h).data;
+  const v = new Float32Array(p.w * p.h);
+  for (let i = 0; i < v.length; i++) v[i] = data[i * 4 + 3] / 255;
+  return { ...p, v };
+}
+
+/** Abtrag bis Segment `upto` als Volumen für die 3D-Ansicht; false = (noch) nichts zu zeigen */
+function material3d(upto: number): boolean {
+  const tp = props.toolpath!;
+  const s = curStock();
+  const key = `${tpVersion}|${spindle.value}|${JSON.stringify(props.stock)}`;
+  if (!m3 || m3.key !== key || upto < m3.upto) {
+    const lathe = isLathe.value;
+    let mode: 'revolve' | 'height' | 'mill' = 'mill';
+    let prof: { z0: number; r0: number; res: number; w: number; h: number } | null = null;
+    if (lathe) {
+      mode = 'revolve';
+      for (let k = 0; k < tp.count; k++) if (onSpindle(k) && axialOffCenter(k)) { mode = 'height'; break; }
+      const R = s.d / 2;
+      const tr = subTransfer();
+      const zLo = tr ? -tr.len - (props.stock.f || 0) : -s.l, zHi = tr ? 0 : s.f || 0;
+      const z0 = zLo - 2, len = zHi + 2 - z0;
+      let res = Math.max(Math.max(len, R) / 900, 0.02);
+      const r0 = R + 1;
+      const w = Math.ceil(len / res), h = Math.ceil((r0 + 3 * res) / res);
+      prof = { z0, r0, res, w, h };
+      profCanvas.width = w;
+      profCanvas.height = h;
+      profCtx.setTransform(1, 0, 0, 1, 0, 0);
+      profCtx.clearRect(0, 0, w, h);
+      m3 = { key, mode, upto: 0, prof, hf: null, mesh: null, meshUpto: -1, profChanged: true, at: 0, rot: '' };
+      profTransform(profCtx);
+      profCtx.globalCompositeOperation = 'source-over';
+      profCtx.fillStyle = '#000';
+      profCtx.fillRect(zLo, -R, zHi - zLo, 2 * R);
+      res = 0;
+    } else {
+      const b = stockBounds();
+      m3 = { key, mode, upto: 0, prof: null, hf: Heightfield.box(b.min[0], b.min[1], b.max[0] - b.min[0], b.max[1] - b.min[1], 0, -Math.max(props.stock.t, 0.1)),
+        mesh: null, meshUpto: -1, profChanged: false, at: 0, rot: '' };
+    }
+    mat3Note.value = mode === 'height'
+      ? 'Abtrag in 3D: Drehkontur und Fräsen von der Stirnseite. Einstiche hinter Absätzen und Fräsen am Mantel erscheinen hier nicht – dafür die Ansichten „Drehen“ und „Mantel“.'
+      : mode === 'revolve' ? 'Abtrag in 3D: Drehkontur, rotiert (wie in „Drehen X/Z“).' : 'Abtrag in 3D: von oben gefräst (2,5D), ohne Hinterschnitte.';
+  }
+  const st = m3;
+  if (upto > st.upto) {
+    if (st.prof) {
+      // Drehkontur: nur ändern, wenn im neuen Abschnitt auch gedreht/gebohrt wird
+      let turns = false;
+      for (let k = st.upto; k < upto && !turns; k++) {
+        if (tp.type[k] === SEG_RAPID || tp.type[k] === SEG_DWELL) continue;
+        if (!(tp.flags[k] & SEGF_MILL) || !axialOffCenter(k)) turns = true;
+      }
+      if (turns) {
+        cutSegments(st.upto, upto, profCtx, 'XZ', profTransform, false);
+        st.profChanged = true;
+      }
+    }
+    if (st.mode === 'mill') {
+      for (let k = st.upto; k < upto; k++) millCut(st.hf!, k);
+    } else if (st.mode === 'height' && st.hf && !st.profChanged) {
+      for (let k = st.upto; k < upto; k++) if (onSpindle(k) && axialOffCenter(k)) millCut(st.hf, k);
+    }
+    st.upto = upto;
+  }
+  // Netz neu: höchstens alle 200 ms (beim Abspielen), danach noch einmal mit dem Endstand
+  const now = performance.now();
+  if (st.meshUpto !== st.upto || !st.mesh) {
+    if (st.mesh && now - st.at < 200) {
+      clearTimeout(m3Timer);
+      m3Timer = window.setTimeout(() => { dirty = true; requestFrame(); }, 210 - (now - st.at));
+    } else {
+      if (st.mode === 'revolve') {
+        st.mesh = revolve(profileContours(profImage()), 72);
+      } else if (st.mode === 'height') {
+        if (st.profChanged || !st.hf) {
+          // Drehkontur geändert: Höhenfeld aus der Kontur neu, Fräsbahnen bis hier erneut abziehen
+          st.hf = Heightfield.disc(s.d / 2, profileExtents(profImage()));
+          for (let k = 0; k < st.upto; k++) if (onSpindle(k) && axialOffCenter(k)) millCut(st.hf, k);
+          st.profChanged = false;
+        }
+        st.mesh = st.hf.mesh();
+      } else {
+        st.mesh = st.hf!.mesh();
+      }
+      st.meshUpto = st.upto;
+      st.at = now;
+      st.rot = '';
+    }
+  }
+  // in Ansichtskoordinaten (bei jeder Drehung der Ansicht neu)
+  const rk = rot.join();
+  if (st.mesh && st.rot !== rk) {
+    const T = st.mesh.tris, N = st.mesh.normals, E = st.mesh.edges;
+    const t = new Float32Array(T.length), n = new Float32Array(N.length), ed = new Float32Array(E.length);
+    for (let i = 0; i < E.length; i += 3) {
+      const a = view3(E[i], E[i + 1], E[i + 2]);
+      ed[i] = a[0]; ed[i + 1] = a[1]; ed[i + 2] = a[2];
+    }
+    for (let i = 0; i < T.length; i += 3) {
+      const a = view3(T[i], T[i + 1], T[i + 2]);
+      t[i] = a[0]; t[i + 1] = a[1]; t[i + 2] = a[2];
+      const b = view3(N[i], N[i + 1], N[i + 2]);
+      n[i] = b[0]; n[i + 1] = b[1]; n[i + 2] = b[2];
+    }
+    matLayer.solid = { tris: t, edges: ed, normals: n, shade: st.mesh.shade };
+    matLayer.size = Math.max(s.d || 0, s.l || 0, props.stock.w || 0, props.stock.h || 0, 1);
+    matLayer.version++;
+    st.rot = rk;
+  }
+  return !!matLayer.solid;
+}
+
+/** Fräsbahn k ins Höhenfeld (Fräser mit flacher Stirn im Durchmesser laut Rüstplan) */
+function millCut(hf: Heightfield, k: number) {
+  const tp = props.toolpath!;
+  if (tp.type[k] === SEG_RAPID || tp.type[k] === SEG_DWELL) return;
+  const o = k * 6;
+  const R = Math.max((toolOf(tp.tool[k])?.diameter || 6) / 2, 0.25);
+  hf.cut(tp.pts[o], tp.pts[o + 1], tp.pts[o + 2], tp.pts[o + 3], tp.pts[o + 4], tp.pts[o + 5], R);
+}
+
 // ---------------------------------------------------------------- Zeichnen
 
 function requestFrame() {
@@ -861,7 +1037,9 @@ function draw() {
     }
   }
   drawStockOutline(c, px);
-  if (!drawSolid(c)) drawPart(c, px);
+  // 3D mit Abtrag: Werkstück als Volumen, Fertigteil als Kanten darüber
+  if (view.value === 'ISO' && showMaterial.value && tp && material3d(doneSeg) && drawLayer(c, matLayer, 1)) drawPart(c, px);
+  else if (!drawLayer(c, partLayer)) drawPart(c, px);
 
   if (tp && tp.count) {
     c.lineJoin = 'round';
@@ -1344,9 +1522,11 @@ onBeforeUnmount(() => {
   ro?.disconnect();
   cancelAnimationFrame(raf);
   clearTimeout(matTimer);
+  clearTimeout(m3Timer);
 });
 
 watch(() => props.toolpath, (tp, old) => {
+  invalidate3d();
   rebuild();
   if (!old || needsFit) fit();
   if (cursorT.value > (tp?.stats.totalTime ?? 0)) cursorT.value = Number.POSITIVE_INFINITY;
@@ -1354,6 +1534,7 @@ watch(() => props.toolpath, (tp, old) => {
   requestFrame();
 });
 watch(spindle, () => {
+  invalidate3d();
   rebuild();
   fit();
   invalidateMaterial();
@@ -1364,7 +1545,7 @@ watch(view, () => {
   fit();
   requestFrame();
 });
-watch(() => props.stock, () => { invalidateMaterial(); requestFrame(); }, { deep: true });
+watch(() => props.stock, () => { invalidate3d(); invalidateMaterial(); requestFrame(); }, { deep: true });
 watch(() => props.part, (g, old) => {
   buildPart();
   // erstes Laden: Modell mit ins Bild nehmen
@@ -1372,7 +1553,7 @@ watch(() => props.part, (g, old) => {
   dirty = true;
   requestFrame();
 });
-watch(() => props.tools, () => { invalidateMaterial(); requestFrame(); }, { deep: true });
+watch(() => props.tools, () => { invalidate3d(); invalidateMaterial(); requestFrame(); }, { deep: true });
 watch(showMaterial, () => { invalidateMaterial(); requestFrame(); });
 watch(showSolid, () => { buildSolid(); dirty = true; requestFrame(); });
 watch([() => props.cursorLine, showRapid], () => {
@@ -1418,7 +1599,7 @@ watch([() => props.cursorLine, showRapid], () => {
         <component :is="showRapid ? Eye : EyeOff" class="h-3.5 w-3.5" /><span class="text-red-400">Eilgang</span>
       </button>
       <button
-        v-if="view === 'XZ' || view === 'XY' || (view === 'FACE' && isLathe)" class="viewer-btn" :class="showMaterial ? '' : 'opacity-50'"
+        v-if="view === 'XZ' || view === 'XY' || view === 'ISO' || (view === 'FACE' && isLathe)" class="viewer-btn" :class="showMaterial ? '' : 'opacity-50'"
         @click="showMaterial = !showMaterial" title="Materialabtrag anzeigen"
       ><Layers class="h-3.5 w-3.5" />Abtrag</button>
       <button
@@ -1428,6 +1609,7 @@ watch([() => props.cursorLine, showRapid], () => {
       <slot />
       <button v-if="view === 'ISO'" class="viewer-btn" title="Ausgangsansicht (isometrisch)" @click="resetIso">Iso</button>
       <span v-if="view === 'ISO'" class="text-[11px] text-slate-400 ml-1 hidden sm:inline">Links drehen · Rechts verschieben · Rad zoomen</span>
+      <span v-if="view === 'ISO' && showMaterial && mat3Note" class="basis-full text-[11px] text-slate-400">{{ mat3Note }}</span>
     </div>
 
     <!-- Wiedergabe -->
