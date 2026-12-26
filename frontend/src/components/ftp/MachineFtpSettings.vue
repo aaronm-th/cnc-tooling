@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // FTP-Zugang einer Maschine einrichten: Adresse, Anmeldung, Programmordner – mit Verbindungstest und Ordnerwahl
 import { computed, reactive, ref, watch } from 'vue';
-import { Check, FolderSearch, PlugZap, Server } from 'lucide-vue-next';
+import { Check, FolderSearch, PlugZap } from 'lucide-vue-next';
 import FtpBrowser from './FtpBrowser.vue';
 import { apiService, errorMessage } from '../../services/api';
 import { loadMachines } from '../../stores/session';
@@ -70,15 +70,14 @@ function pickDir(path: string) {
 </script>
 
 <template>
-  <div class="card p-4 sm:p-5">
-    <div class="flex flex-wrap items-center gap-2 mb-1">
-      <h2 class="font-bold text-lg mr-auto flex items-center gap-2"><Server class="h-5 w-5 text-slate-400" /> FTP zur Steuerung</h2>
-      <label class="inline-flex items-center gap-2 text-sm"><input v-model="form.enabled" type="checkbox" /> Aktiv</label>
+  <div>
+    <div class="flex flex-wrap items-start gap-2 mb-3">
+      <p class="text-xs text-slate-500 mr-auto max-w-2xl">
+        Programme aus dem Editor an die Maschine senden und von ihr holen. Der App-Server verbindet sich, die Maschine muss von dort erreichbar sein.
+        Die Zugangsdaten kommen nicht in den Export.
+      </p>
+      <label class="inline-flex items-center gap-2 text-sm font-medium"><input v-model="form.enabled" type="checkbox" /> FTP aktiv</label>
     </div>
-    <p class="text-xs text-slate-500 mb-3">
-      Programme aus dem Editor an die Maschine senden und von ihr holen. Der App-Server verbindet sich, die Maschine muss von dort erreichbar sein.
-      Die Zugangsdaten kommen nicht in den Export.
-    </p>
     <form class="grid sm:grid-cols-6 gap-3" @submit.prevent="save">
       <label class="sm:col-span-3"><span class="label">Adresse (IP)</span><input v-model.trim="form.host" class="input font-mono" placeholder="192.168.178.107" /></label>
       <label class="sm:col-span-1"><span class="label">Port</span><input v-model.number="form.port" type="number" min="1" max="65535" class="input" /></label>

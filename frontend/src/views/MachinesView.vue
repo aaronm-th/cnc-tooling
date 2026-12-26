@@ -48,16 +48,22 @@ function cloneConfig(m: Pick<MachineData, 'axes' | 'codes' | 'features'>) {
   };
 }
 
-type Section = 'base' | 'axes' | 'codes' | 'template';
+type Section = 'base' | 'axes' | 'codes' | 'template' | 'tools' | 'ftp';
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'base', label: 'Grunddaten' },
   { id: 'axes', label: 'Achsen & Ausstattung' },
   { id: 'codes', label: 'G-/M-Codes' },
   { id: 'template', label: 'Programmvorlage' },
+  { id: 'tools', label: 'Werkzeuge' },
+  { id: 'ftp', label: 'FTP' },
 ];
+/** Werkzeuge und FTP hängen an einer gespeicherten Maschine und speichern selbst */
+const OWN_SAVE: Section[] = ['tools', 'ftp'];
+const visibleSections = computed(() => SECTIONS.filter((x) => selected.value || !OWN_SAVE.includes(x.id)));
 const section = ref<Section>('base');
 const sectionCount = computed<Record<Section, string>>(() => ({
   base: '', axes: form.axes.length ? String(form.axes.length) : '', codes: form.codes.length ? String(form.codes.length) : '', template: '',
+  tools: selected.value?.tools.length ? String(selected.value.tools.length) : '', ftp: '',
 }));
 
 function select(m: Machine) {
@@ -391,17 +397,17 @@ const unknownPlaceholders = computed(() => {
     </aside>
 
     <section class="space-y-4 min-w-0">
-      <form class="card p-4 sm:p-5" @submit.prevent="saveMachine">
+      <div class="card p-4 sm:p-5">
         <div class="flex items-center gap-2 mb-4">
           <h2 class="font-bold text-lg mr-auto">{{ isNew ? 'Neue Maschine' : form.name }}</h2>
           <span v-if="saved" class="text-sm text-emerald-600 flex items-center gap-1"><Check class="h-4 w-4" /> gespeichert</span>
           <button v-if="!isNew" type="button" class="btn-ghost !py-1.5" title="Ganze Maschine als Datei speichern (Grunddaten, Achsen, Codes, Vorlage, Werkzeuge)" @click="exportConfig"><Download class="h-4 w-4" /> Export</button>
           <button v-if="!isNew" type="button" class="btn-danger !py-1.5" @click="deleteMachine"><Trash2 class="h-4 w-4" /> Löschen</button>
-          <button type="submit" class="btn-primary !py-1.5">Speichern</button>
+          <button v-if="!OWN_SAVE.includes(section)" type="button" class="btn-primary !py-1.5" @click="saveMachine">Speichern</button>
         </div>
         <div class="flex flex-wrap items-center gap-1 border-b border-slate-200 mb-4 -mx-4 sm:-mx-5 px-4 sm:px-5">
           <button
-            v-for="x in SECTIONS" :key="x.id" type="button"
+            v-for="x in visibleSections" :key="x.id" type="button"
             class="px-3 py-2 text-sm font-medium border-b-2 -mb-px cursor-pointer whitespace-nowrap"
             :class="section === x.id ? 'border-sky-600 text-sky-700' : 'border-transparent text-slate-500 hover:text-slate-800'"
             @click="section = x.id"
@@ -418,6 +424,7 @@ const unknownPlaceholders = computed(() => {
             <input ref="importEl" type="file" accept=".json,application/json" class="hidden" @change="importConfig" />
           </div>
         </div>
+        <form v-show="!OWN_SAVE.includes(section)" @submit.prevent="saveMachine">
         <MachineConfigEditor v-if="section === 'axes' || section === 'codes'" :form="form" :section="section" />
         <div v-show="section === 'base'" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <label class="lg:col-span-2"><span class="label">Name *</span><input v-model="form.name" class="input" required maxlength="100" placeholder="z. B. Spinner TC 600" /></label>
@@ -486,20 +493,19 @@ const unknownPlaceholders = computed(() => {
           </div>
         </div>
         <p v-if="error" class="text-sm text-rose-700 mt-3 whitespace-pre-line">{{ error }}</p>
-      </form>
+        </form>
 
-      <MachineFtpSettings v-if="selected" :machine-id="selected.id" :extension="selected.file_extension" />
+        <MachineFtpSettings v-if="selected && section === 'ftp'" :machine-id="selected.id" :extension="selected.file_extension" />
 
-      <!-- Werkzeugliste -->
-      <div v-if="selected" class="card p-4 sm:p-5">
-        <div class="flex items-center mb-3">
-          <h2 class="font-bold text-lg mr-auto">Werkzeug-Grundbelegung</h2>
+      <!-- Werkzeugliste (Grundbelegung) -->
+      <div v-if="selected && section === 'tools'">
+        <div class="flex flex-wrap items-center gap-2 mb-3">
+          <p class="text-xs text-slate-500 mr-auto">
+            Werkzeuge, die meist eingerüstet bleiben – neue Programme übernehmen sie als Rüstplan.
+            Alle Werkzeuge der Werkstatt: <RouterLink to="/werkzeuge" class="text-sky-700 hover:underline">Werkzeugbestand</RouterLink>.
+          </p>
           <button class="btn-secondary !py-1.5" @click="newTool"><Plus class="h-4 w-4" /> Werkzeug</button>
         </div>
-        <p class="text-xs text-slate-500 mb-3">
-          Werkzeuge, die meist eingerüstet bleiben – neue Programme übernehmen sie als Rüstplan.
-          Alle Werkzeuge der Werkstatt: <RouterLink to="/werkzeuge" class="text-sky-700 hover:underline">Werkzeugbestand</RouterLink>.
-        </p>
         <div class="overflow-x-auto">
           <table class="tools w-full text-sm min-w-[42rem]">
             <thead class="text-[11px] text-slate-500 uppercase tracking-wide">
@@ -557,7 +563,8 @@ const unknownPlaceholders = computed(() => {
           </div>
         </form>
       </div>
-      <p v-else-if="isNew" class="text-sm text-slate-500">Werkzeuge und FTP lassen sich nach dem ersten Speichern einrichten.</p>
+      </div>
+      <p v-if="isNew" class="text-sm text-slate-500">Werkzeuge und FTP lassen sich nach dem ersten Speichern einrichten.</p>
     </section>
   </div>
 </template>
