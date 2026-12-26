@@ -5,7 +5,7 @@ import { Copy, Pencil, Plus, Search, Trash2 } from 'lucide-vue-next';
 import SnippetForm from '../components/SnippetForm.vue';
 import { apiService, errorMessage } from '../services/api';
 import { loadMachines, loadSnippets, session } from '../stores/session';
-import { SNIPPET_GROUPS, SNIPPET_KINDS, fieldCount, searchSnippets } from '../lib/gcode/snippets';
+import { FIELD_RE, SNIPPET_GROUPS, SNIPPET_KINDS, fieldCount, searchSnippets } from '../lib/gcode/snippets';
 import type { Snippet, SnippetData } from '../types';
 
 const loading = ref(true);
@@ -30,13 +30,13 @@ const grouped = computed(() => SNIPPET_GROUPS
 const machineNames = (ids: number[]) => ids.map((id) => session.machines.find((m) => m.id === id)?.name).filter(Boolean).join(', ');
 const kindLabel = (k: string) => SNIPPET_KINDS.find((x) => x.id === k)?.label ?? '';
 
-/** Eingabefelder „??“ im Code hervorheben (für die Vorschau in der Liste) */
-function highlight(code: string): { text: string; ph: boolean }[] {
-  const out: { text: string; ph: boolean }[] = [];
+/** Eingabefelder „??“ im Code hervorheben (für die Vorschau in der Liste), Notiz als Tooltip */
+function highlight(code: string): { text: string; ph: boolean; note?: string }[] {
+  const out: { text: string; ph: boolean; note?: string }[] = [];
   let last = 0;
-  for (const m of code.matchAll(/\?\?/g)) {
+  for (const m of code.matchAll(FIELD_RE)) {
     if (m.index! > last) out.push({ text: code.slice(last, m.index), ph: false });
-    out.push({ text: m[0], ph: true });
+    out.push({ text: m[0], ph: true, note: m[1]?.trim() });
     last = m.index! + m[0].length;
   }
   out.push({ text: code.slice(last), ph: false });
@@ -104,7 +104,7 @@ async function remove(s: Snippet) {
             </span>
           </div>
           <p v-if="s.description" class="text-xs text-slate-500">{{ s.description }}</p>
-          <pre class="code"><template v-for="(part, i) in highlight(s.code)" :key="i"><span v-if="part.ph" class="text-amber-800 bg-amber-100 rounded">{{ part.text }}</span><template v-else>{{ part.text }}</template></template></pre>
+          <pre class="code"><template v-for="(part, i) in highlight(s.code)" :key="i"><span v-if="part.ph" class="text-amber-800 bg-amber-100 rounded" :title="part.note || 'Eingabefeld'">{{ part.text }}</span><template v-else>{{ part.text }}</template></template></pre>
         </div>
       </section>
       <p v-if="!loading && !list.length" class="py-6 text-center text-slate-500">{{ session.snippets.length ? 'Kein Baustein passt zur Suche.' : 'Noch keine Bausteine – „+ Baustein“ und Code hineinkopieren, oder im Editor Zeilen markieren → „Baustein“ → „Markierung als Baustein speichern“.' }}</p>

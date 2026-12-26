@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fieldCount, searchSnippets, snippetsFor } from './snippets.ts';
+import { fieldCount, searchSnippets, snippetsFor, splitFields } from './snippets.ts';
 import type { Snippet } from '../../types';
 
 const mk = (id: number, extra: Partial<Snippet>): Snippet => ({
@@ -19,4 +19,13 @@ test('Suche und Eingabefelder', () => {
   assert.deepEqual(searchSnippets(list, 'x?? einst').map((s) => s.id), [1]);
   assert.equal(fieldCount('G00 X?? Z??\nG01 X??'), 3);
   assert.equal(fieldCount('M30'), 0);
+});
+
+test('Notizen an Eingabefeldern: ??[Notiz] wird zu ??, Stelle merken', () => {
+  const { text, notes } = splitFields('G00 X??[Ø vor dem Stich] Z??\nG01 X??[ Grund-Ø ] F0.05\nG04 X[#1]');
+  assert.equal(text, 'G00 X?? Z??\nG01 X?? F0.05\nG04 X[#1]');
+  assert.deepEqual(notes, [{ offset: 5, note: 'Ø vor dem Stich' }, { offset: 17, note: 'Grund-Ø' }]);
+  assert.equal(text.slice(17, 19), '??');
+  assert.equal(fieldCount('X??[a] Z?? Y??[]'), 3);
+  assert.deepEqual(splitFields('X??[]').notes, []);
 });

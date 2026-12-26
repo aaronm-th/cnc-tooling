@@ -125,6 +125,9 @@ const featureList = computed(() => {
           (Zahl markieren → „Eingabefeld ??“). Beim Einfügen ist das erste Feld markiert und mit „Wert eingeben“ beschriftet – einfach tippen,
           mit <kbd class="px-1 border rounded bg-white">Tab</kbd> zum nächsten Feld, <kbd class="px-1 border rounded bg-white">Umschalt</kbd>+<kbd class="px-1 border rounded bg-white">Tab</kbd> zurück.
           Ein vergessenes <code class="bg-amber-100 px-1 rounded">??</code> meldet die Prüfung als Fehler.</li>
+        <li><b>Notiz zum Feld:</b> <code class="bg-amber-100 px-1 rounded">Z??[Bohrtiefe, negativ]</code> – die Notiz in eckigen Klammern erscheint beim Einfügen
+          am markierten Feld und beim Drüberfahren mit der Maus; ins Programm kommt nur <code class="bg-amber-100 px-1 rounded">??</code>.
+          Im Formular: Notiz ins Feld neben „Eingabefeld ??“ schreiben, dann Zahl markieren und klicken.</li>
       </ul>
     </section>
 

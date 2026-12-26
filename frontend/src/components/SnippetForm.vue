@@ -30,15 +30,20 @@ function toggleMachine(id: number) {
 function onKind() {
   form.machine_ids = form.machine_ids.filter((id) => machines.value.some((m) => m.id === id));
 }
-/** Markierte Zahl (oder Cursorstelle) durch ein Eingabefeld „??“ ersetzen */
+/** Notiz für das nächste Eingabefeld (erscheint beim Einfügen am Feld) */
+const fieldNote = ref('');
+/** Markierte Zahl (oder Cursorstelle) durch ein Eingabefeld „??“ bzw. „??[Notiz]“ ersetzen */
 function addField() {
   const el = area.value;
   if (!el) return;
   const a = el.selectionStart, b = el.selectionEnd;
-  form.code = form.code.slice(0, a) + '??' + form.code.slice(b);
+  const note = fieldNote.value.replace(/[\]\n]/g, ' ').trim();
+  const text = note ? `??[${note}]` : '??';
+  form.code = form.code.slice(0, a) + text + form.code.slice(b);
+  fieldNote.value = '';
   requestAnimationFrame(() => {
     el.focus();
-    el.setSelectionRange(a + 2, a + 2);
+    el.setSelectionRange(a + text.length, a + text.length);
   });
 }
 const fieldCount = computed(() => countFields(form.code));
@@ -95,6 +100,12 @@ async function save() {
       <div class="sm:col-span-6">
         <div class="flex flex-wrap items-end gap-2 mb-1">
           <span class="label !mb-0 mr-auto">Code *</span>
+          <input
+            v-model="fieldNote" class="input !w-56 !py-1 !text-xs" maxlength="80"
+            placeholder="Notiz zum Feld (optional)"
+            title="Erscheint beim Einfügen am Eingabefeld und beim Drüberfahren"
+            @keydown.enter.prevent="addField"
+          />
           <button
             type="button" class="btn-secondary !py-1 !text-xs"
             title="Markierte Zahl durch ein Eingabefeld ?? ersetzen – beim Einfügen ins Programm springt man mit Tab von Feld zu Feld"
@@ -107,6 +118,8 @@ async function save() {
             Code einfach hineinkopieren – beim Verwenden ändert man die Zahlen im Programm von Hand.
             Oder Zahlen, die jedes Mal anders sind, durch <code class="bg-amber-100 px-1 rounded">??</code> ersetzen (Zahl markieren, „Eingabefeld ??“):
             beim Einfügen ist das erste Feld markiert, mit <kbd class="px-1 border rounded bg-white">Tab</kbd> geht es zum nächsten.
+            Eine Notiz zum Feld schreibt man in eckige Klammern dahinter: <code class="bg-amber-100 px-1 rounded">Z??[Bohrtiefe]</code> –
+            sie steht dann beim Einfügen am Feld, ins Programm kommt nur <code class="bg-amber-100 px-1 rounded">??</code>.
             <span v-if="fieldCount" class="text-amber-700 font-medium">{{ fieldCount }} Eingabefeld{{ fieldCount === 1 ? '' : 'er' }}.</span>
           </p>
         </div>

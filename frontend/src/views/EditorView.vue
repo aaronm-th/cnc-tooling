@@ -15,7 +15,7 @@ import { useToolpath } from '../lib/gcode/useToolpath';
 import { SEG_FEED } from '../lib/gcode/types';
 import { interpretOptions } from '../lib/gcode/options';
 import { removeNumbers, renumber, upperCase } from '../lib/gcode/textTools';
-import { SNIPPET_GROUPS, fieldCount, searchSnippets, snippetsFor } from '../lib/gcode/snippets';
+import { SNIPPET_GROUPS, fieldCount, searchSnippets, snippetsFor, splitFields } from '../lib/gcode/snippets';
 import SnippetForm from '../components/SnippetForm.vue';
 import CodeEditor from '../components/CodeEditor.vue';
 import PathViewer from '../components/PathViewer.vue';
@@ -269,7 +269,8 @@ async function openSnippets() {
 function pickSnippet(s: Snippet) {
   menu.value = '';
   // Code unverändert einfügen; Eingabefelder „??“ füllt man danach mit Tab aus
-  editor.value?.insertAtCursor(s.code);
+  const { text, notes } = splitFields(s.code);
+  editor.value?.insertAtCursor(text, notes);
 }
 function saveSelectionAsSnippet() {
   menu.value = '';

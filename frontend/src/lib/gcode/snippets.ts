@@ -3,6 +3,7 @@
  *
  * Der Code wird so übernommen, wie er gespeichert ist. „??“ markiert Eingabefelder: Nach dem Einfügen ist das erste
  * markiert, Tab springt zum nächsten (siehe CodeEditor). Nicht ausgefüllte Felder meldet die Prüfung als Fehler.
+ * „??[Notiz]“ gibt dem Feld eine Notiz mit; ins Programm kommt nur „??“, die Notiz zeigt der Editor beim Feld an.
  */
 import type { Snippet, SnippetGroup } from '../../types';
 
@@ -24,9 +25,32 @@ export const SNIPPET_KINDS: { id: '' | 'lathe' | 'mill'; label: string }[] = [
   { id: 'mill', label: 'Fräsen' },
 ];
 
+/** Eingabefeld „??“, optional mit Notiz „??[Notiz]“ */
+export const FIELD_RE = /\?\?(?:\[([^\]\n]*)\])?/g;
+
 /** Anzahl der Eingabefelder „??“ im Code */
 export function fieldCount(code: string): number {
-  return (code.match(/\?\?/g) ?? []).length;
+  return [...code.matchAll(FIELD_RE)].length;
+}
+
+export interface FieldNote {
+  /** Stelle des „??“ im bereinigten Text */
+  offset: number;
+  note: string;
+}
+/** Notizen aus dem Code nehmen: „??[Notiz]“ → „??“, dazu die Stellen mit Notiz */
+export function splitFields(code: string): { text: string; notes: FieldNote[] } {
+  const notes: FieldNote[] = [];
+  let text = '';
+  let last = 0;
+  for (const m of code.matchAll(FIELD_RE)) {
+    text += code.slice(last, m.index);
+    const note = (m[1] ?? '').trim();
+    if (note) notes.push({ offset: text.length, note });
+    text += '??';
+    last = m.index! + m[0].length;
+  }
+  return { text: text + code.slice(last), notes };
 }
 
 export interface SnippetContext {

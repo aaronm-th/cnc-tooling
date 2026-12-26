@@ -92,6 +92,22 @@ const playLineField = StateField.define<DecorationSet>({
 
 // --- Eingabefelder „??“ aus Bausteinen: hervorheben, Tab springt zum nächsten
 const FIELD = /\?\?/g;
+// Notizen zu Feldern (aus „??[Notiz]“ im Baustein): Position des „??“ → Text; wandert mit Änderungen mit
+const addNotes = StateEffect.define<{ pos: number; note: string }[]>();
+const notesField = StateField.define<{ pos: number; note: string }[]>({
+  create: () => [],
+  update(notes, tr) {
+    if (tr.docChanged) {
+      notes = notes
+        .map((n) => ({ ...n, pos: tr.changes.mapPos(n.pos, 1) }))
+        // ausgefüllt (kein „??“ mehr an der Stelle) -> Notiz weg
+        .filter((n) => tr.state.doc.sliceString(n.pos, n.pos + 2) === '??');
+    }
+    for (const e of tr.effects) if (e.is(addNotes)) notes = [...notes, ...e.value];
+    return notes;
+  },
+});
+const noteAt = (state: EditorState, pos: number) => state.field(notesField, false)?.find((n) => n.pos === pos)?.note ?? '';
 function fieldRanges(state: EditorState): { from: number; to: number }[] {
   const out: { from: number; to: number }[] = [];
   const text = state.doc.toString();
@@ -118,12 +134,13 @@ function jumpField(v: EditorView, dir: 1 | -1, from?: number): boolean {
   return true;
 }
 class FieldHint extends WidgetType {
-  constructor(private readonly left: number) { super(); }
-  eq(o: FieldHint) { return o.left === this.left; }
+  constructor(private readonly left: number, private readonly note: string) { super(); }
+  eq(o: FieldHint) { return o.left === this.left && o.note === this.note; }
   toDOM() {
     const el = document.createElement('span');
     el.className = 'cm-field-hint';
-    el.textContent = this.left > 1 ? `Wert eingeben · Tab: nächstes (${this.left - 1} weitere)` : 'Wert eingeben';
+    const what = this.note ? `${this.note} – Wert eingeben` : 'Wert eingeben';
+    el.textContent = this.left > 1 ? `${what} · Tab: nächstes (${this.left - 1} weitere)` : what;
     return el;
   }
   ignoreEvent() { return true; }
@@ -134,8 +151,9 @@ function fieldDecorations(v: EditorView): DecorationSet {
   const fields = fieldRanges(v.state);
   for (const r of fields) {
     const active = sel.from === r.from && sel.to === r.to;
-    b.add(r.from, r.to, Decoration.mark({ class: active ? 'cm-field cm-field-active' : 'cm-field' }));
-    if (active) b.add(r.to, r.to, Decoration.widget({ widget: new FieldHint(fields.length), side: 1 }));
+    const note = noteAt(v.state, r.from);
+    b.add(r.from, r.to, Decoration.mark({ class: active ? 'cm-field cm-field-active' : note ? 'cm-field cm-field-note' : 'cm-field' }));
+    if (active) b.add(r.to, r.to, Decoration.widget({ widget: new FieldHint(fields.length, note), side: 1 }));
   }
   return b.finish();
 }
@@ -149,6 +167,24 @@ const fieldPlugin = ViewPlugin.fromClass(class {
 const codeHover = hoverTooltip((v, pos) => {
   const line = v.state.doc.lineAt(pos);
   const text = line.text;
+  // Über einem Eingabefeld: dessen Notiz zeigen
+  const field = fieldRanges(v.state).find((r) => pos >= r.from && pos <= r.to);
+  if (field) {
+    const note = noteAt(v.state, field.from);
+    return {
+      pos: field.from,
+      end: field.to,
+      above: true,
+      create() {
+        const dom = document.createElement('div');
+        dom.className = 'cm-code-tip';
+        const b = document.createElement('b');
+        b.textContent = note || 'Eingabefeld';
+        dom.append(b, document.createTextNode(' – Wert eintragen; Tab springt zum nächsten Feld'));
+        return { dom };
+      },
+    };
+  }
   let s = pos - line.from, e = s;
   while (s > 0 && /[A-Za-z0-9.\-+]/.test(text[s - 1])) s--;
   while (e < text.length && /[A-Za-z0-9.\-+]/.test(text[e])) e++;
@@ -180,6 +216,7 @@ const theme = EditorView.theme({
   '.cm-tooltip': { borderRadius: '8px', border: '1px solid #cbd5e1' },
   '.cm-field': { backgroundColor: '#fef3c7', outline: '1px solid #f59e0b', borderRadius: '2px' },
   '.cm-field-active': { backgroundColor: '#fde68a' },
+  '.cm-field-note': { textDecoration: 'underline dotted #b45309' },
   '.cm-field-hint': {
     marginLeft: '8px', padding: '0 6px', borderRadius: '4px', backgroundColor: '#f59e0b', color: '#fff',
     fontFamily: 'ui-sans-serif, system-ui, sans-serif', fontSize: '11px', fontWeight: '600', verticalAlign: '1px',
@@ -200,6 +237,7 @@ function extensions(): Extension[] {
     syntaxHighlighting(highlight),
     lintGutter(),
     playLineField,
+    notesField,
     fieldPlugin,
     codeHover,
     theme,
@@ -273,14 +311,22 @@ function gotoLine(line: number) {
   view.focus();
 }
 
-function insertAtCursor(text: string) {
+/** Text als ganze Zeilen nach der Cursorzeile einfügen; notes = Notizen zu „??“-Feldern (Stelle im Text) */
+function insertAtCursor(text: string, notes: { offset: number; note: string }[] = []) {
   if (!view) return;
   const sel = view.state.selection.main;
   const line = view.state.doc.lineAt(sel.head);
   // Bausteine immer als ganze Zeilen nach der aktuellen Zeile einfügen
-  const insert = (line.length ? '\n' : '') + text.replace(/\n$/, '');
+  const prefix = line.length ? '\n' : '';
+  const insert = prefix + text.replace(/\n$/, '');
   const at = line.length ? line.to : line.from;
-  view.dispatch({ changes: { from: at, insert }, selection: { anchor: at + insert.length }, scrollIntoView: true });
+  const base = at + prefix.length;
+  view.dispatch({
+    changes: { from: at, insert },
+    selection: { anchor: at + insert.length },
+    effects: notes.length ? addNotes.of(notes.map((n) => ({ pos: base + n.offset, note: n.note }))) : [],
+    scrollIntoView: true,
+  });
   // Eingabefelder im eingefügten Baustein: das erste gleich markieren
   if (insert.includes('??')) jumpField(view, 1, at);
   view.focus();
