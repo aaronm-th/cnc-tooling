@@ -433,13 +433,12 @@ const unknownPlaceholders = computed(() => {
             <select v-model="form.kind" class="input"><option value="lathe">Drehmaschine</option><option value="mill">Fräsmaschine</option></select>
           </label>
           <label><span class="label">Steuerung</span><input v-model="form.control" class="input" placeholder="z. B. Fanuc 0i-TF" /></label>
-          <label><span class="label">Standort / Inventarnr.</span><input v-model="form.location" class="input" /></label>
           <label><span class="label">Eilgang (mm/min)</span><input v-model.number="form.rapid_rate" type="number" min="1" class="input" /></label>
           <label><span class="label">Max. Drehzahl {{ form.kind === 'lathe' ? 'Spindel ' : '' }}(1/min)</span><input v-model.number="form.max_rpm" type="number" min="1" class="input" /></label>
-          <label v-if="form.kind === 'lathe' && form.features.live_tools" title="Leer = wie die Spindel">
-            <span class="label">Max. Drehzahl angetr. Wz. (1/min)</span><OptionalNumber v-model="form.max_live_rpm" class="input" />
+          <label v-if="form.kind === 'lathe' && form.features.live_tools" class="lg:col-span-2" title="Leer = wie die Spindel">
+            <span class="label">Max. Drehzahl angetriebene Werkzeuge (1/min)</span><OptionalNumber v-model="form.max_live_rpm" class="input" />
           </label>
-          <label><span class="label">Dateiendung</span><input v-model="form.file_extension" class="input font-mono" maxlength="10" placeholder=".nc" /></label>
+          <label><span class="label">Dateiendung</span><input v-model="form.file_extension" class="input font-mono" maxlength="10" /></label>
           <label v-if="form.kind === 'lathe'">
             <span class="label">G-Code-System</span>
             <select v-model="form.lathe_system" class="input">

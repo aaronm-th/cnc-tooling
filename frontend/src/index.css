@@ -30,6 +30,17 @@
     @apply w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-800 bg-white
            focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-500 transition;
   }
+  /* Auswahlfelder: eigener Pfeil mit Abstand zum Rand (der eingebaute sitzt direkt am Rahmen) */
+  select.input {
+    @apply appearance-none pr-8 bg-no-repeat;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%2364748b'%3E%3Cpath d='M5.3 7.3a1 1 0 0 1 1.4 0L10 10.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 0-1.4z'/%3E%3C/svg%3E");
+    background-position: right 0.6rem center;
+    background-size: 1rem;
+  }
+  select.input[multiple] {
+    @apply pr-3;
+    background-image: none;
+  }
   .label {
     @apply text-[11px] font-semibold text-slate-500 uppercase tracking-wide block mb-1;
   }
