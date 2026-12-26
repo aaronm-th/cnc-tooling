@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Baustein anlegen/bearbeiten – auf der Seite „Bausteine“ und im Editor („Markierung als Baustein speichern“)
 import { computed, reactive, ref } from 'vue';
-import { Braces, Check, Cpu } from 'lucide-vue-next';
+import { Braces, Check, Cpu, TextCursorInput } from 'lucide-vue-next';
 import Modal from './Modal.vue';
 import { apiService, errorMessage } from '../services/api';
 import { loadSnippets, session } from '../stores/session';
@@ -52,6 +52,19 @@ function insert(make: (selected: string) => string) {
   });
 }
 const addPlaceholder = () => insert((sel) => `{Bezeichnung${sel ? ':' + sel : ''}}`);
+/** Markierte Zahl (oder Cursorstelle) durch ein Eingabefeld „??“ ersetzen */
+function addField() {
+  const el = area.value;
+  if (!el) return;
+  const a = el.selectionStart, b = el.selectionEnd;
+  form.code = form.code.slice(0, a) + '??' + form.code.slice(b);
+  requestAnimationFrame(() => {
+    el.focus();
+    el.setSelectionRange(a + 2, a + 2);
+  });
+}
+const fieldCount = computed(() => (form.code.match(/\?\?/g) ?? []).length);
+const advanced = ref(/\{/.test(props.snippet.code));
 const effect = ref('');
 function addEffect() {
   if (!effect.value) return;
@@ -113,24 +126,40 @@ async function save() {
       <div class="sm:col-span-6">
         <div class="flex flex-wrap items-end gap-2 mb-1">
           <span class="label !mb-0 mr-auto">Code *</span>
-          <button type="button" class="btn-secondary !py-1 !text-xs" title="Platzhalter an der Cursorposition einfügen – markierter Text wird zur Vorgabe" @click="addPlaceholder">
-            <Braces class="h-3.5 w-3.5" /> Platzhalter
-          </button>
-          <div class="flex items-center gap-1">
-            <Cpu class="h-3.5 w-3.5 text-slate-400" />
-            <select v-model="effect" class="input !w-auto !py-1 !text-xs" title="M-/G-Code aus der Code-Tabelle der jeweiligen Maschine einsetzen" @change="addEffect">
-              <option value="">Maschinencode …</option>
-              <option v-for="[k, label] in effects" :key="k" :value="k">{{ label }}</option>
-            </select>
-          </div>
+          <button
+            type="button" class="btn-secondary !py-1 !text-xs"
+            title="Markierte Zahl durch ein Eingabefeld ?? ersetzen – beim Einfügen ins Programm springt man mit Tab von Feld zu Feld"
+            @mousedown.prevent @click="addField"
+          ><TextCursorInput class="h-3.5 w-3.5" /> Eingabefeld ??</button>
+          <template v-if="advanced">
+            <button type="button" class="btn-secondary !py-1 !text-xs" title="Platzhalter an der Cursorposition einfügen – markierter Text wird zur Vorgabe" @click="addPlaceholder">
+              <Braces class="h-3.5 w-3.5" /> Platzhalter
+            </button>
+            <div class="flex items-center gap-1">
+              <Cpu class="h-3.5 w-3.5 text-slate-400" />
+              <select v-model="effect" class="input !w-auto !py-1 !text-xs" title="M-/G-Code aus der Code-Tabelle der jeweiligen Maschine einsetzen" @change="addEffect">
+                <option value="">Maschinencode …</option>
+                <option v-for="[k, label] in effects" :key="k" :value="k">{{ label }}</option>
+              </select>
+            </div>
+          </template>
         </div>
-        <textarea ref="area" v-model="form.code" rows="10" class="input font-mono !text-[13px] leading-snug" spellcheck="false" placeholder="G00 X{Anfahren Ø:52.} Z{Anfahren Z:2.}"></textarea>
-        <p class="text-[11px] text-slate-500 mt-1">
-          <code class="bg-slate-100 px-1 rounded">{Bezeichnung:Vorgabe}</code> wird beim Einfügen abgefragt (gleiche Bezeichnung = gleicher Wert),
-          <code class="bg-slate-100 px-1 rounded">{@wirkung}</code> kommt aus der Code-Tabelle der Maschine.
-          Rechnen: <code class="bg-slate-100 px-1 rounded">{=Startwinkel C + i * 360 / Anzahl}</code>;
-          Zeile wiederholen: <code class="bg-slate-100 px-1 rounded">{*Anzahl - 1}</code> am Zeilenanfang (i = 1, 2, 3 …).
-        </p>
+        <textarea ref="area" v-model="form.code" rows="10" class="input font-mono !text-[13px] leading-snug" spellcheck="false" placeholder="Code einfach hineinkopieren, z. B.&#10;G00 X52. Z2.&#10;G01 Z-20. F0.2"></textarea>
+        <div class="text-[11px] text-slate-500 mt-1 space-y-0.5">
+          <p>
+            Code einfach hineinkopieren – beim Verwenden ändert man die Zahlen im Programm von Hand.
+            Oder Zahlen, die jedes Mal anders sind, durch <code class="bg-amber-100 px-1 rounded">??</code> ersetzen (Zahl markieren, „Eingabefeld ??“):
+            beim Einfügen ist das erste Feld markiert, mit <kbd class="px-1 border rounded bg-white">Tab</kbd> geht es zum nächsten.
+            <span v-if="fieldCount" class="text-amber-700 font-medium">{{ fieldCount }} Eingabefeld{{ fieldCount === 1 ? '' : 'er' }}.</span>
+          </p>
+          <p v-if="advanced">
+            Für Fortgeschrittene: <code class="bg-slate-100 px-1 rounded">{Bezeichnung:Vorgabe}</code> wird beim Einfügen in einem Fenster abgefragt (gleiche Bezeichnung = gleicher Wert),
+            <code class="bg-slate-100 px-1 rounded">{@wirkung}</code> kommt aus der Code-Tabelle der Maschine.
+            Rechnen: <code class="bg-slate-100 px-1 rounded">{=Startwinkel C + i * 360 / Anzahl}</code>;
+            Zeile wiederholen: <code class="bg-slate-100 px-1 rounded">{*Anzahl - 1}</code> am Zeilenanfang (i = 1, 2, 3 …).
+          </p>
+          <button v-else type="button" class="text-sky-700 hover:underline" @click="advanced = true">Für Fortgeschrittene: Platzhalter mit Namen, Rechnen, Maschinencodes …</button>
+        </div>
         <p v-if="problem" class="text-xs text-rose-700 mt-1">{{ problem }}</p>
         <div v-else-if="found.length" class="flex flex-wrap gap-1 mt-1.5">
           <span v-for="p in found" :key="p.name" class="chip !text-[11px] bg-sky-50 border-sky-200 text-sky-800">{{ p.name }}<template v-if="p.value"> = {{ p.value }}</template></span>

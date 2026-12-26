@@ -4,7 +4,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { EditorState, StateEffect, StateField, RangeSetBuilder, type Extension } from '@codemirror/state';
 import {
   Decoration, EditorView, highlightActiveLine, highlightActiveLineGutter, hoverTooltip, keymap, lineNumbers,
-  drawSelection, type DecorationSet,
+  drawSelection, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate,
 } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language';
@@ -90,6 +90,61 @@ const playLineField = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 });
 
+// --- Eingabefelder „??“ aus Bausteinen: hervorheben, Tab springt zum nächsten
+const FIELD = /\?\?/g;
+function fieldRanges(state: EditorState): { from: number; to: number }[] {
+  const out: { from: number; to: number }[] = [];
+  const text = state.doc.toString();
+  for (const m of text.matchAll(FIELD)) out.push({ from: m.index!, to: m.index! + 2 });
+  return out;
+}
+/** Gerade beim Ausfüllen von Eingabefeldern: das Tab nach dem letzten Feld rückt nicht ein */
+let filling = false;
+/** Nächstes/voriges Eingabefeld markieren; false = keins da (Tab rückt dann wie gewohnt ein) */
+function jumpField(v: EditorView, dir: 1 | -1, from?: number): boolean {
+  const fields = fieldRanges(v.state);
+  if (!fields.length) {
+    if (!filling) return false;
+    filling = false;
+    return true;
+  }
+  filling = true;
+  const sel = v.state.selection.main;
+  const at = from ?? (dir > 0 ? sel.to : sel.from);
+  const f = dir > 0
+    ? fields.find((r) => r.from >= at && !(r.from === sel.from && r.to === sel.to)) ?? fields[0]
+    : [...fields].reverse().find((r) => r.to <= at && !(r.from === sel.from && r.to === sel.to)) ?? fields[fields.length - 1];
+  v.dispatch({ selection: { anchor: f.from, head: f.to }, scrollIntoView: true });
+  return true;
+}
+class FieldHint extends WidgetType {
+  constructor(private readonly left: number) { super(); }
+  eq(o: FieldHint) { return o.left === this.left; }
+  toDOM() {
+    const el = document.createElement('span');
+    el.className = 'cm-field-hint';
+    el.textContent = this.left > 1 ? `Wert eingeben · Tab: nächstes (${this.left - 1} weitere)` : 'Wert eingeben';
+    return el;
+  }
+  ignoreEvent() { return true; }
+}
+function fieldDecorations(v: EditorView): DecorationSet {
+  const b = new RangeSetBuilder<Decoration>();
+  const sel = v.state.selection.main;
+  const fields = fieldRanges(v.state);
+  for (const r of fields) {
+    const active = sel.from === r.from && sel.to === r.to;
+    b.add(r.from, r.to, Decoration.mark({ class: active ? 'cm-field cm-field-active' : 'cm-field' }));
+    if (active) b.add(r.to, r.to, Decoration.widget({ widget: new FieldHint(fields.length), side: 1 }));
+  }
+  return b.finish();
+}
+const fieldPlugin = ViewPlugin.fromClass(class {
+  decorations: DecorationSet;
+  constructor(v: EditorView) { this.decorations = fieldDecorations(v); }
+  update(u: ViewUpdate) { if (u.docChanged || u.selectionSet) this.decorations = fieldDecorations(u.view); }
+}, { decorations: (p) => p.decorations });
+
 // --- Erklärung beim Überfahren
 const codeHover = hoverTooltip((v, pos) => {
   const line = v.state.doc.lineAt(pos);
@@ -123,6 +178,12 @@ const theme = EditorView.theme({
   '.cm-play-line': { backgroundColor: '#fef9c3 !important', boxShadow: 'inset 3px 0 0 #eab308' },
   '.cm-code-tip': { padding: '4px 8px', fontSize: '12px', maxWidth: '360px' },
   '.cm-tooltip': { borderRadius: '8px', border: '1px solid #cbd5e1' },
+  '.cm-field': { backgroundColor: '#fef3c7', outline: '1px solid #f59e0b', borderRadius: '2px' },
+  '.cm-field-active': { backgroundColor: '#fde68a' },
+  '.cm-field-hint': {
+    marginLeft: '8px', padding: '0 6px', borderRadius: '4px', backgroundColor: '#f59e0b', color: '#fff',
+    fontFamily: 'ui-sans-serif, system-ui, sans-serif', fontSize: '11px', fontWeight: '600', verticalAlign: '1px',
+  },
   '&.cm-focused': { outline: 'none' },
 });
 
@@ -139,6 +200,7 @@ function extensions(): Extension[] {
     syntaxHighlighting(highlight),
     lintGutter(),
     playLineField,
+    fieldPlugin,
     codeHover,
     theme,
     EditorState.readOnly.of(!!props.readonly),
@@ -147,6 +209,9 @@ function extensions(): Extension[] {
       ...defaultKeymap,
       ...historyKeymap,
       ...searchKeymap,
+      // Tab/Umschalt+Tab: zwischen den Eingabefeldern „??“ springen, sonst einrücken
+      { key: 'Tab', run: (v) => jumpField(v, 1) },
+      { key: 'Shift-Tab', run: (v) => jumpField(v, -1) },
       indentWithTab,
     ]),
     EditorView.updateListener.of((u) => {
@@ -216,6 +281,8 @@ function insertAtCursor(text: string) {
   const insert = (line.length ? '\n' : '') + text.replace(/\n$/, '');
   const at = line.length ? line.to : line.from;
   view.dispatch({ changes: { from: at, insert }, selection: { anchor: at + insert.length }, scrollIntoView: true });
+  // Eingabefelder im eingefügten Baustein: das erste gleich markieren
+  if (insert.includes('??')) jumpField(view, 1, at);
   view.focus();
 }
 

@@ -120,6 +120,12 @@ const featureList = computed(() => {
         schneller geht es im Editor: Zeilen markieren → „Baustein“ → „Markierung als Baustein speichern“.
       </p>
       <ul class="list-disc pl-5 space-y-1">
+        <li><b>Am einfachsten:</b> Code in einen neuen Baustein hineinkopieren. Beim Einfügen kommt er so ins Programm, die Zahlen ändert man von Hand.</li>
+        <li><b>Mit Eingabefeldern:</b> Zahlen, die jedes Mal anders sind, durch <code class="bg-amber-100 px-1 rounded">??</code> ersetzen
+          (Zahl markieren → „Eingabefeld ??“). Beim Einfügen ist das erste Feld markiert und mit „Wert eingeben“ beschriftet – einfach tippen,
+          mit <kbd class="px-1 border rounded bg-white">Tab</kbd> zum nächsten Feld, <kbd class="px-1 border rounded bg-white">Umschalt</kbd>+<kbd class="px-1 border rounded bg-white">Tab</kbd> zurück.
+          Ein vergessenes <code class="bg-amber-100 px-1 rounded">??</code> meldet die Prüfung als Fehler.</li>
+        <li class="pt-1 list-none -ml-5 text-slate-500">Für Fortgeschrittene:</li>
         <li><code class="bg-slate-100 px-1 rounded">{Anfahren Ø:52.}</code> ist ein Platzhalter: Beim Einfügen fragt ein Fenster den Wert ab, „52.“ ist die Vorgabe.
           Gleiche Bezeichnung heißt gleicher Wert. Hat die Vorgabe einen Dezimalpunkt, bekommt eine eingegebene ganze Zahl ihn auch (52 → 52.).</li>
         <li>Platzhalter mit Werkzeug (Vorgabe wie <code class="bg-slate-100 px-1 rounded">T0202</code>) schlagen die Werkzeuge aus dem Rüstplan vor;

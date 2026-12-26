@@ -151,3 +151,11 @@ test('Fräsen: Koordinatendrehung G68/G69', () => {
   assert.deepEqual(at(9), [20, 0]);
   assert.deepEqual(messages(tp).filter((m) => /G5|G6/.test(m)), []);
 });
+
+test('Eingabefelder „??“ aus Bausteinen werden als nicht ausgefüllt gemeldet', () => {
+  const tp = interpret('T1\nM6\nG0 X?? Y-?? Z5. S1000 M3\nM30', mill);
+  const m = messages(tp).filter((x) => x.includes('??'));
+  assert.equal(m.length, 2);
+  assert.ok(m.every((x) => x.startsWith('3:error:Eingabefeld „??“ nach')));
+  assert.ok(!messages(tp).some((x) => x.includes('Unerwartetes Zeichen')));
+});

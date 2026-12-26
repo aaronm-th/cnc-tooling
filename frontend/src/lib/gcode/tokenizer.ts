@@ -207,6 +207,13 @@ export function tokenizeLine(text: string, vars?: MacroVars): TokenizedLine {
           break;
         }
       }
+      // Eingabefeld aus einem Baustein, noch nicht ausgefüllt
+      const q = text[i] === '-' || text[i] === '+' ? i + 1 : i;
+      if (text.startsWith('??', q)) {
+        i = q + 2;
+        out.problems.push({ col: start, len: i - start, message: `Eingabefeld „??“ nach „${letter}“ noch nicht ausgefüllt – Wert eintragen (Tab springt zum nächsten Feld)`, severity: 'error' });
+        continue;
+      }
       const numStart = i;
       if (text[i] === '+' || text[i] === '-') i++;
       let digits = 0;
@@ -235,6 +242,11 @@ export function tokenizeLine(text: string, vars?: MacroVars): TokenizedLine {
       // ":1234" = Programmnummer (ISO)
       i++;
       while (i < len && isDigit(text.charCodeAt(i))) i++;
+      continue;
+    }
+    if (text.startsWith('??', i)) {
+      out.problems.push({ col: i, len: 2, message: 'Eingabefeld „??“ noch nicht ausgefüllt – Wert eintragen (Tab springt zum nächsten Feld)', severity: 'error' });
+      i += 2;
       continue;
     }
     out.problems.push({ col: i, len: 1, message: `Unerwartetes Zeichen „${text[i]}“`, severity: 'error' });
