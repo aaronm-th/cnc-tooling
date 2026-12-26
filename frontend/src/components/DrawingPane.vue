@@ -53,8 +53,8 @@ function openWindow() {
         <button v-if="previewType(current) === 'image'" class="pane-btn" :class="{ dark }" :title="zoom ? 'Einpassen' : 'Originalgröße'" @click="zoom = !zoom">
           <ZoomOut v-if="zoom" class="h-4 w-4" /><ZoomIn v-else class="h-4 w-4" />
         </button>
-        <button class="pane-btn" :class="{ dark }" title="In eigenem Fenster öffnen (z. B. auf dem zweiten Bildschirm)" @click="openWindow">
-          <ExternalLink class="h-4 w-4" />
+        <button class="pane-btn flex items-center gap-1.5" :class="{ dark }" title="In eigenem Fenster öffnen (z. B. auf dem zweiten Bildschirm)" @click="openWindow">
+          <ExternalLink class="h-4 w-4 shrink-0" /><span class="hidden lg:inline text-xs font-medium whitespace-nowrap">In neuem Fenster öffnen</span>
         </button>
         <a class="pane-btn" :class="{ dark }" :href="apiService.attachmentUrl(current.id, true)" title="Herunterladen"><Download class="h-4 w-4" /></a>
         <button v-if="closable" class="pane-btn" :class="{ dark }" title="Vorschau schließen" @click="emit('close')"><X class="h-4 w-4" /></button>
