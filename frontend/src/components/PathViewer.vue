@@ -81,6 +81,8 @@ function curStock(): Stock {
 const mantleR = () => Math.max(props.stock.d / 2, 1);
 
 const showRapid = ref(true);
+/** Vorschubbahnen zeigen – aus (mit Eilgang aus) bleibt nur der Rohteilabtrag */
+const showFeed = ref(true);
 const showMaterial = ref(true);
 /** 3D-Ansicht: Fertigteil als Volumenmodell (sonst nur Kanten) */
 const showSolid = ref(true);
@@ -783,7 +785,7 @@ function drawCached(c: CanvasRenderingContext2D, img: HTMLCanvasElement, st: { s
 }
 
 function renderPaths(doneChunk: number, split: number) {
-  const key = `${buildId}|${spindle.value}|${view.value}|${showRapid.value}|${doneChunk}|${split}|${W}x${H}x${dpr}`;
+  const key = `${buildId}|${spindle.value}|${view.value}|${showRapid.value}|${showFeed.value}|${doneChunk}|${split}|${W}x${H}x${dpr}`;
   const fresh = pathState.valid && pathState.key === key && pathState.scale === scale && pathState.cu === cu && pathState.cv === cv;
   if (fresh) return;
   // Beim Ziehen/Zoomen das alte Bild weiterverwenden (wird skaliert), neu gerechnet wird danach
@@ -1136,7 +1138,7 @@ function drawChunk(c: CanvasRenderingContext2D, ch: { rapid: Path2D; feed: Map<n
     c.setLineDash([]);
   }
   c.lineWidth = 1.6 * px;
-  for (const [tool, p] of ch.feed) {
+  if (showFeed.value) for (const [tool, p] of ch.feed) {
     c.strokeStyle = toolColors.get(tool) ?? PALETTE[0];
     c.stroke(p);
   }
@@ -1476,7 +1478,7 @@ function pick(sx: number, sy: number) {
   const tol = 8 / scale;
   let best = -1, bestD = tol * tol;
   for (let k = 0; k < tp.count; k++) {
-    if (!showRapid.value && tp.type[k] === SEG_RAPID) continue;
+    if (!(tp.type[k] === SEG_RAPID ? showRapid.value : showFeed.value)) continue;
     const o = k * 4;
     const ax = proj[o], ay = proj[o + 1], bx = proj[o + 2], by = proj[o + 3];
     const dx = bx - ax, dy = by - ay;
@@ -1560,7 +1562,7 @@ watch(() => props.part, (g, old) => {
 watch(() => props.tools, () => { invalidate3d(); invalidateMaterial(); requestFrame(); }, { deep: true });
 watch(showMaterial, () => { invalidateMaterial(); requestFrame(); });
 watch(showSolid, () => { buildSolid(); dirty = true; requestFrame(); });
-watch([() => props.cursorLine, showRapid], () => {
+watch([() => props.cursorLine, showRapid, showFeed], () => {
   dirty = true;
   requestFrame();
 });
@@ -1601,6 +1603,9 @@ watch([() => props.cursorLine, showRapid], () => {
       <button class="viewer-btn" @click="fit" title="Ansicht einpassen (Doppelklick)"><Crosshair class="h-3.5 w-3.5" /></button>
       <button class="viewer-btn" :class="showRapid ? '' : 'opacity-50'" @click="showRapid = !showRapid" title="Eilgänge ein/aus">
         <component :is="showRapid ? Eye : EyeOff" class="h-3.5 w-3.5" /><span class="text-red-400">Eilgang</span>
+      </button>
+      <button class="viewer-btn" :class="showFeed ? '' : 'opacity-50'" @click="showFeed = !showFeed" title="Vorschubbahnen ein/aus – mit Eilgang aus bleibt nur der Rohteilabtrag">
+        <component :is="showFeed ? Eye : EyeOff" class="h-3.5 w-3.5" /><span class="text-sky-300">Vorschub</span>
       </button>
       <button
         v-if="view === 'XZ' || view === 'XY' || view === 'ISO' || (view === 'FACE' && isLathe)" class="viewer-btn" :class="showMaterial ? '' : 'opacity-50'"
