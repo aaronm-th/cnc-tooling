@@ -155,6 +155,10 @@ export class Interpreter {
   private spindleOn = false;
   private tool = 0;
   private pendingTool = -1;
+  /** Fräsen: T wechselt direkt ein (ohne M6) */
+  private directT = false;
+  /** Fräsen: Koordinatendrehung G68 (Mittelpunkt, Winkel in rad) */
+  private rot: { cx: number; cy: number; a: number } | null = null;
   private cycle: CycleState | null = null;
   private returnInitial = true; // G98 (Fräsen)
   private ended = false;
@@ -222,6 +226,7 @@ export class Interpreter {
   constructor(opt: InterpretOptions & { home?: Vec }) {
     this.opt = opt;
     this.lathe = opt.kind === 'lathe';
+    this.directT = !this.lathe && !!opt.toolChangeOnT;
     this.home = opt.home ? [...opt.home] as Vec : defaultHome(opt.kind);
     this.pos = [...this.home] as Vec;
     this.plane = this.lathe ? 18 : 17;
@@ -252,8 +257,37 @@ export class Interpreter {
 
   /** Programmkoordinate (+ C-Winkel) -> Werkstückkoordinate; Gegenspindel ohne Spiegelung: Z umdrehen */
   private work(p: Vec, c: number): Vec {
+    if (!this.lathe) return this.rotate(p, 1);
     const w = this.workRaw(p, c);
     return this.sub && this.opt.subMirror === false ? [w[0], w[1], -w[2]] : w;
+  }
+
+  /** Fräsen, G68: Koordinatendrehung in der XY-Ebene um (cx, cy); dir = -1 rechnet zurück */
+  private rotate(p: Vec, dir: 1 | -1): Vec {
+    if (!this.rot) return p;
+    const { cx, cy, a } = this.rot;
+    const ca = Math.cos(a * dir), sa = Math.sin(a * dir);
+    const dx = p[0] - cx, dy = p[1] - cy;
+    return [cx + dx * ca - dy * sa, cy + dx * sa + dy * ca, p[2]];
+  }
+
+  /** G68 X Y R (Drehung ein) bzw. G69 (aus) – die Lage des Werkzeugs bleibt, nur ihre Programmkoordinaten ändern sich */
+  private setRotation(b: Block | null) {
+    const phys = this.rotate(this.pos, 1);
+    if (b) {
+      const s = this.scale;
+      const X = b.get('X'), Y = b.get('Y'), R = b.get('R') ?? 0;
+      // ohne Mittelpunkt: aktuelle Lage (Fanuc); inkrementell (G91) wird R zum bisherigen Winkel addiert
+      const inc = b.hasG(91) || (!b.hasG(90) && !this.absolute);
+      const prev = this.rot?.a ?? 0;
+      this.rot = {
+        cx: X !== undefined ? (inc ? this.pos[0] + X * s : X * s) : this.pos[0],
+        cy: Y !== undefined ? (inc ? this.pos[1] + Y * s : Y * s) : this.pos[1],
+        a: (inc ? prev : 0) + R * D2R,
+      };
+      b.consume('X', 'Y', 'R');
+    } else this.rot = null;
+    this.pos = this.rotate(phys, -1);
   }
 
   private workRaw(p: Vec, c: number): Vec {
@@ -403,9 +437,11 @@ export class Interpreter {
         if (w.letter !== 'G' && w.letter !== 'M') continue;
         const key = codeKey(`${w.letter}${w.value}`);
         const def = this.codeTable.get(key);
-        if (!def) {
+        // G55–G59 gehören zu G54 (die Kurzreferenz führt sie gemeinsam)
+        const asG54 = w.letter === 'G' && [55, 56, 57, 58, 59].includes(w.value) && this.codeTable.has('G54');
+        if (!def && !asG54) {
           this.diag(i, 'warning', `${key} ist in der Code-Tabelle dieser Maschine nicht hinterlegt`, w);
-        } else if (w.letter === 'G' && !def.spindle && (def.effect === 'info' ? !KNOWN_G.has(Math.round(w.value * 10) / 10) : !SIMULATED_EFFECTS.has(def.effect))) {
+        } else if (def && w.letter === 'G' && !def.spindle && (def.effect === 'info' ? !KNOWN_G.has(Math.round(w.value * 10) / 10) : !SIMULATED_EFFECTS.has(def.effect))) {
           this.diagOnce(`nosim${key}`, i, 'info', `${key} (${def.text || EFFECTS[def.effect]}) wird in der Simulation nicht dargestellt`, w);
         }
       }
@@ -704,6 +740,10 @@ export class Interpreter {
     this.texts = texts;
     const vars: MacroVars = new Map();
     this.lines = texts.map((t) => tokenizeLine(t, vars));
+    // Fräsen ohne M6 im ganzen Programm: T wechselt direkt ein (ältere Fanuc), sonst wäre nie ein Werkzeug aktiv
+    if (!this.lathe && this.opt.toolChangeOnT === undefined) {
+      this.directT = !this.lines.some((tl) => tl.words.some((w) => w.letter === 'M' && this.mEffect(w.value) === 'tool_change'));
+    }
     this.lines.forEach((tl, i) => {
       if (tl.n !== null && !this.nMap.has(tl.n)) this.nMap.set(tl.n, i);
     });
@@ -969,6 +1009,8 @@ export class Interpreter {
     else if (this.lathe && (text.length >= 3 || raw.len >= 4)) num = Math.floor(digits / 100);
     if (this.lathe) {
       if (num !== this.tool && num !== 0) this.activateTool(num, w);
+    } else if (this.directT) {
+      if (num !== this.tool && num !== 0) this.activateTool(num, w);
     } else {
       this.pendingTool = num;
     }
@@ -1053,6 +1095,8 @@ export class Interpreter {
       return undefined;
     }
     if (b.hasG(10, 65)) return undefined; // Datensetzen / Makroaufruf
+    if (!this.lathe && b.hasG(68) && this.gEffect(68) !== 'tilt_on') { this.setRotation(b); return undefined; }
+    if (!this.lathe && b.hasG(69) && this.rot) this.setRotation(null);
     if (this.lathe && this.subLetter && b.has(this.subLetter)) this.moveSub(b);
     if (b.hasG(28, 30)) {
       // Über Zwischenpunkt zum Referenzpunkt – nur die angegebenen Achsen

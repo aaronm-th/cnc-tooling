@@ -20,6 +20,7 @@ export function interpretOptions(stock: Stock, machine: Machine | null, tooling:
     axes: m?.axes ?? [],
     codes: m?.codes ?? [],
     subMirror: m?.features?.sub_z_mirror ?? true,
+    toolChangeOnT: m?.features?.tool_change_on_t || undefined,
     // Startpunkt (Werkzeugwechselposition) sinnvoll neben das Rohteil legen
     home: lathe ? [Math.max(s.d / 2 + 40, 50), 0, (s.f || 0) + 80] : [s.x0 + s.w / 2, s.y0 + s.h / 2, 100],
   };

@@ -120,3 +120,34 @@ test('Längsdrehzyklus G90 (System A) wiederholt modal', () => {
   assert.equal(lines.filter((l) => l === 2).length, 4);
   assert.equal(lines.filter((l) => l === 3).length, 4);
 });
+
+test('Fräsen: Werkzeugwechsel mit T allein (ältere Fanuc ohne M6)', () => {
+  const prog = 'T1(HSS SL16L)\nG0 X0. Y0. Z5. S1000 M3\nG1 Z-1. F100.\nT2(VHM BOH.6.8)\nG0 Z5.\nM30';
+  // Programm ohne M6: T wechselt direkt ein
+  const tp = interpret(prog, mill);
+  assert.deepEqual(tp.tools.map((t) => [t.number, t.name, t.diameter]), [[1, 'HSS SL16L', 16], [2, 'VHM BOH.6.8', 6.8]]);
+  assert.equal(tp.tool[tp.lineLast[2]], 1);
+  assert.equal(tp.tool[tp.lineLast[4]], 2);
+  // mit M6 im Programm bleibt T eine Vorwahl
+  const pre = interpret('T1\nM6\nT2\nG0 X0. Y0. Z5. S1000 M3\nM30', mill);
+  assert.equal(pre.tool[pre.lineLast[3]], 1);
+  // Maschineneinstellung „direkt mit T“ gilt auch, wenn irgendwo M6 steht
+  const forced = interpret('T1\nM6\nT2\nG0 X0. Y0. Z5. S1000 M3\nM30', { ...mill, toolChangeOnT: true });
+  assert.equal(forced.tool[forced.lineLast[3]], 2);
+});
+
+test('Fräsen: Koordinatendrehung G68/G69', () => {
+  // Code-Tabelle mit G54, aber ohne G57: G55–G59 gelten als mit G54 hinterlegt
+  const codes = [...['G0', 'G1', 'G2', 'G54', 'G68', 'G69'].map((code) => ({ code, text: '', effect: 'builtin' as const })),
+    { code: 'M3', text: '', effect: 'spindle_cw' as const }, { code: 'M6', text: '', effect: 'tool_change' as const }, { code: 'M30', text: '', effect: 'program_end' as const }];
+  const tp = interpret('T1\nM6\nG0 X0. Y0. Z5. S1000 M3\nG57\nG68 X0. Y0. R90.\nG1 X10. Y0. F100.\nG2 X0. Y-10. R10.\nG69\nG1 X20. Y0.\nM30', { ...mill, codes });
+  const at = (line: number) => { const o = tp.lineLast[line - 1] * 6; return [tp.pts[o + 3], tp.pts[o + 4]].map((v) => Math.round(v * 1000) / 1000 + 0); };
+  // G68 selbst fährt nicht
+  assert.equal(tp.lineLast[4], -1);
+  // X10 wird um 90° gedreht zu Y10, der Bogen endet bei X10 Y0
+  assert.deepEqual(at(6), [0, 10]);
+  assert.deepEqual(at(7), [10, 0]);
+  // nach G69 wieder ungedreht
+  assert.deepEqual(at(9), [20, 0]);
+  assert.deepEqual(messages(tp).filter((m) => /G5|G6/.test(m)), []);
+});

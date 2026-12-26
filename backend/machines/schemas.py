@@ -88,6 +88,7 @@ class Features(Schema):
     b_axis: bool = False
     sub_z_mirror: bool = True
     channels: int = Field(1, ge=1, le=4)
+    tool_change_on_t: bool = False
 
 
 class MachineIn(Schema):

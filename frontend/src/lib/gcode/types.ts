@@ -35,6 +35,8 @@ export interface InterpretOptions {
   codes?: MachineCode[];
   /** Gegenspindel: Z gespiegelt programmiert (Standard) */
   subMirror?: boolean;
+  /** Fräsen: T wechselt direkt ein (ohne M6). Ohne Angabe: so, wenn das Programm kein M6 enthält */
+  toolChangeOnT?: boolean;
 }
 
 export interface Diagnostic {

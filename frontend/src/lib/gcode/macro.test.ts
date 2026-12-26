@@ -88,3 +88,16 @@ G0Z2.
 M30`, { kind: 'lathe', diameterMode: true, latheSystem: 'A', decimalPointCheck: true, rapidRate: 10000, maxRpm: 4000, tools: [] });
   assert.deepEqual(tp.tools.map((t) => [t.number, t.kind, t.diameter, t.guessed]), [[29, 'drill', 9, true]]);
 });
+
+test('Werkzeug aus Werkstattkürzeln erraten', async () => {
+  const { guessTool } = await import('./toolGuess.ts');
+  const g = (s: string) => { const r = guessTool([s]); return r && [r.kind, r.diameter]; };
+  assert.deepEqual(g('HSS SL16L'), ['mill', 16]);
+  assert.deepEqual(g('HSS SR16'), ['mill', 16]);
+  assert.deepEqual(g('VHM SL.10'), ['mill', 10]);
+  assert.deepEqual(g('VHM BOH.6.8'), ['drill', 6.8]);
+  assert.deepEqual(g('MESS.D20'), ['mill', 20]);
+  assert.deepEqual(g('MESS.20'), ['mill', 20]);
+  assert.deepEqual(g('GEW.M8'), ['tap', 8]);
+  assert.deepEqual(g('FASEN 45'), ['mill', 0]);
+});

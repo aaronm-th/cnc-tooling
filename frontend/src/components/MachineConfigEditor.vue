@@ -180,6 +180,12 @@ const codeProblems = computed(() => {
         >
           <input v-model="f.features.sub_z_mirror" type="checkbox" class="h-4 w-4 accent-sky-600" /> Gegenspindel: Z gespiegelt programmiert
         </label>
+        <label
+          v-if="f.kind === 'mill'" class="flex items-center gap-2 cursor-pointer"
+          title="Ältere Steuerungen wechseln schon mit T1 ein, ohne M6. Ohne Haken erkennt die Simulation das an Programmen ganz ohne M6 selbst."
+        >
+          <input v-model="f.features.tool_change_on_t" type="checkbox" class="h-4 w-4 accent-sky-600" /> Werkzeugwechsel direkt mit T (ohne M6)
+        </label>
         <label class="flex items-center gap-2">
           Kanäle / Revolver
           <select v-model.number="f.features.channels" class="input !w-16 !py-0.5"><option v-for="n in 4" :key="n" :value="n">{{ n }}</option></select>

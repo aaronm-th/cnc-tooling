@@ -36,6 +36,8 @@ export const G_CODES: CodeInfo[] = [
   { code: 'G50', text: 'Drehzahlbegrenzung (S…) bzw. Koordinatensystem setzen', only: 'lathe', system: 'A' },
   { code: 'G53', text: 'Bewegung in Maschinenkoordinaten' },
   { code: 'G54', text: 'Nullpunktverschiebung 1 (G54–G59)' },
+  { code: 'G68', text: 'Koordinatendrehung ein (X Y = Drehpunkt, R = Winkel in Grad)', only: 'mill' },
+  { code: 'G69', text: 'Koordinatendrehung aus', only: 'mill' },
   { code: 'G70', text: 'Schlichtzyklus über Kontur P…Q…', only: 'lathe' },
   { code: 'G71', text: 'Längs-Schruppzyklus (1. Satz U=Zustellung R=Abheben, 2. Satz P Q U W F)', only: 'lathe' },
   { code: 'G72', text: 'Plan-Schruppzyklus (1. Satz W=Zustellung R=Abheben, 2. Satz P Q U W F)', only: 'lathe' },
