@@ -41,7 +41,8 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
   nicht belegt sind, Bohrer/Fräser ohne angetriebenen Halter, fehlendes Programmende …
 - **Simulation der Verfahrwege**: Eilgang/Vorschub je Werkzeug farbig, Abspielen mit Geschwindigkeit, Satz für Satz, „bis Cursorzeile“,
   Klick auf eine Bahn springt in den Code. Drehen als X/Z-Schnitt mit Materialabtrag, Fräsen von oben (Tiefe als Grauwert),
-  von vorne/seitlich und in 3D. Fanuc-Drehzyklen G70–G76, G90/G92/G94 (System A) bzw. G77/G78/G79 (System B),
+  von vorne/seitlich und in 3D – auch dort mit Abtrag als Volumen (Drehkontur rotiert, Fräsen von oben bzw. von der Stirnseite
+  als Höhenfeld, mitlaufend beim Abspielen). Fanuc-Drehzyklen G70–G76, G90/G92/G94 (System A) bzw. G77/G78/G79 (System B),
   Bohrzyklen G81–G89
 - **Fertigteil aus dem 3D-Modell in der Simulation**: Das STEP-Modell des Auftrags erscheint als grüne Kontur – beim Drehen
   als Schnitt durch die Drehachse (Achse wird aus den Zylinderflächen erkannt, Z0 an der rechten Planfläche, „Teil umgedreht“

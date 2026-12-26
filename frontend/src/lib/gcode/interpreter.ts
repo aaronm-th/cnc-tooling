@@ -588,7 +588,12 @@ export class Interpreter {
   }
 
   /** Fräser steht in Z (Bearbeitung von der Stirnseite): B ≈ 0°/180°, ohne B-Achse in der Ebene G17 */
+  /** Bohrrichtung des laufenden Bohrzyklus (Drehen), sonst null */
+  private cycleAxis: 'x' | 'z' | null = null;
+
   private axialTool(): boolean {
+    // Bohrzyklen geben die Richtung vor: G83…G86 bohren in Z (Stirnseite), G87…G89 in X (Mantel) – unabhängig von G17/G18/G19
+    if (this.cycleAxis) return this.cycleAxis === 'z';
     if (this.bAngle !== null) {
       const m = ((this.bAngle % 180) + 180) % 180;
       return m < 1 || m > 179;
@@ -1143,9 +1148,18 @@ export class Interpreter {
 
   // --- Bohrzyklen (Fräsen G81…G89, Drehen G83…G89 in Z-Richtung)
   private drillCycle(b: Block, isNew: boolean): number | undefined {
+    if (!this.lathe) return this.drillCycleZ(b, isNew);
+    this.cycleAxis = SIDE_DRILL_LATHE.has(this.cycle!.code) ? 'x' : 'z';
+    try {
+      return this.cycleAxis === 'x' ? this.sideDrillCycle(b, isNew) : this.drillCycleZ(b, isNew);
+    } finally {
+      this.cycleAxis = null;
+    }
+  }
+
+  private drillCycleZ(b: Block, isNew: boolean): number | undefined {
     const c = this.cycle!;
     const s = this.scale;
-    if (this.lathe && SIDE_DRILL_LATHE.has(c.code)) return this.sideDrillCycle(b, isNew);
     const R = b.get('R'), Z = b.get('Z'), Q = b.get('Q'), P = b.get('P');
     if (R !== undefined) c.r = R * s;
     if (Z !== undefined) c.z = Z * s;

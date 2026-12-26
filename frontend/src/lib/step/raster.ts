@@ -9,6 +9,8 @@ export interface SolidView {
   edges: Float32Array;
   /** Normalen an den Dreiecksecken in Ansichtskoordinaten (wie tris); fehlt/0 -> Flächennormale */
   normals?: Float32Array;
+  /** Helligkeitsfaktor je Ecke (fehlt = 1) */
+  shade?: Float32Array;
 }
 
 /** Abbildung Ansicht -> Pixel: x = a·u + e, y = −a·v + f (wie setWorldTransform im PathViewer) */
@@ -31,7 +33,7 @@ function vertexLight(N: Float32Array, o: number, fallback: number): number {
 }
 
 export function rasterizeSolid(view: SolidView, width: number, height: number, t: PixelTransform, edgeBias: number,
-  out?: { img: ImageData; z: Float32Array }): { img: ImageData; z: Float32Array } {
+  out?: { img: ImageData; z: Float32Array }, base: readonly number[] = BASE): { img: ImageData; z: Float32Array } {
   const img = out && out.img.width === width && out.img.height === height ? out.img : new ImageData(width, height);
   const z = out && out.z.length === width * height ? out.z : new Float32Array(width * height);
   const px = img.data;
@@ -60,34 +62,46 @@ export function rasterizeSolid(view: SolidView, width: number, height: number, t
     const kFace = light(nx / nl, ny / nl, nz / nl);
     // Weiche Schattierung: Helligkeit an den Ecken aus den CAD-Normalen, dazwischen interpoliert
     const N = view.normals;
-    const k0 = N ? vertexLight(N, i, kFace) : kFace;
-    const k1 = N ? vertexLight(N, i + 3, kFace) : kFace;
-    const k2 = N ? vertexLight(N, i + 6, kFace) : kFace;
+    const SH = view.shade, si = i / 3;
+    const k0 = (N ? vertexLight(N, i, kFace) : kFace) * (SH ? SH[si] : 1);
+    const k1 = (N ? vertexLight(N, i + 3, kFace) : kFace) * (SH ? SH[si + 1] : 1);
+    const k2 = (N ? vertexLight(N, i + 6, kFace) : kFace) * (SH ? SH[si + 2] : 1);
 
     // Kantenfunktionen inkrementell: je Pixel nach rechts ändern sich w0/w1/w2, Tiefe und Helligkeit linear
     const inv = 1 / area;
+    // Toleranz ~0,02 px senkrecht zur Kante: keine Haarrisse an T-Stößen zusammengefasster Flächen
+    const aa = Math.abs(area);
+    const e0 = -0.1 * Math.hypot(x2 - x1, y2 - y1) / aa, e1 = -0.1 * Math.hypot(x0 - x2, y0 - y2) / aa, e2 = -0.1 * Math.hypot(x1 - x0, y1 - y0) / aa;
     const dw0 = (y1 - y2) * inv, dw1 = (y2 - y0) * inv, dw2 = (y0 - y1) * inv;
     const dz = dw0 * z0 + dw1 * z1 + dw2 * z2;
     const dk = dw0 * k0 + dw1 * k1 + dw2 * k2;
-    const X0 = minX + 0.5;
     for (let y = minY; y <= maxY; y++) {
       const py = y + 0.5;
+      // Zeile nur im Bereich des Dreiecks abtasten (lange, schräge Dreiecke hätten sonst riesige Rechtecke)
+      let xl = Infinity, xr = -Infinity;
+      if ((y0 <= py) !== (y1 <= py)) { const x = x0 + ((py - y0) / (y1 - y0)) * (x1 - x0); xl = Math.min(xl, x); xr = Math.max(xr, x); }
+      if ((y1 <= py) !== (y2 <= py)) { const x = x1 + ((py - y1) / (y2 - y1)) * (x2 - x1); xl = Math.min(xl, x); xr = Math.max(xr, x); }
+      if ((y2 <= py) !== (y0 <= py)) { const x = x2 + ((py - y2) / (y0 - y2)) * (x0 - x2); xl = Math.min(xl, x); xr = Math.max(xr, x); }
+      if (xl > xr) continue;
+      const sx = Math.max(minX, Math.floor(xl - 1)), ex = Math.min(maxX, Math.ceil(xr + 1));
+      if (sx > ex) continue;
+      const X0 = sx + 0.5;
       let w0 = ((x1 - X0) * (y2 - py) - (x2 - X0) * (y1 - py)) * inv;
       let w1 = ((x2 - X0) * (y0 - py) - (x0 - X0) * (y2 - py)) * inv;
       let w2 = 1 - w0 - w1;
       let depth = w0 * z0 + w1 * z1 + w2 * z2;
       let k = w0 * k0 + w1 * k1 + w2 * k2;
-      let row = y * width + minX;
+      let row = y * width + sx;
       let inside = false;
-      for (let x = minX; x <= maxX; x++, row++, w0 += dw0, w1 += dw1, w2 += dw2, depth += dz, k += dk) {
-        if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) {
+      for (let x = sx; x <= ex; x++, row++, w0 += dw0, w1 += dw1, w2 += dw2, depth += dz, k += dk) {
+        if (w0 < e0 || w1 < e1 || w2 < e2) {
           if (inside) break; // Dreieck ist konvex: rechts davon kommt nichts mehr
           continue;
         }
         inside = true;
         if (depth <= z[row]) continue;
         z[row] = depth;
-        px32[row] = 0xff000000 | ((BASE[2] * k) << 16) | ((BASE[1] * k) << 8) | (BASE[0] * k);
+        px32[row] = 0xff000000 | ((base[2] * k) << 16) | ((base[1] * k) << 8) | (base[0] * k);
       }
     }
   }

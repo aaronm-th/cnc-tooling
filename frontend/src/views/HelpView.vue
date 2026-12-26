@@ -186,6 +186,12 @@ const featureList = computed(() => {
         Ob die Rückseite mit gespiegeltem Z programmiert wird (Z0 an der Stirnseite, Z− zum Futter), stellt man an der Maschine unter „Ausstattung“ ein.
         An der Gegenspindel wird das Teil als Rohteil im vollen Durchmesser gezeigt, die Kontur der Vorderseite wird nicht übernommen.</p>
       <p>Der „Abtrag“ ist eine schnelle 2D-Näherung (Drehen im Schnitt X/Z, Fräsen von oben) und zeigt, ob die Kontur ungefähr stimmt. Beim Drehen wird die Schneide als Rechteck ab dem programmierten Punkt angenommen (Breite = 2 × Eckenradius bzw. Stechbreite), ohne Schneidenradiuskorrektur. Die Gegenspindel beginnt nach dem Abstechen mit dem gewendeten Teil samt Hauptspindel-Abtrag.</p>
+      <p><b>Abtrag in 3D:</b> Auch die 3D-Ansicht zeigt das Werkstück mit Abtrag – beim Abspielen mitlaufend. Beim Drehen wird die Kontur
+        aus „Drehen X/Z“ rotiert; fräst das Programm mit Fräser in Z auf der Stirnseite (G17, Stirnbohrzyklen), entsteht ein Höhenfeld
+        von vorn: Taschen, Konturen und Bohrungen der Stirnseite sind dann zu sehen, Einstiche hinter Absätzen und Mantelbearbeitung nicht
+        (dafür „Drehen X/Z“ und „Mantel“). An der Fräsmaschine ist es die Bearbeitung von oben (2,5D). Tiefer liegende Flächen werden
+        dunkler dargestellt; das grüne Fertigteil liegt als Kanten darüber. Auflösung je nach Rohteilgröße etwa 0,1–0,35 mm – eine
+        Sichtprüfung, kein Maßmodell.</p>
       <p class="text-amber-800">Nicht berücksichtigt: Werkzeug- und Schneidenradiuskorrekturen, Nullpunktverschiebungen, Unterprogramme, Sprünge/Schleifen (GOTO, WHILE) und herstellerspezifische Zyklen – einfache Variablen (#100=40.) und Ausdrücke ([#1*2]) werden ausgerechnet (z. B. Siemens CYCLE…). Das Einfahren an der Maschine ersetzt die Simulation nicht.</p>
     </section>
 
