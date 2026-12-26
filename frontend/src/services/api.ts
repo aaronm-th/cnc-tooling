@@ -93,12 +93,6 @@ export const apiService = {
   async deleteSnippet(id: number): Promise<void> {
     await api.delete(`/snippets/${id}/`);
   },
-  async restoreSnippets(): Promise<Snippet[]> {
-    return (await api.post('/snippets/restore/', {})).data;
-  },
-  async resetSnippet(id: number): Promise<Snippet> {
-    return (await api.post(`/snippets/${id}/reset/`, {})).data;
-  },
   async toolingSources(params: { q?: string; machine_id?: number | null; exclude?: number } = {}): Promise<ToolingSource[]> {
     const p: Record<string, string | number> = {};
     if (params.q) p.q = params.q;

@@ -116,7 +116,7 @@ const featureList = computed(() => {
         Bausteine sind fertige Code-Stücke, die im Editor über „Baustein“ hinter der Cursorzeile eingefügt werden. Das Menü zeigt nur,
         was zur Maschine passt (Drehen/Fräsen, angetriebene Werkzeuge) und lässt sich durchsuchen. Je Baustein lässt sich festlegen,
         welche Maschinen ihn verwenden dürfen – z. B. drei baugleiche Drehmaschinen mit denselben M-Codes; ohne Auswahl gilt er für alle.
-        Unter <RouterLink to="/bausteine" class="text-sky-700 hover:underline">Bausteine</RouterLink> lassen sich die mitgelieferten ändern und eigene anlegen;
+        Unter <RouterLink to="/bausteine" class="text-sky-700 hover:underline">Bausteine</RouterLink> legt man sie an und ändert sie;
         schneller geht es im Editor: Zeilen markieren → „Baustein“ → „Markierung als Baustein speichern“.
       </p>
       <ul class="list-disc pl-5 space-y-1">
@@ -125,19 +125,6 @@ const featureList = computed(() => {
           (Zahl markieren → „Eingabefeld ??“). Beim Einfügen ist das erste Feld markiert und mit „Wert eingeben“ beschriftet – einfach tippen,
           mit <kbd class="px-1 border rounded bg-white">Tab</kbd> zum nächsten Feld, <kbd class="px-1 border rounded bg-white">Umschalt</kbd>+<kbd class="px-1 border rounded bg-white">Tab</kbd> zurück.
           Ein vergessenes <code class="bg-amber-100 px-1 rounded">??</code> meldet die Prüfung als Fehler.</li>
-        <li class="pt-1 list-none -ml-5 text-slate-500">Für Fortgeschrittene:</li>
-        <li><code class="bg-slate-100 px-1 rounded">{Anfahren Ø:52.}</code> ist ein Platzhalter: Beim Einfügen fragt ein Fenster den Wert ab, „52.“ ist die Vorgabe.
-          Gleiche Bezeichnung heißt gleicher Wert. Hat die Vorgabe einen Dezimalpunkt, bekommt eine eingegebene ganze Zahl ihn auch (52 → 52.).</li>
-        <li>Platzhalter mit Werkzeug (Vorgabe wie <code class="bg-slate-100 px-1 rounded">T0202</code>) schlagen die Werkzeuge aus dem Rüstplan vor;
-          ein Platzhalter „Bezeichnung“ wird dann mit dem Werkzeugnamen gefüllt.</li>
-        <li><code class="bg-slate-100 px-1 rounded">{@live_tool_cw:M13}</code> setzt den Code aus der Code-Tabelle der Maschine ein (hier: angetriebenes Werkzeug Rechtslauf),
-          sonst den Ersatz nach dem Doppelpunkt. Bleibt die Zeile dadurch leer, fällt sie weg.</li>
-        <li><b>Rechnen und wiederholen:</b> <code class="bg-slate-100 px-1 rounded">{=Startwinkel C + i * 360 / Anzahl Bohrungen}</code> rechnet mit den Werten
-          anderer Platzhalter (+ − * / %, Klammern; Ergebnis auf 3 Stellen, ganze Zahlen mit Punkt: 90.).
-          <code class="bg-slate-100 px-1 rounded">{*Anzahl Bohrungen - 1}</code> am Zeilenanfang wiederholt die Zeile so oft, i zählt dabei 1, 2, 3 …
-          So arbeitet der Baustein „Bohrbild stirnseitig G83“: Anzahl, Lochkreis und Startwinkel eingeben, die C-Positionen rechnet er selbst
-          (5 Bohrungen ab 0° → C72. C144. C216. C288.).</li>
-        <li>Gelöschte Standardbausteine holt „Standard wiederherstellen“ zurück, geänderte setzt der Pfeil am Baustein zurück.</li>
       </ul>
     </section>
 

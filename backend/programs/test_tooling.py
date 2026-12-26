@@ -124,4 +124,3 @@ class SnippetMachinesMigrationTests(TransactionTestCase):
         S = executor.loader.project_state(self.after).apps.get_model('programs', 'Snippet')
         self.assertEqual(list(S.objects.get(id=own.id).machines.values_list('id', flat=True)), [lathe.id])
         self.assertEqual(S.objects.get(id=general.id).machines.count(), 0)
-        self.assertGreater(S.objects.exclude(key='').count(), 0)  # Standardbausteine aus 0007

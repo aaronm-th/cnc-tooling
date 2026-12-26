@@ -1,11 +1,11 @@
 <script setup lang="ts">
-// NC-Bausteine verwalten: Standardbausteine plus eigene, mit Platzhaltern
+// NC-Bausteine verwalten: Code der Werkstatt, „??“ = Eingabefeld
 import { computed, onMounted, ref } from 'vue';
-import { Copy, Pencil, Plus, RotateCcw, Search, Trash2, Undo2 } from 'lucide-vue-next';
+import { Copy, Pencil, Plus, Search, Trash2 } from 'lucide-vue-next';
 import SnippetForm from '../components/SnippetForm.vue';
 import { apiService, errorMessage } from '../services/api';
 import { loadMachines, loadSnippets, session } from '../stores/session';
-import { SNIPPET_GROUPS, SNIPPET_KINDS, placeholders, searchSnippets } from '../lib/gcode/snippets';
+import { SNIPPET_GROUPS, SNIPPET_KINDS, fieldCount, searchSnippets } from '../lib/gcode/snippets';
 import type { Snippet, SnippetData } from '../types';
 
 const loading = ref(true);
@@ -30,11 +30,11 @@ const grouped = computed(() => SNIPPET_GROUPS
 const machineNames = (ids: number[]) => ids.map((id) => session.machines.find((m) => m.id === id)?.name).filter(Boolean).join(', ');
 const kindLabel = (k: string) => SNIPPET_KINDS.find((x) => x.id === k)?.label ?? '';
 
-/** Platzhalter im Code hervorheben (für die Vorschau in der Liste) */
+/** Eingabefelder „??“ im Code hervorheben (für die Vorschau in der Liste) */
 function highlight(code: string): { text: string; ph: boolean }[] {
   const out: { text: string; ph: boolean }[] = [];
   let last = 0;
-  for (const m of code.matchAll(/\{[^{}]*\}/g)) {
+  for (const m of code.matchAll(/\?\?/g)) {
     if (m.index! > last) out.push({ text: code.slice(last, m.index), ph: false });
     out.push({ text: m[0], ph: true });
     last = m.index! + m[0].length;
@@ -51,22 +51,12 @@ function startEdit(s: Snippet) {
   edit.value = { id: s.id, name: s.name, group: s.group, kind: s.kind, machine_ids: [...s.machine_ids], needs_live: s.needs_live, description: s.description, code: s.code };
 }
 function startCopy(s: Snippet) {
-  edit.value = { name: `${s.name} (eigene)`.slice(0, 100), group: s.group, kind: s.kind, machine_ids: [...s.machine_ids], needs_live: s.needs_live, description: s.description, code: s.code };
+  edit.value = { name: `${s.name} (Kopie)`.slice(0, 100), group: s.group, kind: s.kind, machine_ids: [...s.machine_ids], needs_live: s.needs_live, description: s.description, code: s.code };
 }
 async function remove(s: Snippet) {
-  const hint = s.builtin ? '\nStandardbausteine lassen sich über „Standard wiederherstellen“ zurückholen.' : '';
-  if (!confirm(`Baustein „${s.name}“ löschen?${hint}`)) return;
+  if (!confirm(`Baustein „${s.name}“ löschen?`)) return;
   await apiService.deleteSnippet(s.id);
   await loadSnippets(true);
-}
-async function reset(s: Snippet) {
-  if (!confirm(`„${s.name}“ auf den Standard zurücksetzen? Eigene Änderungen daran gehen verloren.`)) return;
-  await apiService.resetSnippet(s.id);
-  await loadSnippets(true);
-}
-async function restore() {
-  if (!confirm('Gelöschte Standardbausteine wieder anlegen? Eigene und geänderte Bausteine bleiben, wie sie sind.')) return;
-  session.snippets = await apiService.restoreSnippets();
 }
 </script>
 
@@ -76,10 +66,9 @@ async function restore() {
       <div class="mr-auto">
         <h1 class="text-xl font-bold text-slate-900">Bausteine</h1>
         <p class="text-sm text-slate-500">
-          NC-Code zum Einfügen im Editor („Baustein“). Platzhalter wie <code class="bg-slate-100 px-1 rounded">{Ø:52.}</code> werden beim Einfügen abgefragt.
+          NC-Code zum Einfügen im Editor („Baustein“). Eingabefelder <code class="bg-amber-100 px-1 rounded">??</code> füllt man nach dem Einfügen mit Tab der Reihe nach aus.
         </p>
       </div>
-      <button class="btn-secondary" title="Gelöschte Standardbausteine wieder anlegen" @click="restore"><RotateCcw class="h-4 w-4" /> Standard wiederherstellen</button>
       <button class="btn-primary" @click="startNew"><Plus class="h-4 w-4" /> Baustein</button>
     </div>
 
@@ -107,20 +96,18 @@ async function restore() {
               nur {{ s.machine_ids.length > 3 ? `${s.machine_ids.length} Maschinen` : machineNames(s.machine_ids) }}
             </span>
             <span v-if="s.needs_live" class="chip !text-[10px] bg-violet-50 border-violet-200 text-violet-700">angetrieben / C-Achse</span>
-            <span v-if="!s.builtin" class="chip !text-[10px] bg-emerald-50 border-emerald-200 text-emerald-700">eigener</span>
-            <span v-if="placeholders(s.code).length" class="text-[11px] text-slate-400">{{ placeholders(s.code).length }} Platzhalter</span>
+            <span v-if="fieldCount(s.code)" class="text-[11px] text-amber-700">{{ fieldCount(s.code) }} Eingabefeld{{ fieldCount(s.code) === 1 ? '' : 'er' }}</span>
             <span class="ml-auto flex items-center">
               <button class="btn-ghost !p-1" title="Bearbeiten" @click="startEdit(s)"><Pencil class="h-4 w-4" /></button>
-              <button class="btn-ghost !p-1" title="Als eigenen Baustein kopieren" @click="startCopy(s)"><Copy class="h-4 w-4" /></button>
-              <button v-if="s.builtin" class="btn-ghost !p-1" title="Auf Standard zurücksetzen" @click="reset(s)"><Undo2 class="h-4 w-4" /></button>
+              <button class="btn-ghost !p-1" title="Kopieren" @click="startCopy(s)"><Copy class="h-4 w-4" /></button>
               <button class="btn-ghost !p-1 hover:!text-rose-600" title="Löschen" @click="remove(s)"><Trash2 class="h-4 w-4" /></button>
             </span>
           </div>
           <p v-if="s.description" class="text-xs text-slate-500">{{ s.description }}</p>
-          <pre class="code"><template v-for="(part, i) in highlight(s.code)" :key="i"><span v-if="part.ph" class="text-sky-700 bg-sky-50 rounded">{{ part.text }}</span><template v-else>{{ part.text }}</template></template></pre>
+          <pre class="code"><template v-for="(part, i) in highlight(s.code)" :key="i"><span v-if="part.ph" class="text-amber-800 bg-amber-100 rounded">{{ part.text }}</span><template v-else>{{ part.text }}</template></template></pre>
         </div>
       </section>
-      <p v-if="!loading && !list.length" class="py-6 text-center text-slate-500">{{ session.snippets.length ? 'Kein Baustein passt zur Suche.' : 'Noch keine Bausteine – „Standard wiederherstellen“ legt die mitgelieferten an.' }}</p>
+      <p v-if="!loading && !list.length" class="py-6 text-center text-slate-500">{{ session.snippets.length ? 'Kein Baustein passt zur Suche.' : 'Noch keine Bausteine – „+ Baustein“ und Code hineinkopieren, oder im Editor Zeilen markieren → „Baustein“ → „Markierung als Baustein speichern“.' }}</p>
     </div>
 
     <SnippetForm v-if="edit" :snippet="edit" @close="edit = null" @saved="edit = null" />

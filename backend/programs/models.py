@@ -112,11 +112,10 @@ class Revision(models.Model):
 
 
 class Snippet(models.Model):
-    """NC-Baustein zum Einfügen im Editor – Standardbausteine (key gesetzt) plus eigene der Werkstatt."""
+    """NC-Baustein zum Einfügen im Editor (Code der Werkstatt, „??“ = Eingabefeld)."""
     GROUP_CHOICES = list(SNIPPET_GROUPS.items())
     KIND_CHOICES = list(SNIPPET_KINDS.items())
 
-    key = models.CharField('Standard-Schlüssel', max_length=40, blank=True, db_index=True)
     group = models.CharField('Gruppe', max_length=20, choices=GROUP_CHOICES, default='other')
     kind = models.CharField('Maschinenart', max_length=10, choices=KIND_CHOICES, blank=True, default='')
     # leer = alle Maschinen (der passenden Art)
@@ -136,10 +135,6 @@ class Snippet(models.Model):
 
     def __str__(self):
         return self.name
-
-    @property
-    def builtin(self) -> bool:
-        return bool(self.key)
 
 
 class Transfer(models.Model):

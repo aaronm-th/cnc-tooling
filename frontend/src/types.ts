@@ -277,12 +277,9 @@ export interface MeasureProgram {
 
 export type SnippetGroup = 'start' | 'turning' | 'grooving' | 'drilling' | 'thread' | 'milling' | 'live' | 'end' | 'other';
 
-/** NC-Baustein; Platzhalter {Bezeichnung:Vorgabe} werden beim Einfügen abgefragt, {@wirkung} kommt aus der Code-Tabelle */
+/** NC-Baustein; „??“ im Code = Eingabefeld, nach dem Einfügen mit Tab auszufüllen */
 export interface Snippet {
   id: number;
-  /** Schlüssel des Standardbausteins, leer bei eigenen */
-  key: string;
-  builtin: boolean;
   name: string;
   group: SnippetGroup;
   /** '' = Drehen und Fräsen */

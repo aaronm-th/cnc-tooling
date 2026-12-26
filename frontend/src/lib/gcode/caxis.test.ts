@@ -102,20 +102,6 @@ test('C-Achse ohne Einschalt-Code wird gemeldet', () => {
   assert.deepEqual(msgs(ok), []);
 });
 
-test('Bausteine für angetriebene Werkzeuge laufen ohne Meldung', async () => {
-  const { fillSnippet } = await import('./snippets.ts');
-  const { readFileSync } = await import('node:fs');
-  const std = JSON.parse(readFileSync(new URL('../../../../backend/programs/standard_snippets.json', import.meta.url), 'utf-8')) as { key: string; group: string; code: string }[];
-  const live = std.filter((s) => s.group === 'live');
-  const end = std.find((s) => s.key === 'lathe_end')!;
-  for (const table of [codes, CODE_PRESETS.find((p) => p.id === 'mazak_eia')!.codes('A')]) {
-    const src = ['G97 S500 M03', ...live.map((s) => fillSnippet(s.code, {}, table)), fillSnippet(end.code, {}, table)].join('\n');
-    const tp = interpret(src, { ...opt, codes: table });
-    assert.deepEqual(msgs(tp), []);
-    assert.equal(tp.hasMill, true);
-  }
-});
-
 test('Nach C-Achse aus bzw. Spindel ein wird wieder normal gedreht', () => {
   const src = 'M13 S2000\nM18\nG98 G00 X40. Z2. C90.\nM15\nM45\nG99 G97 S800 M03\nG00 X42. Z-10.\nG01 X-1. F0.05\nM30';
   const tp = interpret(src, opt);

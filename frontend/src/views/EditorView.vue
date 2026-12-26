@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router';
 import { useLeaveGuard } from '../lib/leaveGuard';
 import {
-  AlertTriangle, ArrowLeft, Braces, ChevronDown, CircleAlert, Code2, Copy, Download, FileImage, Info, ListOrdered, MonitorPlay,
+  AlertTriangle, ArrowLeft, TextCursorInput, ChevronDown, CircleAlert, Code2, Copy, Download, FileImage, Info, ListOrdered, MonitorPlay,
   PanelBottom, PanelRight, Printer, Puzzle, Save, Search, Send, Settings2, SquarePlus, Target, X, HardDriveDownload,
 } from 'lucide-vue-next';
 import DrawingPane from '../components/DrawingPane.vue';
@@ -15,9 +15,8 @@ import { useToolpath } from '../lib/gcode/useToolpath';
 import { SEG_FEED } from '../lib/gcode/types';
 import { interpretOptions } from '../lib/gcode/options';
 import { removeNumbers, renumber, upperCase } from '../lib/gcode/textTools';
-import { SNIPPET_GROUPS, fillSnippet, placeholders, searchSnippets, snippetsFor } from '../lib/gcode/snippets';
+import { SNIPPET_GROUPS, fieldCount, searchSnippets, snippetsFor } from '../lib/gcode/snippets';
 import SnippetForm from '../components/SnippetForm.vue';
-import SnippetInsert from '../components/SnippetInsert.vue';
 import CodeEditor from '../components/CodeEditor.vue';
 import PathViewer from '../components/PathViewer.vue';
 import StockFields from '../components/StockFields.vue';
@@ -243,7 +242,7 @@ function transform(fn: (s: string) => string) {
   editor.value?.replaceAll(fn(code.value));
 }
 
-// --- Bausteine (Seite „Bausteine“), passend zur Maschine; mit Platzhaltern -> erst Werte abfragen
+// --- Bausteine (Seite „Bausteine“), passend zur Maschine; Code wird unverändert eingefügt, „??“ = Eingabefeld (Tab)
 const hasLiveTools = computed(() => {
   const m = machine.value;
   return !!m && m.kind === 'lathe' && (m.features?.live_tools || m.features?.c_axis || m.axes.some((a) => a.role === 'c_main'));
@@ -255,7 +254,6 @@ const snippetGroups = computed(() => {
   const found = searchSnippets(snippets.value, snippetQ.value);
   return SNIPPET_GROUPS.map((g) => ({ ...g, items: found.filter((s) => s.group === g.id) })).filter((g) => g.items.length);
 });
-const inserting = ref<Snippet | null>(null);
 const newSnippet = ref<SnippetData | null>(null);
 async function openSnippets() {
   menu.value = menu.value === 'snippets' ? '' : 'snippets';
@@ -270,12 +268,8 @@ async function openSnippets() {
 }
 function pickSnippet(s: Snippet) {
   menu.value = '';
-  if (placeholders(s.code).length) inserting.value = s;
-  else insertSnippet(fillSnippet(s.code, {}, machine.value?.codes ?? []));
-}
-function insertSnippet(text: string) {
-  inserting.value = null;
-  editor.value?.insertAtCursor(text);
+  // Code unverändert einfügen; Eingabefelder „??“ füllt man danach mit Tab aus
+  editor.value?.insertAtCursor(s.code);
 }
 function saveSelectionAsSnippet() {
   menu.value = '';
@@ -513,7 +507,7 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
               <button v-for="sn in g.items" :key="sn.id" class="w-full text-left px-3 py-1.5 text-sm hover:bg-sky-50 cursor-pointer flex items-center gap-2"
                 :title="sn.description || sn.code" @click="pickSnippet(sn)">
                 <span class="flex-1 min-w-0 truncate">{{ sn.name }}</span>
-                <Braces v-if="placeholders(sn.code).length" class="h-3.5 w-3.5 text-sky-500 shrink-0" title="mit Platzhaltern – Werte werden abgefragt" />
+                <TextCursorInput v-if="fieldCount(sn.code)" class="h-3.5 w-3.5 text-amber-500 shrink-0" title="mit Eingabefeldern ?? – nach dem Einfügen mit Tab ausfüllen" />
               </button>
             </template>
             <p v-if="!snippetGroups.length && !snippetError" class="px-3 py-2 text-sm text-slate-500">{{ snippetQ ? 'Nichts gefunden.' : 'Keine Bausteine für diese Maschine.' }}</p>
@@ -751,10 +745,6 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
     <FetchFromMachine
       v-if="ftpDialog === 'fetch'" :machine-id="machine?.id" :current="code" :current-label="dirty ? 'im Editor' : `Version ${program?.version}`"
       :hint="machineFilename" :number="meta.number" @close="ftpDialog = ''" @take="(c, p, mid) => takeFromMachine(c, p, mid, true)"
-    />
-    <SnippetInsert
-      v-if="inserting" :snippet="inserting" :tooling="meta.tooling ?? []" :lathe="kind === 'lathe'" :codes="machine?.codes ?? []"
-      @insert="insertSnippet" @close="inserting = null"
     />
     <SnippetForm v-if="newSnippet" :snippet="newSnippet" @close="newSnippet = null" @saved="newSnippet = null" />
 

@@ -5,8 +5,7 @@ from django.db import migrations, models
 
 
 def seed(apps, schema_editor):
-    from programs.snippets import seed as seed_snippets
-    seed_snippets(apps.get_model('programs', 'Snippet'))
+    """Legte früher die Standardbausteine an – die gibt es nicht mehr (siehe 0011)."""
 
 
 class Migration(migrations.Migration):

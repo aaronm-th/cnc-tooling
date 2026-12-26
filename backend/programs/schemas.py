@@ -212,8 +212,6 @@ class SnippetIn(Schema):
 
 class SnippetOut(Schema):
     id: int
-    key: str
-    builtin: bool
     name: str
     group: str
     kind: str
