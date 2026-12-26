@@ -139,8 +139,8 @@ class FieldHint extends WidgetType {
   toDOM() {
     const el = document.createElement('span');
     el.className = 'cm-field-hint';
-    const what = this.note ? `${this.note} – Wert eingeben` : 'Wert eingeben';
-    el.textContent = this.left > 1 ? `${what} · Tab: nächstes (${this.left - 1} weitere)` : what;
+    const next = this.left > 1 ? `Tab → nächstes (${this.left - 1})` : '';
+    el.textContent = [this.note, next].filter(Boolean).join(' · ');
     return el;
   }
   ignoreEvent() { return true; }
@@ -153,7 +153,7 @@ function fieldDecorations(v: EditorView): DecorationSet {
     const active = sel.from === r.from && sel.to === r.to;
     const note = noteAt(v.state, r.from);
     b.add(r.from, r.to, Decoration.mark({ class: active ? 'cm-field cm-field-active' : note ? 'cm-field cm-field-note' : 'cm-field' }));
-    if (active) b.add(r.to, r.to, Decoration.widget({ widget: new FieldHint(fields.length, note), side: 1 }));
+    if (active && (note || fields.length > 1)) b.add(r.to, r.to, Decoration.widget({ widget: new FieldHint(fields.length, note), side: 1 }));
   }
   return b.finish();
 }
@@ -180,7 +180,7 @@ const codeHover = hoverTooltip((v, pos) => {
         dom.className = 'cm-code-tip';
         const b = document.createElement('b');
         b.textContent = note || 'Eingabefeld';
-        dom.append(b, document.createTextNode(' – Wert eintragen; Tab springt zum nächsten Feld'));
+        dom.append(b, document.createTextNode(' · Tab → nächstes Feld'));
         return { dom };
       },
     };
@@ -215,7 +215,7 @@ const theme = EditorView.theme({
   '.cm-code-tip': { padding: '4px 8px', fontSize: '12px', maxWidth: '360px' },
   '.cm-tooltip': { borderRadius: '8px', border: '1px solid #cbd5e1' },
   '.cm-field': { backgroundColor: '#fef3c7', outline: '1px solid #f59e0b', borderRadius: '2px' },
-  '.cm-field-active': { backgroundColor: '#fde68a' },
+  '.cm-field-active': { backgroundColor: '#fcd34d', outline: '2px solid #d97706', color: '#78350f' },
   '.cm-field-note': { textDecoration: 'underline dotted #b45309' },
   '.cm-field-hint': {
     marginLeft: '8px', padding: '0 6px', borderRadius: '4px', backgroundColor: '#f59e0b', color: '#fff',

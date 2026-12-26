@@ -127,7 +127,7 @@ const featureList = computed(() => {
           Ein vergessenes <code class="bg-amber-100 px-1 rounded">??</code> meldet die Prüfung als Fehler.</li>
         <li><b>Notiz zum Feld:</b> <code class="bg-amber-100 px-1 rounded">Z??[Bohrtiefe, negativ]</code> – die Notiz in eckigen Klammern erscheint beim Einfügen
           am markierten Feld und beim Drüberfahren mit der Maus; ins Programm kommt nur <code class="bg-amber-100 px-1 rounded">??</code>.
-          Im Formular: Notiz ins Feld neben „Eingabefeld ??“ schreiben, dann Zahl markieren und klicken.</li>
+          Im Formular: Zahl markieren → „Eingabefeld ??“, danach fragt eine Zeile über dem Code nach der Notiz (Enter übernimmt, Esc ohne Notiz).</li>
       </ul>
     </section>
 
