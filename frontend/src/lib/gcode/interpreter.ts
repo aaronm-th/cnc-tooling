@@ -780,8 +780,14 @@ export class Interpreter {
       if (limitBlock) this.rpmLimit = S;
       else if (this.css) this.vc = S;
       else this.rpm = S;
-      if (!limitBlock && !this.css && this.opt.maxRpm > 0 && S > this.opt.maxRpm) {
-        this.diag(i, 'warning', `Drehzahl S${S} liegt über der Maschinengrenze (${this.opt.maxRpm} 1/min)`, b.word('S'));
+      // angetriebenes Werkzeug: wird in diesem Satz eingeschaltet oder läuft schon (und keine Spindel wird gestartet)
+      const effs = b.m.map((m) => this.mEffect(m));
+      const live = this.lathe && (effs.some((e) => e === 'live_tool_cw' || e === 'live_tool_ccw')
+        || (this.liveToolOn && !effs.some((e) => e === 'spindle_cw' || e === 'spindle_ccw')));
+      const max = live && (this.opt.maxLiveRpm ?? 0) > 0 ? this.opt.maxLiveRpm! : this.opt.maxRpm;
+      if (!limitBlock && !this.css && max > 0 && S > max) {
+        const what = live && (this.opt.maxLiveRpm ?? 0) > 0 ? 'Grenze der angetriebenen Werkzeuge' : 'Maschinengrenze';
+        this.diag(i, 'warning', `Drehzahl S${S} liegt über der ${what} (${max} 1/min)`, b.word('S'));
       }
     }
     if (this.css && b.hasG(96) && this.lathe && !this.rpmLimit) {

@@ -14,6 +14,7 @@ export function interpretOptions(stock: Stock, machine: Machine | null, tooling:
     decimalPointCheck: m ? m.decimal_point_check : true,
     rapidRate: m?.rapid_rate ?? 10000,
     maxRpm: m?.max_rpm ?? 4000,
+    maxLiveRpm: m?.max_live_rpm || 0,
     // Rüstplan des Programms – nicht die Grundbelegung der Maschine
     tools: tooling.map((t) => ({ number: t.number, name: t.name, kind: t.kind, diameter: t.diameter, corner_radius: t.corner_radius, live: t.live })),
     axes: m?.axes ?? [],

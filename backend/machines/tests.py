@@ -58,3 +58,4 @@ class MachineConfigTests(ApiTestCase):
         m = self.call('post', '/machines/', data)
         self.assertEqual(len(m['codes']), len(f['codes']))
         self.assertEqual(next(c for c in m['codes'] if c['code'] == 'G55')['spindle'], 'sub')
+        self.assertEqual((m['max_rpm'], m['max_live_rpm']), (5000, 10000))

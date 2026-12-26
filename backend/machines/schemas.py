@@ -100,6 +100,7 @@ class MachineIn(Schema):
     decimal_point_check: bool = True
     rapid_rate: int = Field(10000, ge=1)
     max_rpm: int = Field(4000, ge=1)
+    max_live_rpm: int = Field(0, ge=0)
     file_extension: str = Field('.nc', max_length=10)
     crlf: bool = True
     template: str = ''

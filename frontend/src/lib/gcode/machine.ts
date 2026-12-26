@@ -341,6 +341,7 @@ export interface MachineFileBase {
   decimal_point_check?: boolean;
   rapid_rate?: number;
   max_rpm?: number;
+  max_live_rpm?: number;
   file_extension?: string;
   crlf?: boolean;
   template?: string;
@@ -408,6 +409,7 @@ export function parseConfigFile(text: string): MachineConfigFile {
     str('location'); str('file_extension'); str('template'); str('notes'); str('color');
     bool('diameter_mode'); bool('decimal_point_check'); bool('crlf');
     int('rapid_rate'); int('max_rpm');
+    if (typeof m.max_live_rpm === 'number' && m.max_live_rpm >= 0) machine.max_live_rpm = Math.round(m.max_live_rpm);
     if (m.lathe_system === 'A' || m.lathe_system === 'B') machine.lathe_system = m.lathe_system;
   }
   const num = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);

@@ -25,6 +25,8 @@ export interface InterpretOptions {
   /** Eilgang in mm/min, für die Laufzeitabschätzung */
   rapidRate: number;
   maxRpm: number;
+  /** Drehen: Grenze für angetriebene Werkzeuge (0/fehlt = wie maxRpm) */
+  maxLiveRpm?: number;
   /** Rüstplan des Programms (leer = keine Prüfung der Werkzeugplätze) */
   tools: ToolInfo[];
   /** Achsen der Maschine (leer/fehlend = keine Prüfung der Achsbuchstaben) */

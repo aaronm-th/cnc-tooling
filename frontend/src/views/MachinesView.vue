@@ -25,7 +25,7 @@ const selected = computed(() => session.machines.find((m) => m.id === selectedId
 function emptyMachine(kind: 'lathe' | 'mill' = 'lathe'): MachineData {
   return {
     name: '', kind, control: '', location: '', diameter_mode: kind === 'lathe', lathe_system: 'A',
-    decimal_point_check: true, rapid_rate: kind === 'lathe' ? 15000 : 20000, max_rpm: kind === 'lathe' ? 4000 : 10000,
+    decimal_point_check: true, rapid_rate: kind === 'lathe' ? 15000 : 20000, max_rpm: kind === 'lathe' ? 4000 : 10000, max_live_rpm: 0,
     file_extension: '.nc', crlf: true, template: '', notes: '', color: COLORS[session.machines.length % COLORS.length],
     ...defaultConfig(kind, 'A'),
   };
@@ -113,7 +113,7 @@ function exportConfig() {
     format: 'cnc-werkstatt-maschine', version: 2, name: form.name, kind: form.kind, control: form.control,
     machine: {
       location: form.location, diameter_mode: form.diameter_mode, lathe_system: form.lathe_system, decimal_point_check: form.decimal_point_check,
-      rapid_rate: form.rapid_rate, max_rpm: form.max_rpm, file_extension: form.file_extension, crlf: form.crlf,
+      rapid_rate: form.rapid_rate, max_rpm: form.max_rpm, max_live_rpm: form.max_live_rpm, file_extension: form.file_extension, crlf: form.crlf,
       template: form.template, notes: form.notes, color: form.color,
     },
     axes: form.axes,
@@ -428,7 +428,10 @@ const unknownPlaceholders = computed(() => {
           <label><span class="label">Steuerung</span><input v-model="form.control" class="input" placeholder="z. B. Fanuc 0i-TF" /></label>
           <label><span class="label">Standort / Inventarnr.</span><input v-model="form.location" class="input" /></label>
           <label><span class="label">Eilgang (mm/min)</span><input v-model.number="form.rapid_rate" type="number" min="1" class="input" /></label>
-          <label><span class="label">Max. Drehzahl (1/min)</span><input v-model.number="form.max_rpm" type="number" min="1" class="input" /></label>
+          <label><span class="label">Max. Drehzahl {{ form.kind === 'lathe' ? 'Spindel ' : '' }}(1/min)</span><input v-model.number="form.max_rpm" type="number" min="1" class="input" /></label>
+          <label v-if="form.kind === 'lathe' && form.features.live_tools" title="Leer = wie die Spindel">
+            <span class="label">Max. Drehzahl angetr. Werkzeuge (1/min)</span><OptionalNumber v-model="form.max_live_rpm" class="input" />
+          </label>
           <label><span class="label">Dateiendung</span><input v-model="form.file_extension" class="input font-mono" maxlength="10" placeholder=".nc" /></label>
           <label v-if="form.kind === 'lathe'">
             <span class="label">G-Code-System</span>

@@ -150,3 +150,14 @@ test('Fräskopf-Lage: B0/B180 stirnseitig (axial), B90 radial, ohne B-Achse nach
   assert.equal(lastAxial(prog('', 'G17'), opt), true);
   assert.equal(lastAxial(prog('', 'G19'), opt), false);
 });
+
+test('Drehzahlgrenze: angetriebene Werkzeuge gegen eigene Grenze, Spindel gegen die Spindelgrenze', () => {
+  const o = { ...opt, maxRpm: 5000, maxLiveRpm: 10000 };
+  const over = (src: string, oo = o) => interpret(src, oo).diagnostics.filter((d) => d.message.includes('liegt über'));
+  assert.equal(over('G97 S8000 M13\nM30').length, 0); // angetriebenes Werkzeug, im selben Satz eingeschaltet
+  assert.equal(over('M13 S2000\nS9000\nM30').length, 0); // läuft schon
+  assert.match(over('G97 S12000 M13\nM30')[0].message, /angetriebenen Werkzeuge \(10000/);
+  assert.match(over('G97 S6000 M3\nM30')[0].message, /Maschinengrenze \(5000/);
+  assert.match(over('M13 S2000\nS6000 M3\nM30')[0].message, /Maschinengrenze/); // Spindel wird gestartet
+  assert.equal(over('G97 S8000 M13\nM30', { ...o, maxLiveRpm: 0 }).length, 1); // ohne eigene Grenze: wie die Spindel
+});

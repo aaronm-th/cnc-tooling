@@ -10,12 +10,13 @@
     "lathe_system": "A",
     "decimal_point_check": true,
     "rapid_rate": 24000,
-    "max_rpm": 6000,
+    "max_rpm": 5000,
+    "max_live_rpm": 10000,
     "file_extension": ".nc",
     "crlf": true,
     "template": "",
     "color": "#0ea5e9",
-    "notes": "Code-Tabelle mit dem Maschinenhandbuch (Kap. 6.12 G-Codes, 6.13 M-Codes) abgeglichen. Eilgang und Höchstdrehzahl bitte noch aus dem Handbuch bzw. Typenschild übernehmen. M121–M129 und M601–M603 (nur MDI-Betrieb) sind nicht hinterlegt."
+    "notes": "Code-Tabelle mit dem Maschinenhandbuch (Kap. 6.12 G-Codes, 6.13 M-Codes) abgeglichen. Höchstdrehzahl Haupt-/Gegenspindel 5000 1/min, angetriebene Werkzeuge 10000 1/min. Eilgang (24000 mm/min) ist noch geschätzt. M121–M129 und M601–M603 (nur MDI-Betrieb) sind nicht hinterlegt."
   },
   "axes": [
     {

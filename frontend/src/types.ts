@@ -87,6 +87,8 @@ export interface Machine {
   decimal_point_check: boolean;
   rapid_rate: number;
   max_rpm: number;
+  /** angetriebene Werkzeuge; 0 = wie die Spindel */
+  max_live_rpm: number;
   file_extension: string;
   crlf: boolean;
   template: string;

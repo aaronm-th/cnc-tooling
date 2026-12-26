@@ -58,6 +58,8 @@ class Machine(models.Model):
     decimal_point_check = models.BooleanField('Warnung bei fehlendem Dezimalpunkt', default=True)
     rapid_rate = models.PositiveIntegerField('Eilgang (mm/min)', default=10000)
     max_rpm = models.PositiveIntegerField('Max. Drehzahl (1/min)', default=4000)
+    # Angetriebene Werkzeuge (Drehmaschine): eigene Grenze; 0 = wie die Spindel
+    max_live_rpm = models.PositiveIntegerField('Max. Drehzahl angetriebene Werkzeuge (1/min)', default=0, db_default=0)
     file_extension = models.CharField('Dateiendung', max_length=10, default='.nc')
     crlf = models.BooleanField('Windows-Zeilenenden (CRLF)', default=True)
     template = models.TextField('Programmvorlage', blank=True)
