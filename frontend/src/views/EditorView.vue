@@ -245,7 +245,7 @@ function transform(fn: (s: string) => string) {
 // --- Bausteine (Seite „Bausteine“), passend zur Maschine; Code wird unverändert eingefügt, „??“ = Eingabefeld (Tab)
 const hasLiveTools = computed(() => {
   const m = machine.value;
-  return !!m && m.kind === 'lathe' && (m.features?.live_tools || m.features?.c_axis || m.axes.some((a) => a.role === 'c_main'));
+  return !!m && m.kind === 'lathe' && (m.features?.live_tools || m.axes.some((a) => a.role === 'c_main'));
 });
 const snippetQ = ref('');
 const snippetError = ref('');

@@ -76,8 +76,8 @@ function pickDir(path: string) {
       <label class="inline-flex items-center gap-2 text-sm"><input v-model="form.enabled" type="checkbox" /> Aktiv</label>
     </div>
     <p class="text-xs text-slate-500 mb-3">
-      Programme direkt aus dem Editor an die Maschine senden und von ihr holen. Die Zugangsdaten bleiben hier gespeichert und
-      kommen nicht in die Maschinen-Datei (Export). Die Verbindung baut der Server auf, auf dem die App läuft – die Maschine muss von dort erreichbar sein.
+      Programme aus dem Editor an die Maschine senden und von ihr holen. Der App-Server verbindet sich, die Maschine muss von dort erreichbar sein.
+      Die Zugangsdaten kommen nicht in den Export.
     </p>
     <form class="grid sm:grid-cols-6 gap-3" @submit.prevent="save">
       <label class="sm:col-span-3"><span class="label">Adresse (IP)</span><input v-model.trim="form.host" class="input font-mono" placeholder="192.168.178.107" /></label>
@@ -101,7 +101,7 @@ function pickDir(path: string) {
         <FtpBrowser :machine-id="machineId" mode="dir" :settings="payload()" :start="form.directory" :extension="extension" @pick="pickDir" />
       </div>
       <label class="sm:col-span-6 inline-flex items-center gap-2 text-sm">
-        <input v-model="form.passive" type="checkbox" /> Passiver Modus <span class="text-xs text-slate-400">(Standard; nur abschalten, wenn die Steuerung es verlangt – aktiv klappt aus Docker heraus meist nicht)</span>
+        <input v-model="form.passive" type="checkbox" /> Passiver Modus <span class="text-xs text-slate-400">(nur abschalten, wenn die Steuerung es verlangt)</span>
       </label>
       <div class="sm:col-span-6 flex flex-wrap items-center gap-2">
         <button type="button" class="btn-secondary" :disabled="!form.host || busy" @click="test"><PlugZap class="h-4 w-4" /> Verbindung testen</button>

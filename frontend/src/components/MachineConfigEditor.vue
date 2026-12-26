@@ -55,12 +55,9 @@ function setLimit(i: number, key: 'min' | 'max', v: string) {
   f.axes[i][key] = n === null || Number.isNaN(n) ? null : n;
 }
 
-const FEATURES: { key: 'c_axis' | 'live_tools' | 'sub_spindle' | 'c_axis_sub' | 'b_axis'; label: string; lathe?: boolean }[] = [
-  { key: 'c_axis', label: 'C-Achse (Hauptspindel als Rundachse)', lathe: true },
-  { key: 'live_tools', label: 'Angetriebene Werkzeuge', lathe: true },
-  { key: 'sub_spindle', label: 'Gegenspindel', lathe: true },
-  { key: 'c_axis_sub', label: 'Gegenspindel als C-Achse', lathe: true },
-  { key: 'b_axis', label: 'Schwenkkopf / 5-Achs-Bearbeitung' },
+const FEATURES: { key: 'live_tools' | 'sub_spindle'; label: string; title: string; lathe?: boolean }[] = [
+  { key: 'live_tools', label: 'Angetriebene Werkzeuge', title: 'Zeigt die Bausteine für angetriebene Werkzeuge und eine eigene Drehzahlgrenze', lathe: true },
+  { key: 'sub_spindle', label: 'Gegenspindel', title: 'Zeigt die Einstellung, wie Z an der Gegenspindel programmiert wird', lathe: true },
 ];
 
 // ---------------------------------------------------------------- Codes
@@ -129,8 +126,7 @@ const codeProblems = computed(() => {
   <div v-if="section === 'axes'" class="space-y-4">
     <div class="flex flex-wrap items-end gap-2">
       <p class="text-xs text-slate-500 mr-auto max-w-xl">
-        Ist die Tabelle gefüllt, meldet der Editor Achsbuchstaben, die es an der Maschine nicht gibt, und Werte außerhalb des Bereichs.
-        Bereiche gelten für die Werte im Programm (Drehen: X im Durchmesser). Leer = keine Prüfung.
+        Die Prüfung meldet Achsen, die es nicht gibt, und Werte außerhalb von min/max (Drehen: X im Durchmesser). Leere Felder = keine Prüfung.
       </p>
       <select class="input !w-auto !py-1.5 text-sm" value="" @change="applyAxisPreset(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
         <option value="" disabled>Vorlage übernehmen …</option>
@@ -159,7 +155,7 @@ const codeProblems = computed(() => {
             <td><input :value="a.max ?? ''" class="input !py-1 tabular-nums" inputmode="decimal" placeholder="–" @change="setLimit(i, 'max', ($event.target as HTMLInputElement).value)" /></td>
             <td class="text-right"><button type="button" class="btn-ghost !p-1 hover:!text-rose-600" title="Achse entfernen" @click="f.axes.splice(i, 1)"><Trash2 class="h-4 w-4" /></button></td>
           </tr>
-          <tr v-if="!f.axes.length"><td colspan="6" class="py-3 text-center text-slate-500">Keine Achsen hinterlegt – Achsbuchstaben werden nicht geprüft.</td></tr>
+          <tr v-if="!f.axes.length"><td colspan="6" class="py-3 text-center text-slate-500">Keine Achsen – Achsbuchstaben werden nicht geprüft. Oben „Vorlage übernehmen …“.</td></tr>
         </tbody>
       </table>
     </div>
@@ -169,26 +165,26 @@ const codeProblems = computed(() => {
       <div class="label">Ausstattung</div>
       <div class="flex flex-wrap gap-x-5 gap-y-2 text-sm">
         <template v-for="x in FEATURES" :key="x.key">
-          <label v-if="!x.lathe || f.kind === 'lathe'" class="flex items-center gap-2 cursor-pointer">
+          <label v-if="!x.lathe || f.kind === 'lathe'" class="flex items-center gap-2 cursor-pointer" :title="x.title">
             <input v-model="f.features[x.key]" type="checkbox" class="h-4 w-4 accent-sky-600" /> {{ x.label }}
           </label>
         </template>
         <label
           v-if="f.kind === 'lathe' && f.features.sub_spindle" class="flex items-center gap-2 cursor-pointer"
-          title="An: Rückseite wird wie an der Hauptspindel programmiert (Z0 an der Stirnseite, Z- zum Futter). Aus: Z+ zeigt zum Gegenspindelfutter."
+          title="An: Rückseite wie an der Hauptspindel programmiert (Z0 an der Stirnseite, Z- zum Futter). Aus: Z+ zeigt zum Gegenspindelfutter."
         >
-          <input v-model="f.features.sub_z_mirror" type="checkbox" class="h-4 w-4 accent-sky-600" /> Gegenspindel: Z gespiegelt programmiert
+          <input v-model="f.features.sub_z_mirror" type="checkbox" class="h-4 w-4 accent-sky-600" /> Z an der Gegenspindel gespiegelt
         </label>
         <label
           v-if="f.kind === 'mill'" class="flex items-center gap-2 cursor-pointer"
-          title="Ältere Steuerungen wechseln schon mit T1 ein, ohne M6. Ohne Haken erkennt die Simulation das an Programmen ganz ohne M6 selbst."
+          title="Ältere Steuerungen wechseln schon mit T1 ein, ohne M6. Programme ganz ohne M6 erkennt die Simulation auch ohne Haken."
         >
-          <input v-model="f.features.tool_change_on_t" type="checkbox" class="h-4 w-4 accent-sky-600" /> Werkzeugwechsel direkt mit T (ohne M6)
+          <input v-model="f.features.tool_change_on_t" type="checkbox" class="h-4 w-4 accent-sky-600" /> Werkzeugwechsel mit T (ohne M6)
         </label>
       </div>
-      <p class="text-[11px] text-slate-500 mt-1.5">
-        Welche Achse C-Achse bzw. Gegenspindel ist, ergibt sich aus der Art der Achse oben; die Umschaltung auf die Gegenspindel aus der
-        Spalte „Spindel“ der Code-Tabelle (z. B. G55 = Gegenspindel) oder einem M-Code mit der Wirkung „Gegenspindel wählen“.
+      <p v-if="f.kind === 'lathe'" class="text-[11px] text-slate-500 mt-1.5">
+        C-Achse und Gegenspindelachsen legt die Spalte „Art“ oben fest. Auf die Gegenspindel schaltet ein Code mit „Spindel: Gegenspindel“
+        (z. B. G55) oder der Wirkung „Gegenspindel wählen“.
       </p>
     </div>
   </div>
@@ -196,9 +192,8 @@ const codeProblems = computed(() => {
   <!-- G-/M-Codes -->
   <div v-else class="space-y-3">
     <p class="text-xs text-slate-500 max-w-3xl">
-      Was jeder Code an dieser Maschine bedeutet. Die Beschreibung erscheint im Editor beim Überfahren, die Wirkung nutzt die Prüfung
-      (z. B. Spindel ein, Programmende). Codes, die hier fehlen, meldet der Editor als Warnung. Leere Tabelle = eingebaute Fanuc/ISO-Kurzreferenz.
-      Zyklen wie G71 oder G76 bleiben fest eingebaut.
+      Die Beschreibung erscheint im Editor beim Überfahren, die Wirkung nutzen Simulation und Prüfung. Fehlende Codes meldet der Editor als Warnung;
+      leere Tabelle = eingebaute Fanuc-Kurzreferenz. Zyklen (G71, G76 …) sind fest eingebaut.
     </p>
     <div class="flex flex-wrap items-center gap-2">
       <select class="input !w-auto !py-1.5 text-sm" value="" @change="applyCodePreset(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
@@ -206,7 +201,7 @@ const codeProblems = computed(() => {
         <option v-for="p in codePresets" :key="p.id" :value="p.id">{{ p.label }}</option>
       </select>
       <select class="input !w-auto !py-1.5 text-sm" value="" @change="addAddon(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
-        <option value="" disabled>Beispiel-Codes ergänzen …</option>
+        <option value="" disabled>Codes ergänzen …</option>
         <option v-for="a in addons" :key="a.id" :value="a.id">{{ a.label }}</option>
       </select>
       <div class="relative">
@@ -258,7 +253,7 @@ const codeProblems = computed(() => {
           </tr>
           <tr v-if="!rows.length">
             <td colspan="5" class="py-4 text-center text-slate-500">
-              {{ f.codes.length ? 'Kein Treffer.' : 'Noch keine Tabelle – oben eine Steuerung zum Vorbelegen wählen.' }}
+              {{ f.codes.length ? 'Kein Treffer.' : 'Noch leer – oben „Vorbelegen mit …“ wählen.' }}
             </td>
           </tr>
         </tbody>

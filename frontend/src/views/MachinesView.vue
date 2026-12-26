@@ -410,11 +410,11 @@ const unknownPlaceholders = computed(() => {
             <span v-if="sectionCount[x.id]" class="ml-1 text-[11px] rounded-full bg-slate-100 text-slate-600 px-1.5">{{ sectionCount[x.id] }}</span>
           </button>
           <div v-if="section === 'axes' || section === 'codes'" class="ml-auto flex items-center gap-1 py-1">
-            <select v-if="others.length" class="input !w-auto !py-1 !text-xs" value="" title="Achsen, Ausstattung und Codes einer anderen Maschine übernehmen" @change="copyFrom(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
+            <select v-if="others.length" class="input !w-auto !py-1 !text-xs" value="" title="Achsen, Ausstattung und Codes von einer anderen Maschine übernehmen" @change="copyFrom(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
               <option value="" disabled>Kopieren von …</option>
               <option v-for="m in others" :key="m.id" :value="m.id">{{ m.name }}</option>
             </select>
-            <button type="button" class="btn-ghost !py-1 !text-xs" title="Achsen und Codes aus einer Datei laden" @click="importEl?.click()"><Upload class="h-3.5 w-3.5" /> Import</button>
+            <button type="button" class="btn-ghost !py-1 !text-xs" title="Achsen, Ausstattung und Codes aus einer Maschinen-Datei laden" @click="importEl?.click()"><Upload class="h-3.5 w-3.5" /> Import</button>
             <input ref="importEl" type="file" accept=".json,application/json" class="hidden" @change="importConfig" />
           </div>
         </div>
@@ -430,33 +430,36 @@ const unknownPlaceholders = computed(() => {
           <label><span class="label">Eilgang (mm/min)</span><input v-model.number="form.rapid_rate" type="number" min="1" class="input" /></label>
           <label><span class="label">Max. Drehzahl {{ form.kind === 'lathe' ? 'Spindel ' : '' }}(1/min)</span><input v-model.number="form.max_rpm" type="number" min="1" class="input" /></label>
           <label v-if="form.kind === 'lathe' && form.features.live_tools" title="Leer = wie die Spindel">
-            <span class="label">Max. Drehzahl angetr. Werkzeuge (1/min)</span><OptionalNumber v-model="form.max_live_rpm" class="input" />
+            <span class="label">Max. Drehzahl angetr. Wz. (1/min)</span><OptionalNumber v-model="form.max_live_rpm" class="input" />
           </label>
           <label><span class="label">Dateiendung</span><input v-model="form.file_extension" class="input font-mono" maxlength="10" placeholder=".nc" /></label>
           <label v-if="form.kind === 'lathe'">
             <span class="label">G-Code-System</span>
             <select v-model="form.lathe_system" class="input">
-              <option value="A">A (G90 = Längszyklus, U/W)</option>
-              <option value="B">B (G90/G91 = absolut/inkr.)</option>
+              <option value="A" title="G90 = Längsdrehzyklus, inkrementell mit U/W">A – inkrementell mit U/W</option>
+              <option value="B" title="G90/G91 = absolut/inkrementell">B – G90/G91</option>
             </select>
           </label>
           <div class="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-x-5 gap-y-2 items-center text-sm">
             <label v-if="form.kind === 'lathe'" class="flex items-center gap-2 cursor-pointer"><input v-model="form.diameter_mode" type="checkbox" class="h-4 w-4 accent-sky-600" /> X im Durchmesser</label>
             <label class="flex items-center gap-2 cursor-pointer"><input v-model="form.crlf" type="checkbox" class="h-4 w-4 accent-sky-600" /> Windows-Zeilenenden (CR/LF)</label>
-            <label class="flex items-center gap-2 cursor-pointer" title="Fanuc ohne Taschenrechner-Eingabe liest X10 als 0,010 mm"><input v-model="form.decimal_point_check" type="checkbox" class="h-4 w-4 accent-sky-600" /> Warnung bei fehlendem Dezimalpunkt</label>
+            <label class="flex items-center gap-2 cursor-pointer" title="Fanuc ohne Taschenrechner-Eingabe liest X10 als 0,010 mm – ausschalten, wenn die Steuerung X10 als 10 mm liest"><input v-model="form.decimal_point_check" type="checkbox" class="h-4 w-4 accent-sky-600" /> Fehlenden Dezimalpunkt melden</label>
           </div>
-          <div class="sm:col-span-2 lg:col-span-1 flex items-end gap-1.5">
+          <div class="sm:col-span-2 lg:col-span-1">
+            <span class="label">Farbe</span>
+            <div class="flex items-center gap-1.5 h-9">
             <button
               v-for="c in COLORS" :key="c" type="button" class="h-6 w-6 rounded-full cursor-pointer ring-offset-1"
               :class="form.color === c ? 'ring-2 ring-slate-900' : ''" :style="{ backgroundColor: c }" @click="form.color = c"
             ></button>
+            </div>
           </div>
-          <label class="sm:col-span-2 lg:col-span-4"><span class="label">Notizen</span><textarea v-model="form.notes" rows="2" class="input" placeholder="z. B. Besonderheiten der Steuerung, Spannmittel, Werkzeugwechselpunkt"></textarea></label>
+          <label class="sm:col-span-2 lg:col-span-4"><span class="label">Notizen</span><textarea v-model="form.notes" rows="2" class="input" placeholder="z. B. Spannmittel, Werkzeugwechselpunkt, Besonderheiten"></textarea></label>
         </div>
         <div v-show="section === 'template'">
           <div>
             <div class="flex items-end justify-between">
-              <span class="label">Programmvorlage für neue Programme</span>
+              <span class="label">Kopf und Ende neuer Programme</span>
               <button v-if="!isNew" type="button" class="btn-ghost !py-0.5 !text-xs mb-1" @click="resetTemplate"><RotateCcw class="h-3 w-3" /> Standardvorlage</button>
             </div>
             <div class="grid gap-2" :class="showPreview ? 'lg:grid-cols-2' : ''">
@@ -490,12 +493,12 @@ const unknownPlaceholders = computed(() => {
       <!-- Werkzeugliste -->
       <div v-if="selected" class="card p-4 sm:p-5">
         <div class="flex items-center mb-3">
-          <h2 class="font-bold text-lg mr-auto">Grundbelegung</h2>
+          <h2 class="font-bold text-lg mr-auto">Werkzeug-Grundbelegung</h2>
           <button class="btn-secondary !py-1.5" @click="newTool"><Plus class="h-4 w-4" /> Werkzeug</button>
         </div>
         <p class="text-xs text-slate-500 mb-3">
-          Werkzeuge, die an dieser Maschine meist eingerüstet bleiben. Neue Programme starten mit dieser Belegung als Rüstplan;
-          im Programm lässt sie sich frei ändern. Alle Werkzeuge der Werkstatt stehen im <RouterLink to="/werkzeuge" class="text-sky-700 hover:underline">Werkzeugbestand</RouterLink>.
+          Werkzeuge, die meist eingerüstet bleiben – neue Programme übernehmen sie als Rüstplan.
+          Alle Werkzeuge der Werkstatt: <RouterLink to="/werkzeuge" class="text-sky-700 hover:underline">Werkzeugbestand</RouterLink>.
         </p>
         <div class="overflow-x-auto">
           <table class="tools w-full text-sm min-w-[42rem]">
@@ -554,7 +557,7 @@ const unknownPlaceholders = computed(() => {
           </div>
         </form>
       </div>
-      <p v-else-if="isNew" class="text-sm text-slate-500">Werkzeuge können nach dem ersten Speichern angelegt werden.</p>
+      <p v-else-if="isNew" class="text-sm text-slate-500">Werkzeuge und FTP lassen sich nach dem ersten Speichern einrichten.</p>
     </section>
   </div>
 </template>

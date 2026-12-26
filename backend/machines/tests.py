@@ -22,12 +22,13 @@ class MachineConfigTests(ApiTestCase):
                   {'letter': 'C', 'name': 'Hauptspindel', 'role': 'c_main'}],
             codes=[{'code': 'm03', 'text': 'Spindel rechts', 'effect': 'spindle_cw'},
                    {'code': 'G12.10', 'text': 'Polar ein', 'effect': 'polar_on'}],
-            features={'c_axis': True, 'live_tools': True, 'channels': 2, 'y_axis': True},  # alte Angaben werden ignoriert
+            features={'c_axis': True, 'live_tools': True, 'channels': 2, 'y_axis': True, 'b_axis': True},  # alte Angaben werden ignoriert
         ))
         self.assertEqual([a['letter'] for a in m['axes']], ['X', 'C'])
         self.assertEqual([c['code'] for c in m['codes']], ['M3', 'G12.1'])
         self.assertTrue(m['features']['live_tools'])
         self.assertNotIn('channels', m['features'])
+        self.assertNotIn('c_axis', m['features'])
         m2 = self.call('put', f"/machines/{m['id']}/", self.base(axes=m['axes'], codes=m['codes'][:1]))
         self.assertEqual(len(m2['codes']), 1)
         self.assertEqual(m2['axes'][0]['max'], 400)

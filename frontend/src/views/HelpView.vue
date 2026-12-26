@@ -33,11 +33,9 @@ const featureList = computed(() => {
   if (!f) return [];
   const out: string[] = [];
   if (machine.value?.axes.some((a) => a.letter.toUpperCase() === 'Y')) out.push('Y-Achse');
-  if (f.c_axis) out.push('C-Achse');
+  if (machine.value?.axes.some((a) => a.role === 'c_main')) out.push('C-Achse');
   if (f.live_tools) out.push('Angetriebene Werkzeuge');
   if (f.sub_spindle) out.push('Gegenspindel');
-  if (f.c_axis_sub) out.push('Gegenspindel als C-Achse');
-  if (f.b_axis) out.push('Schwenkkopf / 5 Achsen');
   return out;
 });
 </script>

@@ -48,11 +48,8 @@ export interface MachineAxis {
 }
 
 export interface MachineFeatures {
-  c_axis?: boolean;
   live_tools?: boolean;
   sub_spindle?: boolean;
-  c_axis_sub?: boolean;
-  b_axis?: boolean;
   /** Gegenspindel: Z wird gespiegelt programmiert (Z- zum Futter hin, wie auf der Hauptspindel) */
   sub_z_mirror?: boolean;
   /** Fräsen: T wechselt das Werkzeug direkt ein (ältere Steuerungen ohne M6) */
@@ -269,12 +266,12 @@ export const AXIS_PRESETS: AxisPreset[] = [
   {
     id: 'lc', label: 'Drehen mit C-Achse und angetriebenen Werkzeugen', kind: 'lathe',
     axes: [ax('X', 'Querachse (Durchmesser)', 'x'), ax('Z', 'Längsachse', 'z'), ax('C', 'Hauptspindel als Rundachse', 'c_main')],
-    features: { c_axis: true, live_tools: true },
+    features: { live_tools: true },
   },
   {
     id: 'lyc', label: 'Drehen mit Y- und C-Achse', kind: 'lathe',
     axes: [ax('X', 'Querachse (Durchmesser)', 'x'), ax('Y', 'Y-Achse', 'y'), ax('Z', 'Längsachse', 'z'), ax('C', 'Hauptspindel als Rundachse', 'c_main')],
-    features: { c_axis: true, live_tools: true },
+    features: { live_tools: true },
   },
   {
     id: 'lsub', label: 'Drehen mit Gegenspindel', kind: 'lathe',
@@ -282,7 +279,7 @@ export const AXIS_PRESETS: AxisPreset[] = [
       ax('X', 'Querachse (Durchmesser)', 'x'), ax('Z', 'Längsachse', 'z'), ax('C', 'Hauptspindel als Rundachse', 'c_main'),
       ax('B', 'Gegenspindel längs', 'sub_travel'), ax('A', 'Gegenspindel als Rundachse', 'c_sub'),
     ],
-    features: { c_axis: true, live_tools: true, sub_spindle: true, c_axis_sub: true },
+    features: { live_tools: true, sub_spindle: true },
   },
   {
     id: 'l5', label: 'Dreh-Fräszentrum 5 Achsen (Schwenkkopf B, Gegenspindel)', kind: 'lathe',
@@ -291,7 +288,7 @@ export const AXIS_PRESETS: AxisPreset[] = [
       ax('B', 'Schwenkachse Fräskopf', 'b', -30, 210), ax('C', 'Haupt-/Gegenspindel als Rundachse', 'c_main'),
       ax('W', 'Gegenspindel längs', 'sub_travel'),
     ],
-    features: { c_axis: true, live_tools: true, sub_spindle: true, c_axis_sub: true, b_axis: true },
+    features: { live_tools: true, sub_spindle: true },
   },
   { id: 'm3', label: 'Fräsen, 3 Achsen', kind: 'mill', axes: [ax('X', 'X-Achse', 'x'), ax('Y', 'Y-Achse', 'y'), ax('Z', 'Z-Achse', 'z')], features: {} },
   {
@@ -301,12 +298,12 @@ export const AXIS_PRESETS: AxisPreset[] = [
   {
     id: 'm5', label: 'Fräsen, 5 Achsen (Schwenktisch A/C)', kind: 'mill',
     axes: [ax('X', 'X-Achse', 'x'), ax('Y', 'Y-Achse', 'y'), ax('Z', 'Z-Achse', 'z'), ax('A', 'Schwenkachse', 'rotary', -120, 120), ax('C', 'Rundtisch', 'rotary')],
-    features: { b_axis: true },
+    features: {},
   },
 ];
 
 export function emptyFeatures(): Required<MachineFeatures> {
-  return { c_axis: false, live_tools: false, sub_spindle: false, c_axis_sub: false, b_axis: false, sub_z_mirror: true, tool_change_on_t: false };
+  return { live_tools: false, sub_spindle: false, sub_z_mirror: true, tool_change_on_t: false };
 }
 
 /** Fügt Codes hinzu, ohne vorhandene Einträge zu überschreiben. Rückgabe: Anzahl neu */

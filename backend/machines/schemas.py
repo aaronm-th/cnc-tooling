@@ -80,11 +80,8 @@ class CodeDef(Schema):
 
 
 class Features(Schema):
-    c_axis: bool = False
     live_tools: bool = False
     sub_spindle: bool = False
-    c_axis_sub: bool = False
-    b_axis: bool = False
     sub_z_mirror: bool = True
     tool_change_on_t: bool = False
 
