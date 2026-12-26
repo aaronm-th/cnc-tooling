@@ -1200,6 +1200,10 @@ function subPosAt(t: number): number | null {
 function drawSubChuck(c: CanvasRenderingContext2D, px: number) {
   const z = subPosAt(shownT.value);
   if (z === null) return;
+  // Lage nur zeichnen, wenn sie zum Werkstückkoordinatensystem passt. Viele Maschinen (z. B. Tsugami: A-500) geben
+  // die Gegenspindel in Maschinenkoordinaten an – dann lieber kein Futter als eines an falscher Stelle.
+  const l = props.stock.l || 100;
+  if (z < -(l + 50) || z > l + 300) return;
   const r = props.stock.d / 2;
   const jaw = Math.max(props.stock.d * 0.18, 4);
   c.fillStyle = 'rgba(56,189,248,0.35)';
