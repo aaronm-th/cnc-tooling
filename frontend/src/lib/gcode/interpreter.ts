@@ -29,6 +29,8 @@ const SIDE_DRILL_LATHE = new Set([87, 88, 89]);
 const DRILL_CYCLES_MILL = new Set([73, 74, 76, 81, 82, 83, 84, 85, 86, 87, 88, 89]);
 const DRILL_CYCLES_LATHE = new Set([83, 84, 85, 86, 87, 88, 89]);
 const DECIMAL_LETTERS = new Set(['X', 'Y', 'Z', 'U', 'W', 'I', 'J', 'R']);
+/** Wirkungen, bei denen die Spindel eines Codes die bearbeitete Spindel wählt */
+const SPINDLE_SELECTING = new Set(['builtin', 'ignore', 'select_sub', 'select_main', 'spindle_cw', 'spindle_ccw']);
 /** Buchstaben, die Achsen sein können (für die Prüfung gegen die Achsen der Maschine) */
 const AXIS_CANDIDATES = new Set(['X', 'Y', 'Z', 'A', 'B', 'C', 'U', 'V', 'W']);
 /** Sätze, in denen Achsbuchstaben Parameter sind (Verweilzeit, Datensetzen, Makros, Drehzyklen) */
@@ -742,12 +744,14 @@ export class Interpreter {
     }
     this.checkMachine(i, b);
     this.checkDecimalPoints(b);
-    // Codes, die laut Maschinentabelle eine Spindel wählen (z. B. G54 = Haupt-, G55 = Gegenspindel)
+    // Codes, die laut Maschinentabelle eine Spindel wählen (z. B. G54 = Haupt-, G55 = Gegenspindel, M103 = Gegenspindel
+    // ein). Bei Kühlmittel, Klemmen, Bremse, C-Achse usw. sagt die Spindel nur, worauf der Code wirkt – das Werkzeug
+    // arbeitet weiter an derselben Spindel (z. B. beim Abgreifen: M108, M50, M78 während des Abstechens).
     if (this.codeTable && this.lathe) {
       for (const w of b.tl.words) {
         if (w.letter !== 'G' && w.letter !== 'M') continue;
-        const sp = this.codeTable.get(codeKey(`${w.letter}${w.value}`))?.spindle;
-        if (sp) this.selectSpindle(sp === 'sub');
+        const def = this.codeTable.get(codeKey(`${w.letter}${w.value}`));
+        if (def?.spindle && SPINDLE_SELECTING.has(def.effect)) this.selectSpindle(def.spindle === 'sub');
       }
     }
 

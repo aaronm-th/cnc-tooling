@@ -69,3 +69,29 @@ test('C-Achse der Gegenspindel nutzt ihren eigenen Buchstaben', () => {
   const k = [...tp.type.keys()].find((i) => tp.flags[i] & SEGF_SUB && tp.pts[i * 6 + 5] === -5)!;
   assert.ok(Math.abs(tp.pts[k * 6 + 4] - 20) < 1e-4, `y=${tp.pts[k * 6 + 4]}`);
 });
+
+test('Kühlmittel, Klemmen oder C-Achse der Gegenspindel schalten die bearbeitete Spindel nicht um', () => {
+  const extra = [
+    { code: 'M108', text: 'Kühlmittel Gegenspindel ein', effect: 'coolant_on' as const, spindle: 'sub' as const },
+    { code: 'M20', text: 'Futter Gegenspindel klemmen', effect: 'clamp' as const, spindle: 'sub' as const },
+    { code: 'M50', text: 'C2-Achse Gegenspindel ein', effect: 'c_axis_on' as const, spindle: 'sub' as const },
+    { code: 'G55', text: 'Werkstückkoordinatensystem Gegenspindel', effect: 'builtin' as const, spindle: 'sub' as const },
+  ];
+  const tp = interpret(`G97 S1000 M03
+G00 X45. Z-60.
+M108
+M20
+M50
+G01 X-1. F0.05
+G00 X100.
+G55
+G00 X62. Z2.
+M30`, { ...opt, codes: [...codes.filter((c) => !extra.some((e) => e.code === c.code)), ...extra] });
+  const segOf = (line: number) => tp.lineLast[line - 1];
+  // Abstechen (Zeile 6) bleibt an der Hauptspindel, an der programmierten Stelle
+  assert.equal(tp.flags[segOf(6)] & SEGF_SUB, 0);
+  assert.deepEqual([...tp.pts.slice(segOf(6) * 6 + 3, segOf(6) * 6 + 6)].map((v) => Math.round(v * 100) / 100), [-0.5, 0, -60]);
+  assert.equal(tp.subPartLength, 60);
+  // erst G55 wählt die Gegenspindel
+  assert.notEqual(tp.flags[segOf(9)] & SEGF_SUB, 0);
+});
