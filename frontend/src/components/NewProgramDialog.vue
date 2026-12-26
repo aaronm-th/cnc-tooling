@@ -86,7 +86,7 @@ async function create() {
   <Modal :title="initialSheet ? 'Mazatrol-Programm importieren' : initialCode ? 'NC-Programm importieren' : 'Neues Programm'" width="max-w-2xl" @close="emit('close')">
     <form id="new-program" class="grid sm:grid-cols-2 gap-4" @submit.prevent="create">
       <p v-if="initialSheet" class="sm:col-span-2 text-xs text-slate-500">
-        {{ initialSheet.units.length }} Einheiten aus der Mazatrol-Textliste werden als Einrichteblatt übernommen.
+        {{ initialSheet.units.length }} Einheiten aus dem Mazatrol-Programm werden als Einrichteblatt übernommen.
       </p>
       <div v-if="!initialCode && !initialSheet" class="sm:col-span-2 grid grid-cols-2 gap-2">
         <button

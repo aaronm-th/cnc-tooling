@@ -87,13 +87,14 @@ export function previewType(a: { extension: string; content_type: string }): 'pd
 }
 
 // Dateien, die beim Ablegen als NC-Programm (Text) übernommen werden – alles andere wird Anhang
-const NC_EXT = ['.nc', '.txt', '.cnc', '.tap', '.mpf', '.spf', '.iso', '.ngc', '.gcode', '.anc', '.min', '.prg', '.eia', '.ptp', '.mda', '.med'];
+const NC_EXT = ['.nc', '.txt', '.cnc', '.tap', '.mpf', '.spf', '.iso', '.ngc', '.gcode', '.anc', '.min', '.prg', '.eia', '.ptp', '.mda', '.med', '.mad'];
 
 export function isNcFile(file: File): boolean {
   const name = file.name.toLowerCase();
   const dot = name.lastIndexOf('.');
   if (dot < 0) return file.size < 5 * 1024 * 1024 && /^o?\d+$/i.test(name); // z. B. „O1234“ ohne Endung
-  return NC_EXT.includes(name.slice(dot));
+  // .Z01 … .Z99: ältere Stände eines Mazatrol-Programms
+  return NC_EXT.includes(name.slice(dot)) || /\.z\d\d$/.test(name);
 }
 
 export const TOOL_KINDS: Record<string, string> = {

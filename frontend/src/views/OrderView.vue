@@ -24,6 +24,7 @@ import FetchFromMachine from '../components/ftp/FetchFromMachine.vue';
 import SetupSheet from '../components/SetupSheet.vue';
 import { interpretOptions } from '../lib/gcode/options';
 import { isMedText, medNumber, parseMed } from '../lib/mazatrolMed';
+import { isMadText, parseMad } from '../lib/mazatrolMad';
 import type { Sheet } from '../lib/mazatrol';
 import type { Toolpath } from '../lib/gcode/types';
 
@@ -368,18 +369,14 @@ function takeFromMachine(code: string, path: string, machineId: number, name: st
 
 async function importNc(file: File) {
   const code = (await readTextFile(file)).replace(/\r\n?/g, '\n');
-  // Mazatrol-Textliste (.med): als Einrichteblatt übernehmen
-  if (isMedText(code)) {
-    const r = parseMed(code);
+  // Mazatrol-Programm (.MAD) oder Textliste (.med): als Einrichteblatt übernehmen
+  if (isMedText(code) || isMadText(code)) {
+    const r = isMadText(code) ? parseMad(code) : parseMed(code);
     if (r.warnings.length) alert(`Übernommen mit Hinweisen:\n\n${r.warnings.join('\n')}`);
     const number = medNumber(r, file.name);
     // Fräsprogramm: zuletzt genutzte Fräsmaschine vorschlagen
     const mill = session.machines.find((m) => m.kind === 'mill' && localStorage.getItem(`cnc_kind_${m.id}`) === 'mazatrol') ?? session.machines.find((m) => m.kind === 'mill');
     newProgram.value = { kind: 'mazatrol', sheet: r.sheet, number, name: r.name || `Mazatrol ${number}`, machineId: mill?.id };
-    return;
-  }
-  if (/\.(mad|z\d\d)$/i.test(file.name)) {
-    alert('Mazatrol-Maschinendateien (.MAD) können (noch) nicht gelesen werden – bitte die Textliste (.med) desselben Programms importieren.');
     return;
   }
   const info = guessProgramInfo(code, file.name);
@@ -674,8 +671,8 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
           <section class="card">
             <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-slate-100">
               <h2 class="font-bold mr-auto">CNC-Programme / Arbeitsgänge</h2>
-              <input ref="ncInput" type="file" class="hidden" accept=".nc,.txt,.cnc,.tap,.mpf,.spf,.h,.iso,.ngc,.gcode,.anc,.min,.prg,.eia,.med,*" @change="($event.target as HTMLInputElement).files?.[0] && importNc(($event.target as HTMLInputElement).files![0]); ($event.target as HTMLInputElement).value = ''" />
-              <button class="btn-ghost !py-1.5 !text-xs" title="NC-Datei oder Mazatrol-Textliste (.med) vom Rechner/USB-Stick übernehmen" @click="ncInput?.click()"><FileUp class="h-4 w-4" /> Importieren</button>
+              <input ref="ncInput" type="file" class="hidden" accept=".nc,.txt,.cnc,.tap,.mpf,.spf,.h,.iso,.ngc,.gcode,.anc,.min,.prg,.eia,.med,.mad,*" @change="($event.target as HTMLInputElement).files?.[0] && importNc(($event.target as HTMLInputElement).files![0]); ($event.target as HTMLInputElement).value = ''" />
+              <button class="btn-ghost !py-1.5 !text-xs" title="NC-Datei oder Mazatrol-Programm (.MAD oder Textliste .med) vom Rechner/USB-Stick übernehmen" @click="ncInput?.click()"><FileUp class="h-4 w-4" /> Importieren</button>
               <button class="btn-secondary !py-1.5 !text-xs" @click="newProgram = { kind: 'mazatrol' }"><FileSpreadsheet class="h-4 w-4 text-violet-600" /> Mazatrol-Blatt</button>
               <button v-if="anyFtp" class="btn-secondary !py-1.5 !text-xs" title="NC-Programm per FTP von einer Maschine holen" @click="fetching = true">
                 <HardDriveDownload class="h-4 w-4" /> Von Maschine

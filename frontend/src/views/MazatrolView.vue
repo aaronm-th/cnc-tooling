@@ -10,6 +10,7 @@ import {
   newId, newUnit, normalizeSheet, sheetStats, sheetToText, unitCatalog, unitLabel, type MzKind, type MzLang, type MzUnitDef, type Sheet,
 } from '../lib/mazatrol';
 import { isMedText, medNumber, parseMed } from '../lib/mazatrolMed';
+import { isMadText, parseMad } from '../lib/mazatrolMad';
 import MazatrolPreview from '../components/MazatrolPreview.vue';
 import DrawingPane from '../components/DrawingPane.vue';
 import MazatrolPrint from '../components/MazatrolPrint.vue';
@@ -103,16 +104,15 @@ function selectFromPreview(id: string) {
   jumpTo(id);
 }
 
-/** Mazatrol-Textliste (.med) einlesen – ersetzt die Einheiten des Blatts */
+/** Mazatrol-Programm (.MAD oder Textliste .med) einlesen – ersetzt die Einheiten des Blatts */
 async function importMed(file: File) {
   const text = await readTextFile(file);
-  if (!isMedText(text)) {
-    alert(/\.mad$|\.z\d\d$/i.test(file.name)
-      ? 'Die Maschinendatei (.MAD) kann (noch) nicht gelesen werden – bitte die Textliste (.med) desselben Programms wählen.'
-      : `„${file.name}“ sieht nicht wie eine Mazatrol-Textliste (.med) aus.`);
+  const mad = isMadText(text);
+  if (!mad && !isMedText(text)) {
+    alert(`„${file.name}“ sieht nicht wie ein Mazatrol-Programm (.MAD) oder eine Textliste (.med) aus.`);
     return;
   }
-  const r = parseMed(text);
+  const r = mad ? parseMad(text) : parseMed(text);
   const filled = sheet.value.units.some((u) => u.tools.length + u.shapes.length > 1 || Object.values(u.params).some((v) => v.trim() && v !== 'G54'));
   if (filled && !confirm(`Die ${sheet.value.units.length} Einheiten dieses Blatts durch die ${r.sheet.units.length} Einheiten aus „${file.name}“ ersetzen?`)) return;
   sheet.value = r.sheet;
@@ -356,9 +356,9 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen ver
         <History class="h-4 w-4" /> <span class="hidden xl:inline">Versionen</span>
       </button>
       <button class="btn-ghost !py-1.5" title="Als Kopie anlegen" @click="duplicate"><Copy class="h-4 w-4" /></button>
-      <input ref="medInput" type="file" class="hidden" accept=".med,.MED,.txt" @change="($event.target as HTMLInputElement).files?.[0] && importMed(($event.target as HTMLInputElement).files![0]); ($event.target as HTMLInputElement).value = ''" />
-      <button class="btn-ghost !py-1.5" title="Mazatrol-Textliste (.med) von der Steuerung einlesen – ersetzt die Einheiten" @click="medInput?.click()">
-        <FileUp class="h-4 w-4" /> <span class="hidden xl:inline">.med einlesen</span>
+      <input ref="medInput" type="file" class="hidden" accept=".mad,.med,.txt,.z01,.z02,.z03,.z04,.z05,.z06,.z07,.z08,.z09" @change="($event.target as HTMLInputElement).files?.[0] && importMed(($event.target as HTMLInputElement).files![0]); ($event.target as HTMLInputElement).value = ''" />
+      <button class="btn-ghost !py-1.5" title="Mazatrol-Programm von der Steuerung einlesen (.MAD oder Textliste .med) – ersetzt die Einheiten" @click="medInput?.click()">
+        <FileUp class="h-4 w-4" /> <span class="hidden xl:inline">Einlesen</span>
       </button>
       <label class="flex items-center gap-1 text-xs text-slate-500" title="Begriffe wie an der Steuerung: deutsch (z. B. LINIE-L, AGP) oder englisch (LINE LFT, WPC)">
         Begriffe
