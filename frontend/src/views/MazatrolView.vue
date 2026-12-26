@@ -9,7 +9,7 @@ import { STATUS, formatDateTime, formatDay, readTextFile } from '../utils';
 import {
   newId, newUnit, normalizeSheet, sheetStats, sheetToText, unitCatalog, unitLabel, type MzKind, type MzLang, type MzUnitDef, type Sheet,
 } from '../lib/mazatrol';
-import { isMedText, parseMed } from '../lib/mazatrolMed';
+import { isMedText, medNumber, parseMed } from '../lib/mazatrolMed';
 import MazatrolPreview from '../components/MazatrolPreview.vue';
 import DrawingPane from '../components/DrawingPane.vue';
 import MazatrolPrint from '../components/MazatrolPrint.vue';
@@ -116,7 +116,7 @@ async function importMed(file: File) {
   const filled = sheet.value.units.some((u) => u.tools.length + u.shapes.length > 1 || Object.values(u.params).some((v) => v.trim() && v !== 'G54'));
   if (filled && !confirm(`Die ${sheet.value.units.length} Einheiten dieses Blatts durch die ${r.sheet.units.length} Einheiten aus „${file.name}“ ersetzen?`)) return;
   sheet.value = r.sheet;
-  if (!meta.number && r.number) meta.number = r.number;
+  if (!meta.number) meta.number = medNumber(r, file.name);
   comment.value = `Import aus ${file.name}`;
   if (kind.value === 'mill') pane.value = 'preview';
   showDrawing.value = true;

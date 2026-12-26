@@ -109,7 +109,7 @@ const millTools: MzColumn[] = [
   cd('M', 'M', 'M-Codes', 6),
 ];
 
-const millContour: MzColumn[] = [
+export const millContour: MzColumn[] = [
   cd('PTN', 'PTN', 'Formelement: LINE, CW/CCW (Kreisbogen); deutsch LINIE, RECHTS (im Uhrzeigersinn), LINKS (gegen); Muster: SQR, CIRC …', 7, ['LINE', 'CW', 'CCW', 'SQR', 'CIRC', 'LINIE', 'RECHTS', 'LINKS']),
   cd('X', 'X', 'Endpunkt X', 8),
   cd('Y', 'Y', 'Endpunkt Y', 8),
@@ -122,21 +122,50 @@ const millContour: MzColumn[] = [
   cd('RGH', 'RT', 'Oberflächengüte', 5),
 ];
 
-const millPoints: MzColumn[] = [
-  c('PTN', 'Bohrbild', 6, ['PT', 'LINE', 'SQR', 'GRID', 'CIRC', 'ARC', 'CHORD']),
-  c('Z', 'Z-Lage', 6),
-  c('X', 'X', 8),
-  c('Y', 'Y', 8),
-  c('AN1', 'Winkel 1', 6),
-  c('AN2', 'Winkel 2', 6),
-  c('T1', 'Abstand 1 / Radius', 6),
-  c('T2', 'Abstand 2', 6),
-  c('F', 'Abstand / Anfang', 5),
-  c('M', 'M-Code', 5),
-  c('N', 'Anzahl', 5),
-  c('P', 'P', 5),
-  c('Q', 'Q', 5),
-  c('R', 'R', 5),
+export const millPoints: MzColumn[] = [
+  cd('PTN', 'PTN', 'Bohrbild (deutsch PKT = Einzelpunkt)', 6, ['PT', 'LINE', 'SQR', 'GRID', 'CIRC', 'ARC', 'CHORD', 'PKT']),
+  cd('Z', 'Z', 'Z-Lage', 6),
+  cd('X', 'X', 'X', 8),
+  cd('Y', 'Y', 'Y', 8),
+  cd('AN1', 'AN1', 'Winkel 1', 6),
+  cd('AN2', 'AN2', 'Winkel 2', 6),
+  cd('T1', 'T1', 'Abstand 1 / Radius', 6),
+  cd('T2', 'T2', 'Abstand 2', 6),
+  cd('F', 'F', 'Abstand / Anfang', 5),
+  cd('M', 'M', 'M-Code', 5),
+  cd('N', 'N', 'Anzahl', 5),
+  cd('P', 'P', 'P', 5),
+  cd('Q', 'Q', 'Q', 5),
+  cd('R', 'R', 'R', 5),
+];
+
+/** Formsequenz als Figur (Tasche, Fläche, Kreis): Rechteck über zwei Ecken oder Kreis über Mittelpunkt und Radius */
+export const millFigure: MzColumn[] = [
+  cd('PTN', 'PTN', 'Figur: SQR/VIE = Rechteck (Ecke P1 und Gegenecke P3), CIRC/KRS = Kreis (Mittelpunkt und Radius)', 6, ['SQR', 'CIRC', 'VIE', 'KRS']),
+  cd('P1X/CX', 'P1X/CX', 'Rechteck: Ecke P1 X · Kreis: Mittelpunkt X', 8),
+  cd('P1Y/CY', 'P1Y/CY', 'Rechteck: Ecke P1 Y · Kreis: Mittelpunkt Y', 8),
+  cd('P3X/R', 'P3X/R', 'Rechteck: Gegenecke P3 X · Kreis: Radius', 8),
+  cd('P3Y', 'P3Y', 'Rechteck: Gegenecke P3 Y', 8),
+  cd('CN1', 'CN1', 'Ecke 1 (an P1): R = Radius, C = Fase', 6),
+  cd('CN2', 'CN2', 'Ecke 2', 6),
+  cd('CN3', 'CN3', 'Ecke 3 (an P3)', 6),
+  cd('CN4', 'CN4', 'Ecke 4', 6),
+];
+
+/** Werkzeugsequenz der Bohreinheiten */
+const drillTools: MzColumn[] = [
+  cd('TOOL', 'WKZ', 'Werkzeugart (deutsch z. B. ZE.BOH = Zentrierbohrer, BOHRER, GEW.M = Gewindebohrer)', 8, ['CTR-DR', 'DRILL', 'TAP', 'REAMER', 'END MILL', 'ZE.BOH', 'BOHRER', 'GEW.M', 'SFRA']),
+  cd('NOM-φ', 'NOM.D', 'Nenndurchmesser', 6),
+  cd('No.', 'NR', 'Werkzeug-ID / Suffix', 5),
+  cd('HOLE-φ', 'BOH.D', 'Bohrungs-Ø', 6),
+  cd('HOLE-DEP', 'BOTIE', 'Bohrtiefe', 6),
+  cd('PRE-DIA', 'VORGE.D', 'Vorgabe-Ø', 6),
+  cd('PRE-DEP', 'VORGTIE', 'Vorgabetiefe', 6),
+  cd('RGH', 'RT', 'Zyklus/Art (deutsch z. B. BOH, SPA, FES)', 5),
+  cd('DEPTH', 'TIEFE', 'Zustellung bzw. Steigung', 6),
+  cd('C-SP', 'SCH.', 'Schnittgeschwindigkeit m/min', 6),
+  cd('FR', 'VOR.', 'Vorschub mm/U', 6),
+  cd('M', 'M', 'M-Codes', 6),
 ];
 
 const manualLines: MzColumn[] = [c('BLOCK', 'Satz in EIA/ISO (G-Code)', 40)];
@@ -217,8 +246,14 @@ const millDepth = [
   cd('ST', 'ST', 'Anfang (deutsche Steuerung: ST, z. B. OF)', 4), cd('ED', 'ED', 'Ende (deutsche Steuerung: ED, z. B. OF)', 4),
   cd('EINM-R', 'EINM-R', 'Einmündungsradius (deutsche Steuerung: EINM-R)', 6), cd('CHMF', 'FASE', 'Fase', 5),
 ];
-const millPocket = [c('DEPTH', 'Tiefe', 6), c('SRV-Z', 'Abtrag Z', 6), c('BTM', 'Boden-Rauheit', 5), c('WAL', 'Wand-Rauheit', 5), c('FIN-Z', 'Schlichtaufmaß Z', 6), c('FIN-R', 'Schlichtaufmaß radial', 6), c('INTER-R', 'Eckenradius innen', 6)];
-const millHole = [c('HOLE-φ', 'Bohrungs-Ø', 6), c('HOLE-DEP', 'Bohrtiefe', 7), c('PRE-DIA', 'Vorbohr-Ø', 6), c('PRE-DEP', 'Vorbohrtiefe', 6), c('RGH', 'Rauheit / Art', 5), c('CHMF', 'Fase', 5)];
+const millPocket = [
+  cd('DEPTH', 'TIEFE', 'Tiefe', 6), cd('SRV-Z', 'AUF-Z', 'Abtrag Z', 6), cd('BTM', 'GRT', 'Boden-Rauheit', 5), cd('WAL', 'W', 'Wand-Rauheit', 5),
+  cd('FIN-Z', 'FIN-Z', 'Schlichtaufmaß Z', 6), cd('FIN-R', 'FIN-RAD', 'Schlichtaufmaß radial', 6), cd('INTER-R', 'EIN-R', 'Eckenradius innen', 6), cd('CHMF', 'FASE', 'Fase', 5),
+];
+const millHole = [
+  cd('HOLE-φ', 'Du', 'Bohrungs-Ø', 6), cd('HOLE-DEP', 'TIEFE', 'Bohrtiefe', 7), c('PRE-DIA', 'Vorbohr-Ø', 6), c('PRE-DEP', 'Vorbohrtiefe', 6),
+  c('RGH', 'Rauheit / Art', 5), cd('CHMF', 'FASE', 'Fase', 5),
+];
 
 export const MILL_UNITS: MzUnitDef[] = [
   {
@@ -238,27 +273,63 @@ export const MILL_UNITS: MzUnitDef[] = [
     ],
     tools: null, shapes: null,
   },
-  { type: 'FACE MILL', label: 'FACE MILL', group: 'Fräsen', desc: 'Planfräsen', params: [c('DEPTH', 'Tiefe', 6), c('SRV-Z', 'Abtrag Z', 6), c('BTM', 'Rauheit', 5), c('FIN-Z', 'Schlichtaufmaß Z', 6)], tools: millTools, shapes: millContour },
-  { type: 'LINE CTR', label: 'LINE CTR', group: 'Fräsen', desc: 'Fräsen auf Konturmitte', params: millDepth, tools: millTools, shapes: millContour },
-  { type: 'LINE RGT', label: 'LINE RGT', group: 'Fräsen', desc: 'Kontur, Werkzeug rechts', params: millDepth, tools: millTools, shapes: millContour },
+  {
+    type: 'FACE MILL', label: 'FACE MILL', de: 'FLACH', group: 'Fräsen', desc: 'Planfräsen',
+    params: [cd('DEPTH', 'TIEFE', 'Tiefe', 6), cd('SRV-Z', 'AUF-Z', 'Abtrag Z', 6), cd('BTM', 'GRT', 'Rauheit', 5), cd('FIN-Z', 'FIN-Z', 'Schlichtaufmaß Z', 6)],
+    tools: millTools, shapes: millContour,
+  },
+  { type: 'LINE CTR', label: 'LINE CTR', de: 'LINIE-MT', group: 'Fräsen', desc: 'Fräsen auf Konturmitte', params: millDepth, tools: millTools, shapes: millContour },
+  { type: 'LINE RGT', label: 'LINE RGT', de: 'LINIE-R', group: 'Fräsen', desc: 'Kontur, Werkzeug rechts', params: millDepth, tools: millTools, shapes: millContour },
   { type: 'LINE LFT', label: 'LINE LFT', de: 'LINIE-L', group: 'Fräsen', desc: 'Kontur, Werkzeug links', params: millDepth, tools: millTools, shapes: millContour },
-  { type: 'LINE OUT', label: 'LINE OUT', group: 'Fräsen', desc: 'Geschlossene Kontur außen', params: millDepth, tools: millTools, shapes: millContour },
-  { type: 'LINE IN', label: 'LINE IN', group: 'Fräsen', desc: 'Geschlossene Kontur innen', params: millDepth, tools: millTools, shapes: millContour },
-  { type: 'CHMF OUT', label: 'CHMF OUT/IN', group: 'Fräsen', desc: 'Kanten anfasen', params: [c('PART', 'Seite', 6, ['RGT', 'LFT', 'OUT', 'IN']), c('CHMF', 'Fasenbreite', 6), c('INTER-R', 'Eckenradius', 6)], tools: millTools, shapes: millContour },
-  { type: 'POCKET', label: 'POCKET', group: 'Fräsen', desc: 'Tasche', params: millPocket, tools: millTools, shapes: millContour },
+  { type: 'LINE OUT', label: 'LINE OUT', de: 'LINIE-A', group: 'Fräsen', desc: 'Geschlossene Kontur außen', params: millDepth, tools: millTools, shapes: millContour },
+  { type: 'LINE IN', label: 'LINE IN', de: 'LINIE-IN', group: 'Fräsen', desc: 'Geschlossene Kontur innen', params: millDepth, tools: millTools, shapes: millContour },
+  {
+    type: 'CHMF OUT', label: 'CHMF OUT/IN', group: 'Fräsen', desc: 'Kanten anfasen (deutsch FASEN-L/-R/-A/-IN)',
+    params: [
+      c('PART', 'Seite: LFT/RGT = Werkzeug links/rechts, OUT/IN = geschlossene Kontur außen/innen', 6, ['RGT', 'LFT', 'OUT', 'IN']),
+      cd('DEPTH', 'TIEFE', 'Tiefe', 6), cd('INTER-AX', 'INTER-AX', 'an der Steuerung INTER-AX', 6), cd('INTER-R', 'EINMIS-R', 'an der Steuerung EINMIS-R', 6),
+      cd('CHMF', 'FASE', 'Fasenbreite', 6), cd('ST', 'ST', 'Anfang', 4), cd('ED', 'ED', 'Ende', 4),
+    ],
+    tools: millTools, shapes: millContour,
+  },
+  { type: 'POCKET', label: 'POCKET', de: 'TASCHEN', group: 'Fräsen', desc: 'Tasche', params: millPocket, tools: millTools, shapes: millContour },
   { type: 'PCKT MT', label: 'PCKT MT', group: 'Fräsen', desc: 'Tasche mit Insel', params: millPocket, tools: millTools, shapes: millContour },
   { type: 'STEP', label: 'STEP', group: 'Fräsen', desc: 'Absatz / offene Tasche', params: millPocket, tools: millTools, shapes: millContour },
-  { type: 'SLOT', label: 'SLOT', group: 'Fräsen', desc: 'Nut', params: [c('SLOT-WID', 'Nutbreite', 6), ...millPocket.slice(0, 6)], tools: millTools, shapes: millContour },
-  { type: 'DRILLING', label: 'DRILLING', group: 'Bohren', desc: 'Bohren (mit Zentrieren)', params: millHole, tools: millTools, shapes: millPoints },
-  { type: 'RGH CBOR', label: 'RGH CBOR', group: 'Bohren', desc: 'Senken / Stufenbohrung', params: millHole, tools: millTools, shapes: millPoints },
-  { type: 'REAMING', label: 'REAMING', group: 'Bohren', desc: 'Reiben', params: millHole, tools: millTools, shapes: millPoints },
   {
-    type: 'TAPPING', label: 'TAPPING', group: 'Bohren', desc: 'Gewindebohren',
-    params: [c('NOM-φ', 'Gewinde (z. B. M8)', 6), c('MAJOR-φ', 'Nenn-Ø', 6), c('PITCH', 'Steigung', 6), c('TAP-DEP', 'Gewindetiefe', 7), c('PRE-DIA', 'Kernloch-Ø', 6), c('PRE-DEP', 'Kernlochtiefe', 6), c('CHMF', 'Fase', 5)],
-    tools: millTools, shapes: millPoints,
+    type: 'SLOT', label: 'SLOT', de: 'NUTEN', group: 'Fräsen', desc: 'Nut (Fräser auf Konturmitte, Nutbreite)',
+    params: [
+      cd('DEPTH', 'TIEFE', 'Tiefe', 6), cd('SRV-Z', 'AUF-Z', 'Abtrag Z', 6), cd('SLOT-WID', 'NUTBREI', 'Nutbreite', 6), cd('BTM', 'GRT', 'Boden-Rauheit', 5),
+      cd('WAL', 'WA', 'Wand-Rauheit', 5), cd('FIN-Z', 'FIN-Z', 'Schlichtaufmaß Z', 6), cd('FIN-R', 'FIN-RAD', 'Schlichtaufmaß radial', 6),
+    ],
+    tools: millTools, shapes: millContour,
   },
-  { type: 'BORING', label: 'BORING', group: 'Bohren', desc: 'Ausdrehen', params: millHole, tools: millTools, shapes: millPoints },
-  { type: 'CIRC MIL', label: 'CIRC MIL', group: 'Bohren', desc: 'Zirkularfräsen', params: millHole, tools: millTools, shapes: millPoints },
+  { type: 'DRILLING', label: 'DRILLING', de: 'BOHREN', group: 'Bohren', desc: 'Bohren (mit Zentrieren)', params: millHole, tools: drillTools, shapes: millPoints },
+  { type: 'RGH CBOR', label: 'RGH CBOR', group: 'Bohren', desc: 'Senken / Stufenbohrung', params: millHole, tools: drillTools, shapes: millPoints },
+  { type: 'REAMING', label: 'REAMING', group: 'Bohren', desc: 'Reiben', params: millHole, tools: drillTools, shapes: millPoints },
+  {
+    type: 'TAPPING', label: 'TAPPING', de: 'GEW.-', group: 'Bohren', desc: 'Gewindebohren',
+    params: [
+      cd('THREAD', '-', 'Gewindeart (M = metrisch)', 4), cd('NOM-φ', 'NOM.', 'Gewinde (z. B. 8 bzw. M8)', 6), cd('MAJOR-φ', 'DURCHM.', 'Nenn-Ø', 6),
+      cd('PITCH', 'ABST.', 'Steigung', 6), cd('TAP-DEP', 'GEW-TIE', 'Gewindetiefe', 7), cd('CHMF', 'FASE', 'Fase', 5), cd('SPS', 'SPS', 'an der Steuerung SPS', 4),
+      c('PRE-DIA', 'Kernloch-Ø', 6), c('PRE-DEP', 'Kernlochtiefe', 6),
+    ],
+    tools: drillTools, shapes: millPoints,
+  },
+  { type: 'BORING', label: 'BORING', group: 'Bohren', desc: 'Ausdrehen', params: millHole, tools: drillTools, shapes: millPoints },
+  {
+    type: 'CIRC MIL', label: 'CIRC MIL', de: 'KRS.FRAS', group: 'Bohren', desc: 'Zirkularfräsen (Kreisfräsen einer Bohrung)',
+    params: [
+      cd('TORNADO', 'TORNADO', 'an der Steuerung TORNADO', 5), cd('HOLE-φ', 'ø', 'Bohrungs-Ø', 6), cd('HOLE-DEP', 'TIEFE', 'Tiefe', 7), cd('CHMF', 'FASE', 'Fase', 5),
+      cd('RGH', 'GRT', 'Rauheit', 5), cd('PRE-DIA', 'VORGEø', 'Vorbohr-Ø', 6), cd('CHMF2', 'FASE', 'zweite Fase', 5), cd('AB1', 'AB1', 'an der Steuerung AB1', 6), cd('AB2', 'AB2', 'an der Steuerung AB2', 6),
+      c('PRE-DEP', 'Vorbohrtiefe', 6),
+    ],
+    tools: drillTools, shapes: millPoints,
+  },
+  {
+    type: 'OFFSET', label: 'OFFSET', de: 'KORREKT', group: 'Allgemein', desc: 'Verschiebung und Drehung der folgenden Einheiten (z. B. mehrere Teile in einer Aufspannung)',
+    params: [cd('U', 'U(X)', 'Verschiebung X', 8), cd('V', 'V(Y)', 'Verschiebung Y', 8), cd('th', 'D(θ)', 'Drehung in Grad', 6), cd('W', 'W(Z)', 'Verschiebung Z', 8)],
+    tools: null, shapes: null,
+  },
   {
     type: 'M-CODE', label: 'M-CODE', de: 'M-CODE', group: 'Sonstiges', desc: 'Zusatzfunktionen',
     params: [cd('NR', 'NR', 'Nummer', 4), ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => cd(`M${n}`, `M${n}`, 'M-Code', 5))],
@@ -269,7 +340,7 @@ export const MILL_UNITS: MzUnitDef[] = [
     type: 'END', label: 'END', de: 'END', group: 'Allgemein', desc: 'Programmende, Teilezähler, Paletten',
     params: [
       cd('CONTI.', 'KONT', 'Fortsetzen (0/1)', 6), cd('NUMBER', 'NUMMER', 'Teilezähler', 6), cd('ATC', 'ATC', 'Werkzeugwechsel am Ende', 5),
-      cd('FIX POS', 'FESTE-POS', 'Endposition (z. B. Nullpunkt)', 9), c('X', 'Endposition X', 6), c('Y', 'Endposition Y', 6), c('th', 'Drehung', 5), c('SHIFT', 'Verschiebung', 6),
+      cd('FIX POS', 'FESTE-POS', 'Endposition (NULL.PKT = Nullpunkt, BELI.PKT = beliebiger Punkt X/Y/Z)', 9), cd('X', 'X', 'Endposition X', 6), cd('Y', 'Y', 'Endposition Y', 6), cd('Z', 'Z', 'Endposition Z', 6), c('th', 'Drehung', 5), c('SHIFT', 'Verschiebung', 6),
       cd('WORK No.', 'TEIL-NR.', 'Folgeprogramm', 8), cd('EXEC', 'AUSF.', 'Ausführung', 5),
     ],
     tools: null, shapes: null,
@@ -384,6 +455,12 @@ export function rowIsEmpty(row: MzRow): boolean {
   return Object.values(row).every((v) => !String(v ?? '').trim());
 }
 
+/** Spalten der Formsequenz: Figur (Rechteck/Kreis), wenn die Zeilen so angelegt sind, sonst die der Einheit */
+export function shapeColumnsFor(def: MzUnitDef, rows: MzRow[], lang: MzLang = 'en'): MzColumn[] {
+  const figure = rows.some((r) => 'P1X/CX' in r) && !rows.some((r) => 'X' in r);
+  return columnsFor(figure ? millFigure : def.shapes, rows, lang);
+}
+
 /** Name einer Einheit in der gewählten Sprache (deutsch nur, wo der Name bekannt ist) */
 export function unitLabel(def: MzUnitDef, lang: MzLang = 'en'): string {
   return lang === 'de' && def.de ? def.de : def.label;
@@ -392,8 +469,12 @@ export function unitLabel(def: MzUnitDef, lang: MzLang = 'en'): string {
 export function unitTitle(kind: MzKind, unit: MzUnit, lang: MzLang = 'en'): string {
   const def = unitDef(kind, unit.type);
   if (def.type === 'FREE') return unit.params.UNIT?.trim() || 'Freie Einheit';
+  if (def.type === 'CHMF OUT' && unit.params.PART) {
+    const part = unit.params.PART.trim();
+    if (lang === 'de') return `FASEN-${({ LFT: 'L', RGT: 'R', OUT: 'A', IN: 'IN' } as Record<string, string>)[part] ?? part}`;
+    return `CHMF ${part}`;
+  }
   if (lang === 'de' && def.de) return def.de;
-  if (def.type === 'CHMF OUT' && unit.params.PART) return `CHMF ${unit.params.PART}`;
   const part = unit.params.PART?.trim();
   return part && ['BAR', 'CPY', 'CORNER', 'FACING', 'THREAD', 'T.GROOVE'].includes(def.type) ? `${def.label} ${part}` : def.label;
 }

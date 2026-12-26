@@ -2,7 +2,7 @@
 // Eine Mazatrol-Einheit: Kopfzeile (Unit-Daten), Werkzeugsequenz (SNo.) und Formsequenz (FIG)
 import { computed, nextTick, ref } from 'vue';
 import { ArrowDown, ArrowUp, Copy, MessageSquare, Plus, Trash2, X } from 'lucide-vue-next';
-import { columnsFor, emptyRow, unitDef, unitTitle, type MzColumn, type MzKind, type MzLang, type MzRow, type MzUnit } from '../lib/mazatrol';
+import { columnsFor, emptyRow, shapeColumnsFor, unitDef, unitTitle, type MzColumn, type MzKind, type MzLang, type MzRow, type MzUnit } from '../lib/mazatrol';
 
 const props = withDefaults(defineProps<{ unit: MzUnit; index: number; count: number; kind: MzKind; lang?: MzLang }>(), { lang: 'en' });
 const emit = defineEmits<{
@@ -15,7 +15,7 @@ const emit = defineEmits<{
 const def = computed(() => unitDef(props.kind, props.unit.type));
 const paramCols = computed(() => columnsFor(def.value.params, [props.unit.params], props.lang));
 const toolCols = computed(() => columnsFor(def.value.tools, props.unit.tools, props.lang));
-const shapeCols = computed(() => columnsFor(def.value.shapes, props.unit.shapes, props.lang));
+const shapeCols = computed(() => shapeColumnsFor(def.value, props.unit.shapes, props.lang));
 const showNote = ref(!!props.unit.note);
 const root = ref<HTMLElement | null>(null);
 const uid = `u${Math.random().toString(36).slice(2, 8)}`;

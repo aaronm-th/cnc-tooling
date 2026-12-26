@@ -3,7 +3,7 @@
 import { computed } from 'vue';
 import type { Machine, Program } from '../types';
 import { STATUS, formatDateTime, formatDay } from '../utils';
-import { columnsFor, rowIsEmpty, unitDef, unitTitle, type MzKind, type Sheet } from '../lib/mazatrol';
+import { columnsFor, rowIsEmpty, shapeColumnsFor, unitDef, unitTitle, type MzKind, type Sheet } from '../lib/mazatrol';
 
 const props = defineProps<{ program: Program; sheet: Sheet; machine: Machine | null; kind: MzKind }>();
 
@@ -18,7 +18,7 @@ const units = computed(() =>
       params: columnsFor(def.params, [u.params], props.sheet.lang),
       values: u.params,
       toolCols: columnsFor(def.tools, tools, props.sheet.lang),
-      shapeCols: columnsFor(def.shapes, shapes, props.sheet.lang),
+      shapeCols: shapeColumnsFor(def, shapes, props.sheet.lang),
       tools,
       shapes,
       note: u.note,

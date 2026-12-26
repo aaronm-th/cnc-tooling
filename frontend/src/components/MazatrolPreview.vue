@@ -2,33 +2,38 @@
 // Draufsicht eines Mazatrol-Fräsprogramms: Konturen der Einheiten je Werkstück-Nullpunkt (WPC/AGP), mit Werkzeugseite
 // und dem vom Fräser überstrichenen Streifen. Die genaue Bahn rechnet die Steuerung – hier geht es um Kontur und Lage.
 import { computed, ref, watch } from 'vue';
-import { unitDef, unitLabel, type MzKind, type MzLang, type Sheet } from '../lib/mazatrol';
-import { CONTOUR_UNITS, unitContour, type Pt, type UnitContour } from '../lib/mazatrolGeom';
+import { unitTitle, type MzKind, type MzLang, type Sheet } from '../lib/mazatrol';
+import { CONTOUR_UNITS, applyShift, shiftOf, unitContour, type Pt, type Shift, type UnitContour } from '../lib/mazatrolGeom';
 
 const props = defineProps<{ sheet: Sheet; kind: MzKind; active: string | null; lang: MzLang }>();
 const emit = defineEmits<{ (e: 'select', id: string): void }>();
 
 const COLORS = ['#0284c7', '#7c3aed', '#059669', '#d97706', '#db2777', '#0891b2', '#65a30d', '#dc2626'];
 
-interface Item { id: string; no: number; title: string; c: UnitContour; color: string; tool: string }
+interface Item { id: string; no: number; title: string; c: UnitContour; color: string; tool: string; shift: Shift | null; part: string }
 interface Group { key: string; label: string; items: Item[] }
 
 const groups = computed<Group[]>(() => {
   const out: Group[] = [];
   let g: Group = { key: 'none', label: 'ohne Nullpunkt', items: [] };
   let colorIdx = 0;
+  // Verschiebung/Drehung (KORREKT) gilt für die folgenden Einheiten bis zur nächsten oder zum nächsten Nullpunkt
+  let shift: Shift | null = null;
   props.sheet.units.forEach((u, i) => {
     if (u.type === 'WPC') {
       if (g.items.length || g.key !== 'none') out.push(g);
       const name = props.lang === 'de' ? 'AGP' : 'WPC';
       g = { key: u.id, label: `${name} ${u.params.WPC || ''}`.trim(), items: [] };
+      shift = null;
       return;
     }
+    if (u.type === 'OFFSET') { const s = shiftOf(u); shift = s.u || s.v || s.th ? s : null; return; }
     if (!CONTOUR_UNITS.includes(u.type) || !u.shapes.length) return;
-    const c = unitContour(u);
-    if (c.pts.length < 2) return;
+    let c = unitContour(u);
+    if (c.pts.length < 2 && !c.holes.length) return;
+    if (shift) c = applyShift(c, shift);
     const tools = u.tools.filter((t) => t.TOOL || t['NOM-φ']).map((t) => `${t.TOOL || ''}${t['NOM-φ'] ? ' Ø' + t['NOM-φ'].replace(/\.$/, '') : ''}${t['R/F'] ? ` (${t['R/F']})` : ''}`.trim());
-    g.items.push({ id: u.id, no: i + 1, title: unitLabel(unitDef(props.kind, u.type), props.lang), c, color: COLORS[colorIdx++ % COLORS.length], tool: tools.join(', ') });
+    g.items.push({ id: u.id, no: i + 1, title: unitTitle(props.kind, u, props.lang), c, color: COLORS[colorIdx++ % COLORS.length], tool: tools.join(', '), shift, part: (u.type === 'CHMF OUT' ? u.params.PART ?? '' : u.type.replace(/^LINE /, '')).trim() });
   });
   if (g.items.length || g.key !== 'none') out.push(g);
   return out.filter((x) => x.items.length);
@@ -51,6 +56,7 @@ const view = computed(() => {
   for (const it of g.items) {
     for (const p of it.c.pts) add(p);
     for (const p of it.c.center) add(p, it.c.toolDia / 2);
+    for (const h of it.c.holes) add(h.c, h.d / 2 || 1);
   }
   const m = Math.max(x1 - x0, y1 - y0) * 0.06 + 2;
   x0 -= m; x1 += m; y0 -= m; y1 += m;
@@ -79,7 +85,19 @@ function arrow(pts: Pt[], size: number): string {
   const n = [-u[1] * size * 0.7, u[0] * size * 0.7];
   return `M${tip[0]} ${tip[1]} L${base[0] + n[0]} ${base[1] + n[1]} L${base[0] - n[0]} ${base[1] - n[1]} Z`;
 }
-const sideText = (s: UnitContour['side']) => (s === 1 ? 'Werkzeug links' : s === -1 ? 'Werkzeug rechts' : s === 0 ? 'auf Konturmitte' : 'Fläche');
+const sideText = (s: UnitContour['side']) => (s === 1 ? 'Werkzeug links' : s === -1 ? 'Werkzeug rechts' : s === 0 ? 'auf Konturmitte' : '');
+function info(it: Item): string {
+  const c = it.c;
+  const parts: string[] = [];
+  if (c.mode === 'holes') parts.push(`${c.holes.length} ${c.holes.length === 1 ? 'Bohrung' : 'Bohrungen'}${c.holes[0]?.d ? ' Ø' + fmt(c.holes[0].d) : ''}`);
+  parts.push(`Tiefe ${fmt(c.depth)}`, it.tool || 'kein Werkzeug');
+  if (c.mode === 'area') parts.push('Fläche');
+  const where = it.part === 'OUT' ? 'außen' : it.part === 'IN' ? 'innen' : sideText(c.side) || 'Seite unbekannt';
+  if (c.mode === 'chamfer') parts.push(`Fase ${where}`);
+  else if (c.mode === 'path') parts.push(where);
+  if (it.shift) parts.push(`verschoben ${fmt(it.shift.u)}/${fmt(it.shift.v)}${it.shift.th ? ` · ${fmt(it.shift.th)}°` : ''}`);
+  return parts.join(' · ');
+}
 const fmt = (v: number | null) => (v === null ? '–' : String(Math.round(v * 1000) / 1000));
 const hover = ref<string | null>(null);
 const highlight = computed(() => hover.value ?? props.active);
@@ -118,8 +136,18 @@ const highlight = computed(() => hover.value ?? props.active);
                 stroke-linecap="round" stroke-linejoin="round" opacity="0.16"
               />
               <path v-if="it.c.center.length" :d="path(it.c.center)" fill="none" :stroke="it.color" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" />
-              <path :d="path(it.c.pts)" fill="none" :stroke="it.color" :stroke-width="highlight === it.id ? 3 : 2" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
-              <path :d="arrow(it.c.pts, view!.span / 90)" :fill="it.color" />
+              <!-- Tasche/Planfläche: bearbeitete Fläche -->
+              <path v-if="it.c.mode === 'area'" :d="path(it.c.pts) + ' Z'" :fill="it.color" fill-opacity="0.18" stroke="none" />
+              <path
+                v-if="it.c.pts.length > 1" :d="path(it.c.pts)" fill="none" :stroke="it.color" :stroke-width="highlight === it.id ? 3 : 2"
+                :stroke-dasharray="it.c.mode === 'chamfer' ? '2 3' : undefined" vector-effect="non-scaling-stroke" stroke-linejoin="round"
+              />
+              <path v-if="it.c.mode === 'path' || it.c.mode === 'chamfer'" :d="arrow(it.c.pts, view!.span / 90)" :fill="it.color" />
+              <!-- Bohrungen -->
+              <g v-for="(h, k) in it.c.holes" :key="k">
+                <circle :cx="h.c[0]" :cy="h.c[1]" :r="h.d / 2 || view!.span / 150" :fill="it.color" fill-opacity="0.2" :stroke="it.color" :stroke-width="highlight === it.id ? 2.5 : 1.5" vector-effect="non-scaling-stroke" />
+                <path :d="`M${h.c[0] - view!.span / 120} ${h.c[1]} L${h.c[0] + view!.span / 120} ${h.c[1]} M${h.c[0]} ${h.c[1] - view!.span / 120} L${h.c[0]} ${h.c[1] + view!.span / 120}`" :stroke="it.color" stroke-width="1" vector-effect="non-scaling-stroke" />
+              </g>
             </g>
             <path :d="`M${-view!.span / 60} 0 L${view!.span / 60} 0 M0 ${-view!.span / 60} L0 ${view!.span / 60}`" stroke="#0f172a" stroke-width="2" vector-effect="non-scaling-stroke" />
           </g>
@@ -132,11 +160,12 @@ const highlight = computed(() => hover.value ?? props.active);
         >
           <span class="inline-block h-2.5 w-2.5 rounded-full shrink-0" :style="{ background: it.color }"></span>
           <span class="font-mono font-bold w-24 shrink-0">{{ it.no }} {{ it.title }}</span>
-          <span class="text-slate-600">Tiefe {{ fmt(it.c.depth) }} · {{ it.tool || 'kein Werkzeug' }} · {{ sideText(it.c.side) }}</span>
+          <span class="text-slate-600">{{ info(it) }}</span>
           <span v-if="it.c.warnings.length" class="text-amber-700 ml-auto" :title="it.c.warnings.join('\n')">⚠ {{ it.c.warnings.length }}</span>
         </button>
         <p class="px-2 py-1.5 text-[11px] text-slate-400">
-          Durchgezogen: programmierte Kontur, Pfeil = Laufrichtung. Gestrichelt: Fräsermittelpunkt, farbig hinterlegt: vom Fräser überstrichener Bereich.
+          Durchgezogen: programmierte Kontur, Pfeil = Laufrichtung. Gestrichelt: Fräsermittelpunkt, farbig hinterlegt: vom Fräser überstrichener Bereich
+          bzw. Tasche/Planfläche. Gepunktet: Fase. Kreise: Bohrungen. Verschiebungen (KORREKT) sind eingerechnet.
           An-/Abfahren und Zustellungen rechnet die Steuerung selbst.
         </p>
       </div>

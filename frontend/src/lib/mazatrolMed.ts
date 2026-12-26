@@ -7,7 +7,7 @@
 //
 // Die Maschinendatei (.MAD) ist ein anderes, nicht offengelegtes Format und wird hier nicht gelesen.
 
-import { emptyRow, newId, unitDef, type MzRow, type MzUnit, type Sheet } from './mazatrol.ts';
+import { emptyRow, millContour, millFigure, millPoints, newId, unitDef, type MzRow, type MzUnit, type Sheet } from './mazatrol.ts';
 
 export interface MedImport {
   /** Werkstücknummer (WNo.) aus der ersten Zeile */
@@ -17,6 +17,14 @@ export interface MedImport {
   sheet: Sheet;
   /** Hinweise zu Einheiten, die nicht zugeordnet werden konnten */
   warnings: string[];
+}
+
+/** Werkstücknummer: die Steuerung benennt die Datei nach der Nummer (00000909.MED) – die Nummer im Dateikopf
+ *  weicht davon teils ab (z. B. 00000001), daher hat der Dateiname Vorrang */
+export function medNumber(r: MedImport, fileName: string): string {
+  const base = fileName.replace(/\.[^.]+$/, '');
+  if (/^\d+$/.test(base)) return base.replace(/^0+(?=\d)/, '');
+  return r.number.replace(/^0+(?=\d)/, '') || base;
 }
 
 /** Erkennt eine Mazatrol-Textliste am Inhalt (Kopfzeilen mit „ENR “ und Kennzeichen am Zeilenende) */
@@ -55,22 +63,49 @@ function cells(body: string, header: Header[]): Record<string, string> {
 }
 
 /** Spaltenname an der Steuerung -> Schlüssel im Einrichteblatt, je Tabelle */
+const DEPTH_KEYS = { TIEFE: 'DEPTH', 'AUF-Z': 'SRV-Z', 'AUF-R': 'SRV-R', RT: 'RGH', 'FIN-Z': 'FIN-Z', 'FIN-R': 'FIN-R', ST: 'ST', ED: 'ED', 'EINM-R': 'EINM-R', FASE: 'CHMF' };
 const UNIT_KEYS: Record<string, Record<string, string>> = {
   COMMON: { MAT: 'MAT.', 'AUSG.PK.Z': 'INITIAL-Z', 'ACT-MODE': 'ATC MODE', 'MEHR.-MODE': 'MULTI MODE', 'MEHR.-ART': 'MULTI FLAG', 'ABST.-X': 'PITCH-X', 'ABST.-Y': 'PITCH-Y' },
   WPC: { 'ZUS-WKZ': 'ADD WPC', X: 'X', Y: 'Y', th: 'th', Z: 'Z', C: '4', 'A/B': '5' },
-  LINE: { TIEFE: 'DEPTH', 'AUF-Z': 'SRV-Z', 'AUF-R': 'SRV-R', RT: 'RGH', 'FIN-Z': 'FIN-Z', 'FIN-R': 'FIN-R', ST: 'ST', ED: 'ED', 'EINM-R': 'EINM-R', FASE: 'CHMF' },
+  LINE: DEPTH_KEYS,
+  FACE: { TIEFE: 'DEPTH', 'AUF-Z': 'SRV-Z', GRT: 'BTM', 'FIN-Z': 'FIN-Z' },
+  POCKET: { TIEFE: 'DEPTH', 'AUF-Z': 'SRV-Z', GRT: 'BTM', W: 'WAL', 'FIN-Z': 'FIN-Z', 'FIN-RAD': 'FIN-R', 'EIN-R': 'INTER-R', FASE: 'CHMF' },
+  SLOT: { TIEFE: 'DEPTH', 'AUF-Z': 'SRV-Z', NUTBREI: 'SLOT-WID', GRT: 'BTM', WA: 'WAL', 'FIN-Z': 'FIN-Z', 'FIN-RAD': 'FIN-R' },
+  CHMF: { TIEFE: 'DEPTH', 'INTER-AX': 'INTER-AX', 'EINMIS-R': 'INTER-R', FASE: 'CHMF', ST: 'ST', ED: 'ED' },
+  DRILL: { Du: 'HOLE-φ', TIEFE: 'HOLE-DEP', FASE: 'CHMF' },
+  TAP: { '-': 'THREAD', 'NOM.': 'NOM-φ', 'DURCHM.': 'MAJOR-φ', 'ABST.': 'PITCH', 'GEW-TIE': 'TAP-DEP', FASE: 'CHMF', SPS: 'SPS' },
+  CIRC: { TORNADO: 'TORNADO', 'ø': 'HOLE-φ', TIEFE: 'HOLE-DEP', FASE: 'CHMF', GRT: 'RGH', 'VORGEø': 'PRE-DIA', 'FASE#2': 'CHMF2', AB1: 'AB1', AB2: 'AB2' },
+  OFFSET: { 'U(X)': 'U', 'V(Y)': 'V', 'D(0)': 'th', 'W(Z)': 'W' },
   'M-CODE': { NR: 'NR', M1: 'M1', M2: 'M2', M3: 'M3', M4: 'M4', M5: 'M5', M6: 'M6', M7: 'M7', M8: 'M8' },
   END: { KONT: 'CONTI.', NUMMER: 'NUMBER', ATC: 'ATC', 'FESTE-POS': 'FIX POS', 'TEIL-NR.': 'WORK No.', 'AUSF.': 'EXEC' },
 };
 const TOOL_KEYS: Record<string, string> = {
   WKZ: 'TOOL', 'NOM.D': 'NOM-φ', NR: 'No.', 'ANF-X': 'APRCH-X', 'ANF-Y': 'APRCH-Y', BAAR: 'TYPE', ZVS: 'ZFD',
   'ST-Z': 'DEP-Z', 'SB-R': 'WID-R', SCHN: 'C-SP', VORSC: 'FR', M: 'M', 'M#2': 'M', 'M#3': 'M',
+  // Bohreinheiten
+  'BOH.D': 'HOLE-φ', BOTIE: 'HOLE-DEP', 'VORGE.D': 'PRE-DIA', VORGTIE: 'PRE-DEP', RT: 'RGH', TIEFE: 'DEPTH', 'SCH.': 'C-SP', 'VOR.': 'FR',
 };
-const SHAPE_KEYS: Record<string, string> = { PTN: 'PTN', X: 'X', Y: 'Y', 'R/DU': 'R/th', I: 'I', J: 'J', P: 'P', CNR: 'CNR', VOR: 'FR', RT: 'RGH' };
+const CONTOUR_KEYS: Record<string, string> = { PTN: 'PTN', X: 'X', Y: 'Y', 'R/DU': 'R/th', I: 'I', J: 'J', P: 'P', CNR: 'CNR', VOR: 'FR', RT: 'RGH' };
 
-/** Einheitenname an der (deutschen) Steuerung -> Einheit im Einrichteblatt. Nur aus Beispieldateien belegte Namen. */
-const UNIT_TYPES: Record<string, { type: string; keys: string }> = {
+/** Einheitenname an der (deutschen) Steuerung -> Einheit im Einrichteblatt. Nur aus Beispieldateien belegte Namen
+ *  (LINIE-R und FASEN-R ergänzt, analog zu LINIE-L/FASEN-L). */
+const UNIT_TYPES: Record<string, { type: string; keys: string; part?: string }> = {
   'LINIE-L': { type: 'LINE LFT', keys: 'LINE' },
+  'LINIE-R': { type: 'LINE RGT', keys: 'LINE' },
+  'LINIE-MT': { type: 'LINE CTR', keys: 'LINE' },
+  'LINIE-A': { type: 'LINE OUT', keys: 'LINE' },
+  'LINIE-IN': { type: 'LINE IN', keys: 'LINE' },
+  FLACH: { type: 'FACE MILL', keys: 'FACE' },
+  TASCHEN: { type: 'POCKET', keys: 'POCKET' },
+  NUTEN: { type: 'SLOT', keys: 'SLOT' },
+  'FASEN-L': { type: 'CHMF OUT', keys: 'CHMF', part: 'LFT' },
+  'FASEN-R': { type: 'CHMF OUT', keys: 'CHMF', part: 'RGT' },
+  'FASEN-A': { type: 'CHMF OUT', keys: 'CHMF', part: 'OUT' },
+  'FASEN-IN': { type: 'CHMF OUT', keys: 'CHMF', part: 'IN' },
+  BOHREN: { type: 'DRILLING', keys: 'DRILL' },
+  'GEW.-': { type: 'TAPPING', keys: 'TAP' },
+  'KRS.FRAS': { type: 'CIRC MIL', keys: 'CIRC' },
+  KORREKT: { type: 'OFFSET', keys: 'OFFSET' },
   'M-CODE': { type: 'M-CODE', keys: 'M-CODE' },
   END: { type: 'END', keys: 'END' },
 };
@@ -95,9 +130,9 @@ export function parseMed(text: string): MedImport {
 
   const units: MzUnit[] = [];
   let header: Header[] | null = null;
-  let table: 'unit' | 'tool' | 'shape' | 'multi' = 'unit';
+  let table: 'unit' | 'tool' | 'shape' | 'multi' | 'data' = 'unit';
+  let shapeKind: 'contour' | 'points' | 'figure' = 'contour';
   let unit: MzUnit | null = null;
-  let keys: Record<string, string> = {};
 
   const finish = () => {
     if (unit) units.push(unit);
@@ -105,12 +140,17 @@ export function parseMed(text: string): MedImport {
   };
 
   for (const line of lines.slice(1)) {
-    const body = line.replace(/\s*\d{3},\d{3}\s*$/, '').padEnd(80).slice(0, 80);
-    if (!body.trim()) continue;
+    // „NOM D“ (Bohrwerkzeuge) ist ein Spaltenkopf, kein Paar
+    const body = line.replace(/\s*\d{3},\d{3}\s*$/, '').padEnd(80).slice(0, 80).replace(/^(SNR WKZ\s+)NOM D /, '$1NOM.D ');
+    if (!body.trim() || body.trim() === '*') continue;
     if (/^-{10,}/.test(body)) { finish(); header = null; continue; }
     if (/^(ENR|SNR|FRM)\s/.test(body)) {
       header = parseHeader(body);
-      table = body.startsWith('FRM') ? 'shape' : body.startsWith('SNR') ? (unit?.type === 'COMMON' ? 'multi' : 'tool') : 'unit';
+      const labels = header.map((h) => h.label);
+      table = body.startsWith('FRM') ? 'shape'
+        : body.startsWith('SNR') ? (unit?.type === 'COMMON' ? 'multi' : labels.includes('DATA') ? 'data' : 'tool')
+        : 'unit';
+      shapeKind = labels.includes('P1X/CX') ? 'figure' : labels.includes('AN1') ? 'points' : 'contour';
       continue;
     }
     if (!header) continue;
@@ -134,7 +174,9 @@ export function parseMed(text: string): MedImport {
       const known = UNIT_TYPES[uname];
       if (known) {
         const def = unitDef('mill', known.type);
-        unit = { id: newId(), type: known.type, params: { ...emptyRow(def.params), ...mapRow(raw, UNIT_KEYS[known.keys], ['ENR', 'EINH']) }, tools: [], shapes: [], note: '' };
+        const params = { ...emptyRow(def.params), ...mapRow(raw, UNIT_KEYS[known.keys], ['ENR', 'EINH']) };
+        if (known.part) params.PART = known.part;
+        unit = { id: newId(), type: known.type, params, tools: [], shapes: [], note: '' };
       } else {
         // unbekannte Einheit: verlustfrei als freie Einheit mit den Spaltennamen der Steuerung
         warnings.push(`Einheit ${raw.ENR ?? units.length + 1} „${uname || '?'}“ ist noch nicht bekannt – als freie Einheit übernommen`);
@@ -144,9 +186,19 @@ export function parseMed(text: string): MedImport {
     }
     if (!unit) continue;
     const u: MzUnit = unit;
+    const free = u.type === 'FREE';
     if (table === 'multi') {
       // Mehrfachspannung: Versatz je Werkstück (hinter der Kopfeinheit)
       u.shapes.push(mapRow(cells(body, header), {}, ['SNR']));
+      continue;
+    }
+    if (table === 'data') {
+      // Endeinheit: Endposition als „X-300.  Y0  Z0“
+      for (const w of words(body.slice(4))) {
+        const m = w.text.match(/^([XYZ])(-?[\d.]+)$/);
+        if (m && !free) u.params[m[1]] = m[2];
+        else if (free) u.params[`DATA ${m?.[1] ?? w.text}`] = m?.[2] ?? w.text;
+      }
       continue;
     }
     if (table === 'tool') {
@@ -155,8 +207,13 @@ export function parseMed(text: string): MedImport {
       let rf = '';
       const m = b.match(/^(\s*\d+\s+)([RF])(\s)/);
       if (m) { rf = m[2]; b = m[1] + ' ' + m[3] + b.slice(m[0].length); }
-      const row = mapRow(cells(b, header), unit.type === 'FREE' ? {} : TOOL_KEYS, ['SNR']);
-      u.tools.push(unit.type === 'FREE' ? { ...(rf ? { 'R/F': rf } : {}), ...row } : { ...emptyRow(unitDef('mill', u.type).tools), ...row, 'R/F': rf });
+      const raw = cells(b, header);
+      // Bohrwerkzeuge: Zyklus und Zustellung stehen ohne Abstand („BOH10.“, „SPA.5“, „FES.5“)
+      const joined = raw.RT?.match(/^([A-Z]{3})(-?[\d.]+)$/);
+      if (joined && raw.TIEFE === undefined && header.some((h) => h.label === 'TIEFE')) { raw.RT = joined[1]; raw.TIEFE = joined[2]; }
+      const row = mapRow(raw, free ? {} : TOOL_KEYS, ['SNR']);
+      if (rf) row['R/F'] = rf;
+      u.tools.push(free ? row : { ...emptyRow(unitDef('mill', u.type).tools), ...row });
       continue;
     }
     // Formsequenz: Zusatzkennung hinter dem Formelement (z. B. „LINIE B“) bleibt im Feld PTN
@@ -165,8 +222,12 @@ export function parseMed(text: string): MedImport {
     const nextStart = header.find((h) => h.start > ptnStart)?.start ?? 80;
     const ptn = b.slice(ptnStart, nextStart - 1).trim();
     b = b.slice(0, ptnStart) + ' '.repeat(nextStart - 1 - ptnStart) + b.slice(nextStart - 1);
-    const row = mapRow(cells(b, header), unit.type === 'FREE' ? {} : SHAPE_KEYS, ['FRM']);
-    u.shapes.push(unit.type === 'FREE' ? { PTN: ptn, ...row } : { ...emptyRow(unitDef('mill', u.type).shapes), ...row, PTN: ptn });
+    const row = mapRow(cells(b, header), free || shapeKind !== 'contour' ? {} : CONTOUR_KEYS, ['FRM']);
+    if (free) { u.shapes.push({ PTN: ptn, ...row }); continue; }
+    const def = unitDef('mill', u.type);
+    const cols = shapeKind === 'figure' ? millFigure : shapeKind === 'points' ? millPoints : millContour;
+    if (def.shapes && cols !== def.shapes && shapeKind !== 'figure') warnings.push(`Einheit ${units.length + 1}: Formtabelle passt nicht zur Einheit – Spalten übernommen`);
+    u.shapes.push({ ...emptyRow(cols), ...row, PTN: ptn });
   }
   finish();
   return { number, name, sheet: { units, lang: 'de' }, warnings };

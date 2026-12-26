@@ -23,7 +23,7 @@ import MeasurePrograms from '../components/order/MeasurePrograms.vue';
 import FetchFromMachine from '../components/ftp/FetchFromMachine.vue';
 import SetupSheet from '../components/SetupSheet.vue';
 import { interpretOptions } from '../lib/gcode/options';
-import { isMedText, parseMed } from '../lib/mazatrolMed';
+import { isMedText, medNumber, parseMed } from '../lib/mazatrolMed';
 import type { Sheet } from '../lib/mazatrol';
 import type { Toolpath } from '../lib/gcode/types';
 
@@ -372,10 +372,10 @@ async function importNc(file: File) {
   if (isMedText(code)) {
     const r = parseMed(code);
     if (r.warnings.length) alert(`Übernommen mit Hinweisen:\n\n${r.warnings.join('\n')}`);
-    const base = file.name.replace(/\.[^.]+$/, '');
+    const number = medNumber(r, file.name);
     // Fräsprogramm: zuletzt genutzte Fräsmaschine vorschlagen
     const mill = session.machines.find((m) => m.kind === 'mill' && localStorage.getItem(`cnc_kind_${m.id}`) === 'mazatrol') ?? session.machines.find((m) => m.kind === 'mill');
-    newProgram.value = { kind: 'mazatrol', sheet: r.sheet, number: r.number || base, name: r.name || `Mazatrol ${r.number || base}`, machineId: mill?.id };
+    newProgram.value = { kind: 'mazatrol', sheet: r.sheet, number, name: r.name || `Mazatrol ${number}`, machineId: mill?.id };
     return;
   }
   if (/\.(mad|z\d\d)$/i.test(file.name)) {
