@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { onBeforeRouteLeave, useRouter } from 'vue-router';
+import { useRouter } from 'vue-router';
+import { useLeaveGuard } from '../lib/leaveGuard';
 import { ArrowLeft, ChevronDown, Copy, FileUp, History, PanelRightClose, PanelRightOpen, Plus, Printer, Save, Settings2 } from 'lucide-vue-next';
 import { apiService, errorMessage, isConflict } from '../services/api';
 import { loadMachines, session, askProfile, lastProfileId, profileRequired } from '../stores/session';
@@ -307,7 +308,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('click', closeMenus);
   document.title = 'CNC-Werkstatt';
 });
-onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen verwerfen?'));
+useLeaveGuard(dirty, () => save(), 'Das Einrichteblatt hat ungespeicherte Änderungen.');
 </script>
 
 <template>

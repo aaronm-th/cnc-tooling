@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { onBeforeRouteLeave, useRouter } from 'vue-router';
+import { useRouter } from 'vue-router';
+import { useLeaveGuard } from '../lib/leaveGuard';
 import {
   AlertTriangle, ArrowLeft, Braces, ChevronDown, CircleAlert, Code2, Copy, Download, FileImage, Info, ListOrdered, MonitorPlay,
   PanelBottom, PanelRight, Printer, Puzzle, Save, Search, Send, Settings2, SquarePlus, Target, X, HardDriveDownload,
@@ -341,7 +342,7 @@ function beforeUnload(e: BeforeUnloadEvent) {
 }
 onMounted(() => window.addEventListener('beforeunload', beforeUnload));
 onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload));
-onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen verwerfen?'));
+useLeaveGuard(dirty, () => save(), 'Das Programm hat ungespeicherte Änderungen.');
 
 // Auch Strg+P soll das Rüstblatt drucken
 const beforePrint = () => (printing.value = true);

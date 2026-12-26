@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
+import { useLeaveGuard } from '../lib/leaveGuard';
 import {
   ArrowDown, ArrowLeft, ArrowUp, Box, ChevronRight, ClipboardList, Copy, Download, FileCode2, FileSpreadsheet, FileText, FileUp,
   FolderOpen, HardDriveDownload, LayoutGrid, PanelRightOpen, Plus, Printer, Repeat2, Ruler, Save, Trash2, Upload, Wrench,
@@ -496,7 +497,7 @@ onBeforeUnmount(() => {
   mq.removeEventListener('change', onMq);
   document.title = 'CNC-Werkstatt';
 });
-onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am Auftrag verwerfen?'));
+useLeaveGuard(dirty, () => save(), 'Der Auftrag hat ungespeicherte Änderungen.');
 </script>
 
 <template>

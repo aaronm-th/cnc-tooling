@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import { Atom, Box, CircleHelp, ClipboardList, Cog, Puzzle, Wrench } from 'lucide-vue-next';
 import { loadMachines, loadProfiles, profilePicker, session } from './stores/session';
 import ProfilePicker from './components/ProfilePicker.vue';
+import LeaveDialog from './components/LeaveDialog.vue';
 
 const route = useRoute();
 
@@ -47,6 +48,7 @@ const nav = [
     <main class="flex-1 min-h-0 overflow-auto">
       <RouterView />
     </main>
+    <LeaveDialog />
     <ProfilePicker v-if="profilePicker.open" />
   </div>
 </template>
