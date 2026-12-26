@@ -282,7 +282,7 @@ export const apiService = {
     return (await api.post(`/programs/${programId}/send/check/`, data)).data;
   },
   async sendProgram(
-    programId: number, data: { machine_id?: number | null; directory: string; filename: string; overwrite: boolean; profile_id: number | null },
+    programId: number, data: { machine_id?: number | null; directory: string; filename: string; overwrite: boolean; confirmed: boolean; profile_id: number | null },
   ): Promise<Transfer> {
     return (await api.post(`/programs/${programId}/send/`, data)).data;
   },

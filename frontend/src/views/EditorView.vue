@@ -315,8 +315,9 @@ function openFetch() {
   menu.value = '';
   ftpDialog.value = 'fetch';
 }
-function takeFromMachine(text: string, path: string, machineId?: number) {
+function takeFromMachine(text: string, path: string, machineId?: number, confirmed = false) {
   if (dirty.value && !confirm('Ungespeicherte Änderungen im Editor werden durch den Stand der Maschine ersetzt. Weiter?')) return;
+  if (!dirty.value && !confirmed && !confirm(`Code im Editor durch den Stand der Maschine (${path}) ersetzen?\n\nGespeichert wird erst mit „Speichern“ – als neue Version mit Vermerk der Herkunft.`)) return;
   const normalizedText = text.replace(/\r\n?/g, '\n');
   code.value = normalizedText;
   const m = session.machines.find((x) => x.id === (machineId ?? machine.value?.id));
@@ -743,11 +744,12 @@ onBeforeUnmount(() => window.removeEventListener('click', closeMenus));
 
     <SendToMachine
       v-if="ftpDialog === 'send' && machine && program" :program-id="id" :version="program.version" :code="program.code" :machine="machine"
-      :default-name="machineFilename" @close="ftpDialog = ''" @take="(c, p) => takeFromMachine(c, p)"
+      :default-name="machineFilename" :number="program.number" :name="program.name" :status="program.status" :errors="counts.error"
+      @close="ftpDialog = ''" @take="(c, p) => takeFromMachine(c, p)"
     />
     <FetchFromMachine
       v-if="ftpDialog === 'fetch'" :machine-id="machine?.id" :current="code" :current-label="dirty ? 'im Editor' : `Version ${program?.version}`"
-      :hint="machineFilename" @close="ftpDialog = ''" @take="(c, p, mid) => takeFromMachine(c, p, mid)"
+      :hint="machineFilename" :number="meta.number" @close="ftpDialog = ''" @take="(c, p, mid) => takeFromMachine(c, p, mid, true)"
     />
     <SnippetInsert
       v-if="inserting" :snippet="inserting" :tooling="meta.tooling ?? []" :lathe="kind === 'lathe'" :codes="machine?.codes ?? []"

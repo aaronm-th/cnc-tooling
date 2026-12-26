@@ -131,8 +131,21 @@ export interface FtpListing {
   entries: FtpEntry[];
 }
 
+/** Datei an der Maschine, die zum Programm gehören könnte: gleicher Name ohne Endung/Nullen oder gleiche O-Nummer im Kopf */
+export interface SimilarFile {
+  name: string;
+  path: string;
+  size: number;
+  modified: string | null;
+  reason: 'name' | 'number';
+  identical: boolean;
+  version_match: number | null;
+}
+
 export interface SendCheck {
   path: string;
+  similar: SimilarFile[];
+  scan_complete: boolean;
   exists: boolean;
   size: number;
   modified: string | null;

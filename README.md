@@ -77,7 +77,9 @@ Für kleine Fertigungsbetriebe, selbst gehostet auf dem Mini-PC, aufgebaut wie W
 - **FTP zur Steuerung**: je Maschine Adresse, Anmeldung und Programmordner hinterlegen (Maschinen → „FTP zur Steuerung“, mit
   Verbindungstest und Ordnerwahl). Im Editor „An Maschine“ sendet den gespeicherten Stand; vorher prüft die App, ob dort schon
   eine Datei liegt und ob sie einer Version entspricht – wurde sie an der Steuerung geändert, warnt sie, zeigt die Unterschiede
-  und holt den Maschinenstand auf Wunsch in den Editor. „Von Maschine holen“ (Editor: „Mehr“, Auftrag: „Von Maschine“) lädt
+  und holt den Maschinenstand auf Wunsch in den Editor. Ähnliche Dateien (O1001 = O1001.nc = o01001.NC, oder gleiche O-Nummer im
+  Programmkopf) werden gemeldet; gesendet wird erst nach einem Bestätigungsfenster mit Prüfliste und Häkchen (auch serverseitig
+  erzwungen), mit deutlichen Warnungen bei nicht freigegebenen Programmen, Prüffehlern oder unpassendem Dateinamen. „Von Maschine holen“ (Editor: „Mehr“, Auftrag: „Von Maschine“) lädt
   Programme von der Steuerung. Jede Übertragung wird mit Version, Datei und Zeit protokolliert. Die Verbindung baut der
   Backend-Container auf (passiver Modus); die Zugangsdaten stehen in der Datenbank, nicht in der Maschinen-Datei.
 - **Rüstblatt drucken** (Programm mit Version, Auftrag, Rüstplan mit Abhakkästchen, Rohteil, Laufzeit, Notizen, optional mit Programmlisting) – im Editor oder für alle Programme auf einmal aus der Kachel „Rüstpläne“ im Auftrag

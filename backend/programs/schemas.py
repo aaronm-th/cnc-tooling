@@ -233,11 +233,27 @@ class SendIn(Schema):
     directory: str = Field('', max_length=300)
     filename: str = Field(..., min_length=1, max_length=200)
     overwrite: bool = False
+    # ausdrücklich im Bestätigungsfenster bestätigt – ohne wird nichts gesendet
+    confirmed: bool = False
     profile_id: Optional[int] = None
+
+
+class SimilarFile(Schema):
+    name: str
+    path: str
+    size: int = 0
+    modified: Optional[str] = None
+    # 'name': gleicher Name ohne Endung/Nullen, 'number': gleiche O-Nummer im Programmkopf
+    reason: str
+    identical: bool = False
+    version_match: Optional[int] = None
 
 
 class SendCheckOut(Schema):
     path: str
+    similar: List[SimilarFile] = []
+    # False: zu viele Dateien – nicht alle Inhalte auf die O-Nummer geprüft
+    scan_complete: bool = True
     exists: bool
     size: int = 0
     modified: Optional[str] = None

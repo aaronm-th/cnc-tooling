@@ -255,23 +255,39 @@ def _send_target(program_id: int, data: SendIn):
 def check_send(request, program_id: int, data: SendIn):
     """Vor dem Senden: Gibt es die Datei an der Maschine schon, und ist sie gleich dem aktuellen Stand?"""
     program, cfg = _send_target(program_id, data)
-    path, info, raw = ftp_call(ftp_service.stat, cfg, data.directory, data.filename)
-    out = {'path': path, 'exists': info is not None}
-    if info is None:
-        return out
-    out.update(size=info['size'] or (len(raw) if raw is not None else 0), modified=info['modified'])
-    if raw is not None:
+    found = ftp_call(ftp_service.scan, cfg, data.directory, data.filename, program.number)
+    mine = _normalized(program.code)
+    revisions = [(r.version, _normalized(r.code)) for r in program.revisions.only('version', 'code')]
+
+    def compare(raw: Optional[bytes]) -> dict:
+        if raw is None:
+            return {}
         there = _normalized(ftp_service.decode(raw))
-        out['identical'] = there == _normalized(program.code)
-        if not out['identical']:
-            match = next((r.version for r in program.revisions.only('version', 'code') if _normalized(r.code) == there), None)
-            out['version_match'] = match
-            out['machine_code'] = there
+        if there == mine:
+            return {'identical': True}
+        return {'identical': False, 'version_match': next((v for v, c in revisions if c == there), None), 'code': there}
+
+    out = {'path': found['path'], 'exists': found['exact'] is not None, 'scan_complete': found['scan_complete'], 'similar': []}
+    for s in found['similar']:
+        c = compare(s['data'])
+        out['similar'].append({'name': s['name'], 'path': s['path'], 'size': s['size'] or (len(s['data']) if s['data'] else 0),
+                               'modified': s['modified'], 'reason': s['reason'], 'identical': c.get('identical', False),
+                               'version_match': c.get('version_match')})
+    exact = found['exact']
+    if exact is None:
+        return out
+    out.update(size=exact.get('size') or (len(exact['data']) if exact.get('data') else 0), modified=exact.get('modified'))
+    c = compare(exact.get('data'))
+    out['identical'] = c.get('identical', False)
+    out['version_match'] = c.get('version_match')
+    out['machine_code'] = c.get('code')
     return out
 
 
 @router.post("/{int:program_id}/send/", response=TransferOut)
 def send_program(request, program_id: int, data: SendIn):
+    if not data.confirmed:
+        raise HttpError(400, 'Senden an die Maschine muss im Bestätigungsfenster bestätigt werden.')
     program, cfg = _send_target(program_id, data)
     payload = service.export_text(program).encode('ascii', errors='replace')
     path, _ = ftp_call(ftp_service.upload, cfg, data.directory, data.filename, payload, data.overwrite)
