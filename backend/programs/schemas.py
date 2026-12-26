@@ -37,6 +37,8 @@ class PartSetup(Schema):
 class Sheet(Schema):
     """Mazatrol-Einrichteblatt. Der Aufbau der Einheiten wird im Frontend festgelegt (lib/mazatrol.ts)."""
     units: List[dict[str, Any]] = []
+    # Begriffe wie an der Steuerung: "de" (deutsche Oberfläche) oder fehlt = englisch
+    lang: Optional[Literal['en', 'de']] = None
 
 
 class ProfileRef(Schema):

@@ -5,12 +5,12 @@ import { apiService, errorMessage } from '../services/api';
 import { session } from '../stores/session';
 import type { Order, Program, ProgramKind, ProgramMeta } from '../types';
 import { defaultStock } from '../utils';
-import { defaultSheet } from '../lib/mazatrol';
+import { defaultSheet, type Sheet } from '../lib/mazatrol';
 import Modal from './Modal.vue';
 import ProfileSelect from './ProfileSelect.vue';
 import StockFields from './StockFields.vue';
 
-const props = defineProps<{ order: Order; initialCode?: string; initialNumber?: string; initialName?: string; initialKind?: ProgramKind; initialMachineId?: number | null }>();
+const props = defineProps<{ order: Order; initialCode?: string; initialSheet?: Sheet; initialNumber?: string; initialName?: string; initialKind?: ProgramKind; initialMachineId?: number | null }>();
 const emit = defineEmits<{ (e: 'close'): void; (e: 'created', p: Program): void }>();
 
 const lastMachine = parseInt(localStorage.getItem('cnc_last_machine') ?? '', 10);
@@ -65,7 +65,7 @@ async function create() {
       kind: kind.value,
       code: props.initialCode ?? '',
       sheet: kind.value === 'mazatrol'
-        ? defaultSheet(m?.kind ?? (form.stock.shape === 'box' ? 'mill' : 'lathe'), { material: props.order.material, stock: form.stock, maxRpm: m?.max_rpm })
+        ? props.initialSheet ?? defaultSheet(m?.kind ?? (form.stock.shape === 'box' ? 'mill' : 'lathe'), { material: props.order.material, stock: form.stock, maxRpm: m?.max_rpm })
         : undefined,
       profile_id: creator.value,
     });
@@ -83,9 +83,12 @@ async function create() {
 </script>
 
 <template>
-  <Modal :title="initialCode ? 'NC-Programm importieren' : 'Neues Programm'" width="max-w-2xl" @close="emit('close')">
+  <Modal :title="initialSheet ? 'Mazatrol-Programm importieren' : initialCode ? 'NC-Programm importieren' : 'Neues Programm'" width="max-w-2xl" @close="emit('close')">
     <form id="new-program" class="grid sm:grid-cols-2 gap-4" @submit.prevent="create">
-      <div v-if="!initialCode" class="sm:col-span-2 grid grid-cols-2 gap-2">
+      <p v-if="initialSheet" class="sm:col-span-2 text-xs text-slate-500">
+        {{ initialSheet.units.length }} Einheiten aus der Mazatrol-Textliste werden als Einrichteblatt übernommen.
+      </p>
+      <div v-if="!initialCode && !initialSheet" class="sm:col-span-2 grid grid-cols-2 gap-2">
         <button
           type="button" class="border-2 rounded-lg p-3 text-left cursor-pointer transition"
           :class="kind === 'nc' ? 'border-sky-500 bg-sky-50' : 'border-slate-200 hover:border-slate-300'"
@@ -125,7 +128,7 @@ async function create() {
         <input v-model="form.name" class="input" required maxlength="150" autofocus placeholder="z. B. OP10 Drehen Seite 1" />
       </label>
       <div class="sm:col-span-2">
-        <span class="label">Rohteil{{ kind === 'nc' ? ' (für die Simulation)' : ' (wird ins Einrichteblatt übernommen)' }}</span>
+        <span class="label">Rohteil{{ kind === 'nc' ? ' (für die Simulation)' : initialSheet ? '' : ' (wird ins Einrichteblatt übernommen)' }}</span>
         <StockFields v-model="form.stock" />
       </div>
       <label v-if="!initialCode && kind === 'nc' && machine" class="sm:col-span-2 flex items-center gap-2 text-sm text-slate-700 cursor-pointer">

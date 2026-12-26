@@ -87,7 +87,7 @@ export function previewType(a: { extension: string; content_type: string }): 'pd
 }
 
 // Dateien, die beim Ablegen als NC-Programm (Text) übernommen werden – alles andere wird Anhang
-const NC_EXT = ['.nc', '.txt', '.cnc', '.tap', '.mpf', '.spf', '.iso', '.ngc', '.gcode', '.anc', '.min', '.prg', '.eia', '.ptp', '.mda'];
+const NC_EXT = ['.nc', '.txt', '.cnc', '.tap', '.mpf', '.spf', '.iso', '.ngc', '.gcode', '.anc', '.min', '.prg', '.eia', '.ptp', '.mda', '.med'];
 
 export function isNcFile(file: File): boolean {
   const name = file.name.toLowerCase();

@@ -14,11 +14,11 @@ const units = computed(() =>
     const shapes = u.shapes.filter((r) => !rowIsEmpty(r));
     return {
       no: i + 1,
-      title: unitTitle(props.kind, u),
-      params: columnsFor(def.params, [u.params]),
+      title: unitTitle(props.kind, u, props.sheet.lang),
+      params: columnsFor(def.params, [u.params], props.sheet.lang),
       values: u.params,
-      toolCols: columnsFor(def.tools, tools),
-      shapeCols: columnsFor(def.shapes, shapes),
+      toolCols: columnsFor(def.tools, tools, props.sheet.lang),
+      shapeCols: columnsFor(def.shapes, shapes, props.sheet.lang),
       tools,
       shapes,
       note: u.note,

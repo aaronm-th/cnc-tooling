@@ -115,7 +115,7 @@ def create_program(request, data: ProgramCreateIn):
     if not program.tooling and program.kind == Program.NC:
         program.tooling = base_tooling(program.machine)
     if program.kind == Program.MAZATROL:
-        program.sheet = data.sheet.dict()
+        program.sheet = data.sheet.dict(exclude_none=True)
     else:
         code = data.code
         if not code.strip() and data.use_template and program.machine:
@@ -168,7 +168,7 @@ def update_program(request, program_id: int, data: ProgramUpdateIn):
     profile = _profile(data.profile_id)
     mazatrol = program.kind == Program.MAZATROL
     if mazatrol:
-        sheet = data.sheet.dict()
+        sheet = data.sheet.dict(exclude_none=True)
         content_changed = program.sheet != sheet
         program.sheet = sheet
     else:

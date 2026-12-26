@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRouter } from 'vue-router';
-import { ArrowLeft, ChevronDown, Copy, History, PanelRightClose, PanelRightOpen, Plus, Printer, Save, Settings2 } from 'lucide-vue-next';
+import { ArrowLeft, ChevronDown, Copy, FileUp, History, PanelRightClose, PanelRightOpen, Plus, Printer, Save, Settings2 } from 'lucide-vue-next';
 import { apiService, errorMessage, isConflict } from '../services/api';
 import { loadMachines, session, askProfile, lastProfileId, profileRequired } from '../stores/session';
 import type { Program, ProgramMeta, Revision } from '../types';
-import { STATUS, formatDateTime, formatDay } from '../utils';
+import { STATUS, formatDateTime, formatDay, readTextFile } from '../utils';
 import {
-  newId, newUnit, normalizeSheet, sheetStats, sheetToText, unitCatalog, type MzKind, type MzUnitDef, type Sheet,
+  newId, newUnit, normalizeSheet, sheetStats, sheetToText, unitCatalog, unitLabel, type MzKind, type MzLang, type MzUnitDef, type Sheet,
 } from '../lib/mazatrol';
+import { isMedText, parseMed } from '../lib/mazatrolMed';
+import MazatrolPreview from '../components/MazatrolPreview.vue';
 import DrawingPane from '../components/DrawingPane.vue';
 import MazatrolPrint from '../components/MazatrolPrint.vue';
 import MazatrolUnit from '../components/MazatrolUnit.vue';
@@ -38,6 +40,11 @@ const insertAt = ref<number | null>(null); // Einfüge-Menü an einer Einheit
 const showData = ref(false);
 const showVersions = ref(false);
 const showDrawing = ref(localStorage.getItem('cnc_mz_drawing') !== '0');
+// rechte Seite: Zeichnung des Auftrags oder Konturvorschau
+const pane = ref<'drawing' | 'preview'>(localStorage.getItem('cnc_mz_pane') === 'preview' ? 'preview' : 'drawing');
+watch(pane, (v) => localStorage.setItem('cnc_mz_pane', v));
+const activeUnit = ref<string | null>(null);
+const medInput = ref<HTMLInputElement | null>(null);
 const selectedDrawing = ref<number | null>(null);
 const printing = ref(false);
 
@@ -76,6 +83,45 @@ const machine = computed(() => session.machines.find((m) => m.id === meta.machin
 const kind = computed<MzKind>(() => machine.value?.kind ?? (meta.stock.shape === 'box' ? 'mill' : 'lathe'));
 const dirty = computed(() => !!program.value && snapshot() !== saved.value);
 const stats = computed(() => sheetStats(sheet.value));
+/** Begriffe wie an der Steuerung (im Blatt gespeichert) */
+const lang = computed<MzLang>({
+  get: () => sheet.value.lang ?? 'en',
+  set: (v) => {
+    if (v === 'de') sheet.value.lang = 'de';
+    else delete sheet.value.lang;
+  },
+});
+
+function chipLabel(u: Sheet['units'][number]) {
+  if (u.type === 'FREE') return u.params.UNIT || 'FREI';
+  const d = unitCatalog(kind.value).find((x) => x.type === u.type);
+  return d ? unitLabel(d, lang.value) : u.type;
+}
+
+function selectFromPreview(id: string) {
+  activeUnit.value = id;
+  jumpTo(id);
+}
+
+/** Mazatrol-Textliste (.med) einlesen – ersetzt die Einheiten des Blatts */
+async function importMed(file: File) {
+  const text = await readTextFile(file);
+  if (!isMedText(text)) {
+    alert(/\.mad$|\.z\d\d$/i.test(file.name)
+      ? 'Die Maschinendatei (.MAD) kann (noch) nicht gelesen werden – bitte die Textliste (.med) desselben Programms wählen.'
+      : `„${file.name}“ sieht nicht wie eine Mazatrol-Textliste (.med) aus.`);
+    return;
+  }
+  const r = parseMed(text);
+  const filled = sheet.value.units.some((u) => u.tools.length + u.shapes.length > 1 || Object.values(u.params).some((v) => v.trim() && v !== 'G54'));
+  if (filled && !confirm(`Die ${sheet.value.units.length} Einheiten dieses Blatts durch die ${r.sheet.units.length} Einheiten aus „${file.name}“ ersetzen?`)) return;
+  sheet.value = r.sheet;
+  if (!meta.number && r.number) meta.number = r.number;
+  comment.value = `Import aus ${file.name}`;
+  if (kind.value === 'mill') pane.value = 'preview';
+  showDrawing.value = true;
+  if (r.warnings.length) alert(`Übernommen mit Hinweisen:\n\n${r.warnings.join('\n')}`);
+}
 
 const groups = computed(() => {
   const map = new Map<string, MzUnitDef[]>();
@@ -297,7 +343,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen ver
           <template v-for="[group, defs] in groups" :key="group">
             <div class="px-3 pt-2 pb-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-400">{{ group }}</div>
             <button v-for="d in defs" :key="d.type" class="w-full text-left px-3 py-1 hover:bg-violet-50 cursor-pointer flex items-baseline gap-2" @click="addUnit(d)">
-              <span class="font-mono font-bold text-sm w-24 shrink-0">{{ d.label }}</span>
+              <span class="font-mono font-bold text-sm w-24 shrink-0">{{ unitLabel(d, lang) }}</span>
               <span class="text-xs text-slate-500">{{ d.desc }}</span>
             </button>
           </template>
@@ -310,6 +356,14 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen ver
         <History class="h-4 w-4" /> <span class="hidden xl:inline">Versionen</span>
       </button>
       <button class="btn-ghost !py-1.5" title="Als Kopie anlegen" @click="duplicate"><Copy class="h-4 w-4" /></button>
+      <input ref="medInput" type="file" class="hidden" accept=".med,.MED,.txt" @change="($event.target as HTMLInputElement).files?.[0] && importMed(($event.target as HTMLInputElement).files![0]); ($event.target as HTMLInputElement).value = ''" />
+      <button class="btn-ghost !py-1.5" title="Mazatrol-Textliste (.med) von der Steuerung einlesen – ersetzt die Einheiten" @click="medInput?.click()">
+        <FileUp class="h-4 w-4" /> <span class="hidden xl:inline">.med einlesen</span>
+      </button>
+      <label class="flex items-center gap-1 text-xs text-slate-500" title="Begriffe wie an der Steuerung: deutsch (z. B. LINIE-L, AGP) oder englisch (LINE LFT, WPC)">
+        Begriffe
+        <select v-model="lang" class="input !w-auto !py-1 !text-xs"><option value="en">EN</option><option value="de">DE</option></select>
+      </label>
 
       <div class="ml-auto flex items-center gap-1.5">
         <span v-if="dirty" class="text-[11px] font-semibold text-amber-600">● ungespeichert</span>
@@ -360,12 +414,14 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen ver
             <button
               v-for="(u, i) in sheet.units" :key="u.id"
               class="chip bg-white border-slate-200 text-slate-700 hover:border-violet-400 font-mono cursor-pointer" @click="jumpTo(u.id)"
-            >{{ i + 1 }} {{ u.type === 'FREE' ? (u.params.UNIT || 'FREI') : u.type }}</button>
+            >{{ i + 1 }} {{ chipLabel(u) }}</button>
             <span class="text-slate-400 ml-1">{{ stats.units }} Einheiten · {{ stats.tools }} Werkzeuge · {{ stats.shapes }} Formelemente</span>
           </div>
 
           <MazatrolUnit
-            v-for="(u, i) in sheet.units" :key="u.id" :unit="u" :index="i" :count="sheet.units.length" :kind="kind"
+            v-for="(u, i) in sheet.units" :key="u.id" :unit="u" :index="i" :count="sheet.units.length" :kind="kind" :lang="lang"
+            :class="activeUnit === u.id && showDrawing && pane === 'preview' ? 'ring-2 ring-violet-400' : ''"
+            @focusin="activeUnit = u.id" @click="activeUnit = u.id"
             @move="moveUnit(i, $event)" @duplicate="duplicateUnit(i)" @remove="removeUnit(i)" @add-after="insertAt = i + 1"
           />
           <button v-if="!sheet.units.length" class="card w-full p-6 text-sm text-slate-500 hover:bg-slate-50 cursor-pointer" @click="insertAt = 0">
@@ -379,8 +435,15 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen ver
       </div>
 
       <!-- Zeichnung daneben -->
-      <aside v-if="showDrawing" class="hidden lg:block w-[42%] max-w-3xl shrink-0 border-l border-slate-200">
-        <DrawingPane v-model:selected="selectedDrawing" :attachments="program.order.attachments" :order-id="program.order.id" :material="program.order.material_ref" />
+      <aside v-if="showDrawing" class="hidden lg:flex flex-col w-[42%] max-w-3xl shrink-0 border-l border-slate-200">
+        <div class="shrink-0 flex gap-1 px-2 pt-1.5 bg-white border-b border-slate-200 text-xs">
+          <button class="pane-tab" :class="pane === 'drawing' ? 'pane-tab-on' : ''" @click="pane = 'drawing'">Zeichnung</button>
+          <button class="pane-tab" :class="pane === 'preview' ? 'pane-tab-on' : ''" @click="pane = 'preview'">Konturvorschau</button>
+        </div>
+        <div class="flex-1 min-h-0">
+          <DrawingPane v-if="pane === 'drawing'" v-model:selected="selectedDrawing" :attachments="program.order.attachments" :order-id="program.order.id" :material="program.order.material_ref" />
+          <MazatrolPreview v-else :sheet="sheet" :kind="kind" :active="activeUnit" :lang="lang" @select="selectFromPreview" />
+        </div>
       </aside>
     </div>
 
@@ -391,7 +454,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen ver
         <template v-for="[group, defs] in groups" :key="group">
           <div class="px-3 pt-2 pb-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-400">{{ group }}</div>
           <button v-for="d in defs" :key="d.type" class="w-full text-left px-3 py-1 hover:bg-violet-50 cursor-pointer flex items-baseline gap-2" @click="addUnit(d)">
-            <span class="font-mono font-bold text-sm w-24 shrink-0">{{ d.label }}</span>
+            <span class="font-mono font-bold text-sm w-24 shrink-0">{{ unitLabel(d, lang) }}</span>
             <span class="text-xs text-slate-500">{{ d.desc }}</span>
           </button>
         </template>
@@ -423,3 +486,13 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen ver
     </Modal>
   </div>
 </template>
+
+<style scoped>
+@reference "../index.css";
+.pane-tab {
+  @apply px-3 py-1.5 -mb-px border-b-2 border-transparent font-semibold text-slate-500 hover:text-slate-800 cursor-pointer;
+}
+.pane-tab-on {
+  @apply border-violet-600 text-violet-700;
+}
+</style>

@@ -23,6 +23,8 @@ import MeasurePrograms from '../components/order/MeasurePrograms.vue';
 import FetchFromMachine from '../components/ftp/FetchFromMachine.vue';
 import SetupSheet from '../components/SetupSheet.vue';
 import { interpretOptions } from '../lib/gcode/options';
+import { isMedText, parseMed } from '../lib/mazatrolMed';
+import type { Sheet } from '../lib/mazatrol';
 import type { Toolpath } from '../lib/gcode/types';
 
 const props = defineProps<{ id: number }>();
@@ -94,7 +96,7 @@ const fileInput = ref<HTMLInputElement | null>(null);
 /** Art für den nächsten Upload über den Knopf einer Kachel (undefined = aus der Dateiendung raten) */
 const uploadKind = ref<AttachmentKind | undefined>(undefined);
 const ncInput = ref<HTMLInputElement | null>(null);
-const newProgram = ref<null | { kind: ProgramKind; code?: string; number?: string; name?: string; machineId?: number; fetchedPath?: string }>(null);
+const newProgram = ref<null | { kind: ProgramKind; code?: string; sheet?: Sheet; number?: string; name?: string; machineId?: number; fetchedPath?: string }>(null);
 const selectedDrawing = ref<number | null>(null);
 const selectedModel = ref<number | null>(null);
 
@@ -366,6 +368,20 @@ function takeFromMachine(code: string, path: string, machineId: number, name: st
 
 async function importNc(file: File) {
   const code = (await readTextFile(file)).replace(/\r\n?/g, '\n');
+  // Mazatrol-Textliste (.med): als Einrichteblatt übernehmen
+  if (isMedText(code)) {
+    const r = parseMed(code);
+    if (r.warnings.length) alert(`Übernommen mit Hinweisen:\n\n${r.warnings.join('\n')}`);
+    const base = file.name.replace(/\.[^.]+$/, '');
+    // Fräsprogramm: zuletzt genutzte Fräsmaschine vorschlagen
+    const mill = session.machines.find((m) => m.kind === 'mill' && localStorage.getItem(`cnc_kind_${m.id}`) === 'mazatrol') ?? session.machines.find((m) => m.kind === 'mill');
+    newProgram.value = { kind: 'mazatrol', sheet: r.sheet, number: r.number || base, name: r.name || `Mazatrol ${r.number || base}`, machineId: mill?.id };
+    return;
+  }
+  if (/\.(mad|z\d\d)$/i.test(file.name)) {
+    alert('Mazatrol-Maschinendateien (.MAD) können (noch) nicht gelesen werden – bitte die Textliste (.med) desselben Programms importieren.');
+    return;
+  }
   const info = guessProgramInfo(code, file.name);
   newProgram.value = { kind: 'nc', code, number: info.number, name: info.name };
 }
@@ -658,8 +674,8 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
           <section class="card">
             <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-slate-100">
               <h2 class="font-bold mr-auto">CNC-Programme / Arbeitsgänge</h2>
-              <input ref="ncInput" type="file" class="hidden" accept=".nc,.txt,.cnc,.tap,.mpf,.spf,.h,.iso,.ngc,.gcode,.anc,.min,.prg,.eia,*" @change="($event.target as HTMLInputElement).files?.[0] && importNc(($event.target as HTMLInputElement).files![0]); ($event.target as HTMLInputElement).value = ''" />
-              <button class="btn-ghost !py-1.5 !text-xs" title="NC-Datei vom Rechner/USB-Stick übernehmen" @click="ncInput?.click()"><FileUp class="h-4 w-4" /> Importieren</button>
+              <input ref="ncInput" type="file" class="hidden" accept=".nc,.txt,.cnc,.tap,.mpf,.spf,.h,.iso,.ngc,.gcode,.anc,.min,.prg,.eia,.med,*" @change="($event.target as HTMLInputElement).files?.[0] && importNc(($event.target as HTMLInputElement).files![0]); ($event.target as HTMLInputElement).value = ''" />
+              <button class="btn-ghost !py-1.5 !text-xs" title="NC-Datei oder Mazatrol-Textliste (.med) vom Rechner/USB-Stick übernehmen" @click="ncInput?.click()"><FileUp class="h-4 w-4" /> Importieren</button>
               <button class="btn-secondary !py-1.5 !text-xs" @click="newProgram = { kind: 'mazatrol' }"><FileSpreadsheet class="h-4 w-4 text-violet-600" /> Mazatrol-Blatt</button>
               <button v-if="anyFtp" class="btn-secondary !py-1.5 !text-xs" title="NC-Programm per FTP von einer Maschine holen" @click="fetching = true">
                 <HardDriveDownload class="h-4 w-4" /> Von Maschine
@@ -804,7 +820,7 @@ onBeforeRouteLeave(() => !dirty.value || confirm('Ungespeicherte Änderungen am 
 
     <FetchFromMachine v-if="fetching" @close="fetching = false" @take="takeFromMachine" />
     <NewProgramDialog
-      v-if="newProgram" :order="order" :initial-kind="newProgram.kind" :initial-code="newProgram.code"
+      v-if="newProgram" :order="order" :initial-kind="newProgram.kind" :initial-code="newProgram.code" :initial-sheet="newProgram.sheet"
       :initial-number="newProgram.number" :initial-name="newProgram.name" :initial-machine-id="newProgram.machineId"
       @close="newProgram = null" @created="onProgramCreated"
     />
