@@ -42,6 +42,10 @@ class FtpTransferTests(ApiTestCase):
 
     def setUp(self):
         super().setUp()
+        folder = os.path.join(self.root, 'NC_PROG')
+        for n in os.listdir(folder):
+            if os.path.isfile(os.path.join(folder, n)):
+                os.remove(os.path.join(folder, n))
         self.machine = Machine.objects.create(name='Test-Drehmaschine', file_extension='.NC')
         order = Order.objects.create(number='2026-099', title='FTP')
         self.program = Program.objects.create(order=order, number='1001', name='OP10', machine=self.machine,
@@ -83,14 +87,16 @@ class FtpTransferTests(ApiTestCase):
         check = self.call('post', f'{url}/send/check/', {'filename': 'O1001.NC'})
         self.assertEqual(check['path'], '/NC_PROG/O1001.NC')
         self.assertFalse(check['exists'])
-        sent = self.call('post', f'{url}/send/', {'filename': 'O1001.NC', 'profile_id': self.profile.id})
+        # ohne Bestätigung im Fenster wird nichts gesendet
+        self.call('post', f'{url}/send/', {'filename': 'O1001.NC'}, status=400)
+        sent = self.call('post', f'{url}/send/', {'filename': 'O1001.NC', 'profile_id': self.profile.id, 'confirmed': True})
         self.assertEqual((sent['version'], sent['direction'], sent['by']['short']), (1, 'send', 'MM'))
         with open(os.path.join(self.root, 'NC_PROG', 'O1001.NC'), 'rb') as f:
             self.assertEqual(f.read(), b'%\r\nO1001 (TEST)\r\nG0 X10.\r\nM30\r\n%\r\n')
         # gleicher Stand -> identisch; ohne overwrite kein Überschreiben
         check = self.call('post', f'{url}/send/check/', {'filename': 'O1001.NC'})
         self.assertTrue(check['exists'] and check['identical'])
-        self.call('post', f'{url}/send/', {'filename': 'O1001.NC'}, status=502)
+        self.call('post', f'{url}/send/', {'filename': 'O1001.NC', 'confirmed': True}, status=502)
         # an der Steuerung geändert -> weicht ab, Code kommt zum Vergleichen mit
         with open(os.path.join(self.root, 'NC_PROG', 'O1001.NC'), 'wb') as f:
             f.write(b'%\r\nO1001 (TEST)\r\nG0 X12.\r\nM30\r\n%\r\n')
@@ -98,7 +104,7 @@ class FtpTransferTests(ApiTestCase):
         self.assertFalse(check['identical'])
         self.assertIsNone(check['version_match'])
         self.assertIn('X12.', check['machine_code'])
-        self.call('post', f'{url}/send/', {'filename': 'O1001.NC', 'overwrite': True})
+        self.call('post', f'{url}/send/', {'filename': 'O1001.NC', 'overwrite': True, 'confirmed': True})
         self.assertEqual(len(self.call('get', f'{url}/transfers/')), 2)
 
         listing = self.call('get', f'/machines/{self.machine.id}/ftp/list/')
@@ -108,12 +114,32 @@ class FtpTransferTests(ApiTestCase):
         got = self.call('get', f'/machines/{self.machine.id}/ftp/file/?path=O1001.NC')
         self.assertEqual(got['code'], '%\nO1001 (TEST)\nG0 X10.\nM30\n%\n')
         self.call('get', f'/machines/{self.machine.id}/ftp/file/?path=FEHLT.NC', status=502)
-        self.call('post', f'{url}/send/', {'filename': '../x.NC'}, status=502)
+        self.call('post', f'{url}/send/', {'filename': '../x.NC', 'confirmed': True}, status=502)
         browse = self.call('post', f'/machines/{self.machine.id}/ftp/browse/?path=/', {'host': '127.0.0.1', 'port': self.port,
                            'username': 'dtsrv', 'timeout': 5})
         self.assertEqual([e['name'] for e in browse['entries']], ['NC_PROG'])
         log = self.call('post', f'{url}/fetch-log/', {'machine_id': self.machine.id, 'path': '/NC_PROG/O1001.NC'})
         self.assertEqual(log['direction'], 'fetch')
+
+    def test_similar_files(self):
+        self.ftp()
+        folder = os.path.join(self.root, 'NC_PROG')
+        files = {'O1001': b'%\nO1001 (TEST)\nG0 X10.\nM30\n%\n',      # gleicher Name ohne Endung, gleicher Inhalt
+                 'o01001.txt': b'%\nO1001\nG0 X99.\nM30\n%\n',       # Nullen/Groß-klein/Endung egal
+                 'WELLE.NC': b'%\nO1001 (UMBENANNT)\nG0 X5.\nM30\n%\n',  # anderer Name, gleiche O-Nummer
+                 'O2002.NC': b'%\nO2002\nM30\n%\n'}                     # hat nichts damit zu tun
+        for n, c in files.items():
+            with open(os.path.join(folder, n), 'wb') as f:
+                f.write(c)
+        try:
+            check = self.call('post', f'/programs/{self.program.id}/send/check/', {'filename': 'O1001.NC'})
+            self.assertFalse(check['exists'])
+            sim = {s['name']: (s['reason'], s['identical']) for s in check['similar']}
+            self.assertEqual(sim, {'O1001': ('name', True), 'o01001.txt': ('name', False), 'WELLE.NC': ('number', False)})
+            self.assertTrue(check['scan_complete'])
+        finally:
+            for n in files:
+                os.remove(os.path.join(folder, n))
 
     def test_without_ftp_config(self):
         self.call('post', f'/programs/{self.program.id}/send/check/', {'filename': 'O1001.NC'}, status=400)

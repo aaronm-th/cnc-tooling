@@ -101,7 +101,11 @@ const featureList = computed(() => {
           Danach gibt es im Editor „An Maschine“: Die App zeigt vorher, ob die Datei an der Maschine neu ist, genau so schon dort liegt oder
           einer älteren Version entspricht. Passt sie zu keiner Version, wurde sie wahrscheinlich an der Steuerung geändert – dann erst die
           Unterschiede ansehen und den Stand der Maschine bei Bedarf in den Editor holen und speichern, bevor man überschreibt.
-          „Von Maschine holen“ gibt es im Editor unter „Mehr“ und im Auftrag bei den CNC-Programmen.</li>
+          „Von Maschine holen“ gibt es im Editor unter „Mehr“ und im Auftrag bei den CNC-Programmen.
+          Sicherungen: Die App meldet auch ähnliche Dateien an der Maschine (O1001, O1001.NC, o01001.nc oder eine andere Datei mit O1001
+          im Kopf) – dann besser „Diesen Namen verwenden“, damit keine zwei Stände desselben Programms in der Steuerung liegen.
+          Übertragen wird erst nach dem Bestätigungsfenster mit Prüfliste und Häkchen; nicht freigegebene Programme, Fehler in der Prüfung
+          und ein Dateiname mit anderer O-Nummer werden rot hervorgehoben, archivierte Programme gar nicht gesendet.</li>
         <li><b>Wiederholauftrag:</b> Kommt das Teil wieder, im alten Auftrag auf „Wiederholauftrag“ klicken – Programme mit Rüstplan, Zeichnungen und Messprogramme (mit Unterlagen) werden übernommen.</li>
       </ol>
     </section>

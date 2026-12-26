@@ -5,7 +5,9 @@ Fehler kommen als FtpError mit einer Meldung, die man an der Maschine versteht �
 import ftplib
 import io
 import posixpath
+import re
 import socket
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
@@ -100,25 +102,99 @@ def list_dir(cfg, path: str = '') -> dict:
         if target and target != '.':
             ftp.cwd(target)
         cwd = ftp.pwd()
-        entries = []
-        try:
-            for name, facts in ftp.mlsd():
-                kind = facts.get('type', 'file')
-                if kind in ('cdir', 'pdir') or name in ('.', '..'):
-                    continue
-                entries.append({'name': name, 'is_dir': kind == 'dir', 'size': int(facts.get('size', 0) or 0),
-                                'modified': _parse_mlsd_time(facts['modify']) if 'modify' in facts else None})
-        except ftplib.error_perm:
-            # ältere Steuerungen kennen kein MLSD: LIST lesen, notfalls nur Namen
-            lines: list[str] = []
-            ftp.retrlines('LIST', lines.append)
-            parsed = [_parse_list_line(l) for l in lines if l.strip()]
-            if lines and all(parsed):
-                entries = [e for e in parsed if e and e['name'] not in ('.', '..')]
-            else:
-                entries = [{'name': n, 'is_dir': False, 'size': 0, 'modified': None} for n in ftp.nlst() if n not in ('.', '..')]
-    entries.sort(key=lambda e: (not e['is_dir'], e['name'].lower()))
+        entries = _entries(ftp)
     return {'path': cwd, 'entries': entries}
+
+
+def _entries(ftp) -> list[dict]:
+    """Inhalt des aktuellen Ordners, Ordner zuerst."""
+    entries = []
+    try:
+        for name, facts in ftp.mlsd():
+            kind = facts.get('type', 'file')
+            if kind in ('cdir', 'pdir') or name in ('.', '..'):
+                continue
+            entries.append({'name': name, 'is_dir': kind == 'dir', 'size': int(facts.get('size', 0) or 0),
+                            'modified': _parse_mlsd_time(facts['modify']) if 'modify' in facts else None})
+    except ftplib.error_perm:
+        # ältere Steuerungen kennen kein MLSD: LIST lesen, notfalls nur Namen
+        lines: list[str] = []
+        ftp.retrlines('LIST', lines.append)
+        parsed = [_parse_list_line(l) for l in lines if l.strip()]
+        if lines and all(parsed):
+            entries = [e for e in parsed if e and e['name'] not in ('.', '..')]
+        else:
+            entries = [{'name': n, 'is_dir': False, 'size': 0, 'modified': None} for n in ftp.nlst() if n not in ('.', '..')]
+    entries.sort(key=lambda e: (not e['is_dir'], e['name'].lower()))
+    return entries
+
+
+def program_key(name: str) -> str:
+    """Vergleichsschlüssel für Dateinamen: Endung, Groß/klein und führende Nullen egal – O1001 = O1001.NC = o01001.nc = 1001."""
+    stem = name.strip().rsplit('.', 1)[0] if '.' in name.strip()[1:] else name.strip()
+    stem = stem.upper()
+    m = re.fullmatch(r'O?0*(\d+)', stem)
+    return m.group(1) if m else stem
+
+
+# O-Nummer im Programmkopf: „O1001“, „O1001 (TEXT)“, „:1001“ (ISO), auch nach „%“
+HEADER_NUMBER = re.compile(r'^\s*[O:]0*(\d{1,8})(?!\d)', re.IGNORECASE)
+# Inhalte nur kleiner Dateien lesen und nicht unbegrenzt viele – die Prüfung soll schnell bleiben
+SCAN_MAX_FILES = 40
+SCAN_MAX_SIZE = 512 * 1024
+SCAN_SECONDS = 8
+
+
+def header_number(text: str) -> str | None:
+    for line in [l for l in text.splitlines() if l.strip() and l.strip() != '%'][:5]:
+        m = HEADER_NUMBER.match(line)
+        if m:
+            return m.group(1)
+    return None
+
+
+def scan(cfg, directory: str, name: str, number: str = '') -> dict:
+    """Vor dem Senden: Ziel-Datei und ähnliche Dateien im Ordner der Steuerung (gleicher Name ohne Endung/Nullen
+    oder gleiche O-Nummer im Programmkopf). Inhalte kommen zum Vergleichen mit."""
+    name = check_name(name)
+    keys = {program_key(name)} | ({program_key(number)} if number.strip() else set())
+    wanted = program_key(number) if number.strip() else None
+    started = time.monotonic()
+    with connect(cfg) as ftp:
+        target = resolve(cfg, directory)
+        if target and target != '.':
+            ftp.cwd(target)
+        cwd = ftp.pwd()
+        files = [e for e in _entries(ftp) if not e['is_dir']]
+        exact = next((e for e in files if e['name'] == name), None)
+        if exact is None and not files:
+            exact = _exists(ftp, name)  # manche Server listen nicht, kennen die Datei aber
+            if exact is not None:
+                exact = {'name': name, **exact}
+        out = {'path': posixpath.join(cwd, name), 'exact': None, 'similar': [], 'scan_complete': True}
+        if exact is not None:
+            out['exact'] = {**exact, 'data': _retr(ftp, name) if (exact.get('size') or 0) <= MAX_FETCH else None}
+        scanned = 0
+        for e in files:
+            if e['name'] == name:
+                continue
+            reason = 'name' if program_key(e['name']) in keys else None
+            data = None
+            if reason or (wanted and (e['size'] or 0) <= SCAN_MAX_SIZE):
+                if not reason:
+                    if scanned >= SCAN_MAX_FILES or time.monotonic() - started > SCAN_SECONDS:
+                        out['scan_complete'] = False
+                        continue
+                    scanned += 1
+                try:
+                    data = _retr(ftp, e['name'])
+                except (FtpError, ftplib.error_perm):
+                    data = None
+                if not reason and data is not None and header_number(decode(data)) == wanted:
+                    reason = 'number'
+            if reason:
+                out['similar'].append({**e, 'path': posixpath.join(cwd, e['name']), 'reason': reason, 'data': data})
+    return out
 
 
 def _exists(ftp, name: str) -> dict | None:
@@ -146,19 +222,6 @@ def check_name(name: str) -> str:
     if not name or '/' in name or '\\' in name or name in ('.', '..'):
         raise FtpError('Ungültiger Dateiname.')
     return name
-
-
-def stat(cfg, directory: str, name: str) -> tuple[str, dict | None, bytes | None]:
-    """Gibt es die Datei schon? Dann auch ihren Inhalt (zum Vergleichen)."""
-    name = check_name(name)
-    with connect(cfg) as ftp:
-        target = resolve(cfg, directory)
-        if target and target != '.':
-            ftp.cwd(target)
-        cwd = ftp.pwd()
-        info = _exists(ftp, name)
-        data = _retr(ftp, name) if info is not None and (info['size'] or 0) <= MAX_FETCH else None
-    return posixpath.join(cwd, name), info, data
 
 
 def _retr(ftp, name: str) -> bytes:
