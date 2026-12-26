@@ -7,6 +7,8 @@ def remove_all(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
+    # Nur löschen – das Feld fällt erst in 0012 weg: PostgreSQL erlaubt kein ALTER TABLE
+    # in derselben Transaktion wie das Löschen („pending trigger events“).
 
     dependencies = [
         ("programs", "0010_uebertragungen"),
@@ -14,5 +16,4 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.RunPython(remove_all, migrations.RunPython.noop),
-        migrations.RemoveField(model_name="snippet", name="key"),
     ]
